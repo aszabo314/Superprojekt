@@ -1,0 +1,118 @@
+"""Figure 3 — the pair matrix next to an overview of the meshes and their pins."""
+import sys, time, numpy as np
+from scipy import ndimage as ndi
+import render as R, style as St, figkit as FK, ui, glyphs as G, pins as PN, fill as FILL
+from scene import hex2rgb, ACCENT, INK
+from views import AZ, EL
+from overview import S, COL, ZEX, ZS, terrain_block, to_screen, footprint_sdf, aa_band, px_scale, surface_z
+
+Q = "--quick" in sys.argv
+K = 0.6 if Q else 1.0
+PINS = PN.load(S)
+
+# the example session: meshes 2 and 4 are registered to mesh 1, the other overlapping pairs are still open
+STATES = {(0, 1): ui.REG, (0, 2): ui.POS, (0, 3): ui.REG, (1, 2): ui.IMP, (1, 3): ui.POS, (2, 3): ui.IMP}
+QUAL = {(0, 1): 0.92, (0, 3): 0.55}
+SEL = (0, 3)
+
+
+def overlap_sdf(sel, fill=False):
+    """sdf of the pair's overlap on the DEM grid; fill: mesh 1's gap counts as covered (as in the final Figure 4)"""
+    return np.minimum(FILL.sdf(S, sel[0]) if (fill and sel[0] == 0) else S.sdf(sel[0]), S.sdf(sel[1]))
+
+
+def overview(W, H, az=-62, el=36, ss=2, sel=SEL, pins=True, registered=((0, 1), (0, 3)), rings=True, strong=False, fill=False,
+             pole=1.9, margin=0.07):
+    z, m = S.union()
+    xy = S.px2xy(np.argwhere(m)[::300, ::-1] + 0.5)
+    Pf = np.column_stack([xy, S.sample(np.where(m, z, 0), xy, cval=0.0)])
+    Pf = np.concatenate([Pf + [0, 0, 1.2], Pf * [1, 1, 0] + [0, 0, float(np.nanmin(z)) - 0.6]]) * ZS
+    cam = R.Camera.fit(W, H, Pf, az, el, fov=30, margin=margin, ss=ss)
+    show = [p for p in PINS if tuple(p["pair"]) in registered] if pins else []
+
+    def extra(img, L, P):
+        if sel is not None:                       # the selected pair's overlap, in the UI's selection blue
+            sa = np.where(L.mask, S.sample(FILL.sdf(S, sel[0]) if (fill and sel[0] == 0) else S.sdf(sel[0]), P[..., :2], cval=-9.0), -9.0)
+            sb = np.where(L.mask, S.sample(S.sdf(sel[1]), P[..., :2], cval=-9.0), -9.0)
+            ov = np.minimum(sa, sb) - 0.05            # true overlap: holes count (unless the gap is closed, as in the final Figure 4)
+            R.over(img, hex2rgb(ACCENT), (0.34 if strong else 0.13) * (ov > 0))
+            if strong:                            # a line just inside the area, clear of the footprint outlines it follows
+                d = (ov - 0.34) / px_scale(ov, L.mask)
+                R.over(img, (1, 1, 1), 0.85 * aa_band(d, 8.5 * ss) * L.mask)
+                R.over(img, hex2rgb(ACCENT), aa_band(d, 4.6 * ss) * L.mask)
+        for p in show if rings else ():           # pin areas draped on the terrain (duplex: white under ink)
+            c = np.array(p["centre"])
+            sd = p["radius"] * 1.5 - np.hypot(P[..., 0] - c[0], P[..., 1] - c[1])
+            d = sd / px_scale(sd, L.mask)
+            R.over(img, (1, 1, 1), 0.55 * (sd > 0) * L.mask)
+            R.over(img, (1, 1, 1), 0.9 * aa_band(d, 6.5 * ss) * L.mask)
+            R.over(img, hex2rgb(INK), aa_band(d, 3.0 * ss) * L.mask)
+
+    img, L, P, full = terrain_block(cam, extra=extra)
+    sh = St.drop_shadow(full, ss, dx=0, dy=16, blur=22, strength=0.30)
+    page = np.ones_like(img) * (1 - sh)[..., None]
+    page[full] = img[full]
+    marks = []
+    for p in show:
+        c = np.array(p["centre"])
+        c[2] = float(surface_z(c[None, :2])[0])
+        marks.append((to_screen(cam, c)[0], to_screen(cam, c + [0, 0, pole])[0], p))
+    return R.down(page, ss), cam, marks
+
+
+def fig3(name, sel=SEL, states=STATES, qual=QUAL, legend=True, registered=((0, 1), (0, 3)), az=-62, el=36,
+         title="Pair matrix", final=False, oh=1050, pin_s=1.7, pole=2.5):
+    u = 5.2 * K
+    mw, mh = ui.matrix_size(4, u)
+    pw, ph = mw + 12 * u, mh + 30 * u
+    left = int(60 * K)
+    ow, oh = int(1640 * K), int(oh * K)
+    xo = left + pw - int(30 * K)
+    W, H = int(xo + ow - 40 * K), int(1350 * K)
+    f = FK.Fig(W, H)
+    ov_kw = dict(rings=False, strong=True, fill=True, pole=pole, margin=0.05) if final else {}
+    img, cam, marks = overview(ow, oh, sel=sel, registered=registered, az=az, el=el, **ov_kw)
+    oy = int(120 * K)
+    f.image(img, xo, oy, z=1)
+    for base, top, p in marks:
+        G.mini_pin(f, base + [xo, oy], top + [xo, oy], s=pin_s * K)
+    py = int(150 * K)
+    bx, by = ui.panel(f, left, py, pw, ph, title, u, size=9.5 if final else 10)
+    rects = ui.matrix(f, bx, by, u, COL, states, root=0, sel=sel, quality=qual)
+    if sel is not None:
+        cx, cy, cw, ch = rects[sel]
+        ui.cursor(f, cx + 0.56 * cw, cy + 0.52 * ch, 112 * K)
+        # link: the clicked cell <-> the pair's overlap in the overview
+        d = ndi.distance_transform_edt(overlap_sdf(sel, final) > 0.3)
+        iy, ix = np.unravel_index(np.argmax(d), d.shape)
+        c = S.px2xy(np.array([[ix + 0.5, iy + 0.5]]))[0]
+        tgt = to_screen(cam, np.array([c[0], c[1], float(surface_z(c[None])[0])]))[0] + [xo, oy]
+        a = np.array([cx + cw + 5 * u, cy + ch * 0.3])
+        t = np.linspace(0, 1, 80)[:, None]
+        c1 = a + [0.35 * (tgt[0] - a[0]), -260 * K]
+        c2 = np.array([tgt[0] - 160 * K, tgt[1] - 330 * K])
+        curve = (1 - t) ** 3 * a + 3 * t * (1 - t) ** 2 * c1 + 3 * t ** 2 * (1 - t) * c2 + t ** 3 * tgt
+        f.line(curve, color=ACCENT, lw=3.6 * K, z=9, halo=(2.5 * K, "white"), cap="butt")
+        f.circle(tgt, 19 * K, fc=ACCENT, ec="white", lw=3.5 * K, z=9.5)
+    if legend:
+        ly = py + ph + 72 * K
+        cs = 13 * u
+        for k, (st, lab) in enumerate([(ui.REG, "registered"), (ui.POS, "can be registered"), (ui.IMP, "no overlap")]):
+            yy = ly + k * 98 * K
+            fc, ec, lw = {ui.REG: ("#4a5262", "#0f172a", 1), ui.POS: ("white", ui.SLATE, 1.5), ui.IMP: ("#e3e8ee", "none", 0)}[st]
+            f.rect(left, yy - cs / 2, cs, cs, fc=fc, ec=ec, lw=lw * u, r=2 * u, layer="text", z=5)
+            f.text(left + cs + 16 * K, yy + 2 * K, lab, size=38 * K, weight="medium", color="#334155", halo=0)
+    f.save(name)
+
+
+if __name__ == "__main__":
+    out = "_draft" if Q else "fig3"
+    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "f"]
+    t = time.time()
+    if "a" in which:
+        fig3(f"{out}/fig3a_matrix_overview")
+    if "b" in which:
+        fig3(f"{out}/fig3b_matrix_overview_view2", az=-128, el=34)
+    if "f" in which:                                   # round 5: renamed header, overlap highlighted, steeper view, pins without ground circles
+        fig3(f"{'_draft' if Q else 'final'}/fig3_registration_matrix", title="Registration matrix", final=True, az=AZ, el=EL, oh=1150, pin_s=2.5, pole=3.4)
+    print(f"{time.time() - t:.1f}s")

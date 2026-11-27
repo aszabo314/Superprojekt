@@ -5,6 +5,7 @@ import figkit as FK
 from scene import GOLD_DARK, GOLD_PALE, ACCENT
 
 SLATE = "#94a3b8"
+SEL_PALE = "#e8effc"
 REG, POS, IMP = "reg", "pos", "imp"
 
 
@@ -22,8 +23,10 @@ def matrix_size(n, u):
     return (36 + 3 + n * 22 + (n - 1) * 3 + 4) * u, (22 + 3 + n * 22 + (n - 1) * 3 + 8) * u
 
 
-def matrix(f, x, y, u, colors, states, root=0, sel=None, quality=None, hover=None, z=3):
+def matrix(f, x, y, u, colors, states, root=0, sel=None, quality=None, hover=None, z=3, sel_heads=False):
     """the pair matrix. states[(i,j)] for i<j in {REG,POS,IMP}; quality[(i,j)] in 0..1.
+    root: the mesh whose two heads sit in a gold box (None: no mesh is singled out).
+    sel_heads: the heads of the selected cell's row and column carry the selection blue.
     returns dict of cell rects {(i,j): (x,y,w,h)} for callouts"""
     n = len(colors)
     c, g, hw = 22 * u, 3 * u, 36 * u
@@ -33,6 +36,9 @@ def matrix(f, x, y, u, colors, states, root=0, sel=None, quality=None, hover=Non
     def head(hx, hy, w, i, col):
         if i == root:
             f.rect(hx, hy, w, c, fc=GOLD_PALE, ec=GOLD_DARK, lw=1 * u, z=z, r=3 * u)
+        elif sel_heads and sel is not None and i == sel[1 if col else 0]:
+            e = u if col else 0                   # a column head is only as wide as its swatch and number
+            f.rect(hx - e, hy, w + 2 * e, c, fc=SEL_PALE, ec=ACCENT, lw=2 * u, z=z, r=3 * u)
         sw = 8 * u
         if col:                                   # column head: swatch + number centred in the cell width
             tot = sw + 2 * u + 8 * u

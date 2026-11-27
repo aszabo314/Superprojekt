@@ -268,28 +268,36 @@ def fig4b(name, registered=True, fill=False, labels=LABELS1, centre=None, pole=1
 
 
 def fig4_wide(name, w=1790, h=1060, frame_m=7.1, fx=0.555, fy=0.565, chips=True, pole=1.25, bar=(0.045, 0.125, 0.36), bar_ticks=None,
-              bar_title="deviation of mesh 4 vs. mesh 1 (mm)", **view):
+              bar_title="deviation of mesh 4 vs. mesh 1 (mm)", pins=True, window=None, **view):
     """full-width two-part figure, one view twice: the isolated overlap in the mesh's own colours | the signed
-    deviation painted on it. Both panels show the same solid region."""
+    deviation painted on it. Both panels show the same solid region.
+    window=(a, b), in this figure's pixels: only that slice, on a canvas of its own (one part alone, cut where wanted).
+    pins=False leaves the flags out"""
     w, h = int(w * K), int(h * K)
     gap = int(20 * K)
     W, H = 2 * w + gap, h
+    a, b = (0, W) if window is None else (int(window[0] * K), int(window[1] * K))
     rng = (-0.06, 0.06)
     v, _ = frame_overlap(w, h, fx, fy, **{**VIEW, "frame_m": frame_m, **view})
-    f = FK.Fig(W, H)
+    f = FK.Fig(b - a, H)
     for k, mode in enumerate(("texture", "diff")):
+        x = k * (w + gap) - a
+        if x >= b - a or x + w <= 0:                  # this part lies outside the slice
+            continue
         img, cam, Ls = pair_view(w, h, mode=mode, rng=rng, fill=True, feather=-0.04, vignette=0.09, **v)
-        x = k * (w + gap)
         f.image(img, x, 0, z=1)
-        add_pins(f, cam, K, off=(x, 0), pole=pole)
+        if pins and 0 <= x + w / 2 < b - a:
+            add_pins(f, cam, K, off=(x, 0), pole=pole)
         if k == 0 and chips:
             for i, key, lab in ((REF, "ref", (0.045, 0.90)), (MOV, "mov", (0.30, 0.075))):
                 aim = (0.56, 0.16) if key == "mov" else (lab[0] + 0.075, lab[1] - 0.13)         # clear of the chip and of P2's flag
-                tgt = scr(cam, near_screen(cam, key, *aim, w, h, fill=True, min_d=0.12 if key == "mov" else None))
-                x0, y0, cw, ch = FK.chip(f, lab[0] * w, lab[1] * h, "Mesh 1" if i == REF else "Mesh 4", COL[i], size=42 * K)
+                tgt = scr(cam, near_screen(cam, key, *aim, w, h, fill=True, min_d=0.12 if key == "mov" else None), (x, 0))
+                x0, y0, cw, ch = FK.chip(f, x + lab[0] * w, lab[1] * h, "Mesh 1" if i == REF else "Mesh 4", COL[i], size=42 * K)
                 edge = (x0 + cw if tgt[0] > x0 + cw else x0 if tgt[0] < x0 else x0 + cw / 2, y0 + ch if tgt[1] > y0 + ch else y0 if tgt[1] < y0 else y0 + ch / 2)
                 f.leader(edge, tgt, color=COL[i], lw=4 * K, dot=9 * K)
-    colorbar(f, w + gap + bar[0] * w, bar[1] * h, bar[2] * w, 46 * K, rng[0], rng[1], K, ticks=bar_ticks, title=bar_title)
+    bx = w + gap + bar[0] * w - a
+    if 0 <= bx < b - a:
+        colorbar(f, bx, bar[1] * h, bar[2] * w, 46 * K, rng[0], rng[1], K, ticks=bar_ticks, title=bar_title)
     f.save(name)
 
 
@@ -309,9 +317,14 @@ def fig4c(name, **view):
     f.save(name)
 
 
+WIDE = dict(h=1200, frame_m=11.1, fx=0.57, fy=0.56, chips=False, pole=2.3, bar=(0.035, 0.115, 0.32), bar_ticks=[-0.06, -0.03, 0, 0.03, 0.06],
+            bar_title="error (mm)", az=AZ, el=EL)
+TEXTURED, OVERLAY = (0, 1720), (1730, 3600)          # the slices of the wide figure that carry its left and its right part
+
+
 if __name__ == "__main__":
     out = "_draft" if Q else "fig4"
-    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "c", "f"]
+    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "c", "f", "p"]
     fin = "_draft" if Q else "final"
     t = time.time()
     if "a" in which:
@@ -325,7 +338,10 @@ if __name__ == "__main__":
     if "f" in which:                                   # gap closed (round 5); shared top-down view, no mesh-name chips (round 6)
         t5 = [-0.06, -0.03, 0, 0.03, 0.06]
         fig4b(f"{fin}/fig4_deviation", fill=True, labels=None, centre=(0.57, 0.56), pole=2.3, bar=(0.04, 0.115, 0.30), bar_ticks=t5,
-              bar_title="deviation (mm)", az=AZ, el=EL, frame_m=11.0)
-        fig4_wide(f"{fin}/fig4_wide_texture_deviation", h=1200, frame_m=11.1, fx=0.57, fy=0.56, chips=False, pole=2.3, bar=(0.035, 0.115, 0.32),
-                  bar_ticks=t5, bar_title="deviation (mm)", az=AZ, el=EL)
+              bar_title="error (mm)", az=AZ, el=EL, frame_m=11.0)
+        fig4_wide(f"{fin}/fig4_wide_texture_deviation", **WIDE)
+    if "p" in which:                                   # the wide figure's two parts on their own, cut as they are used in the paper
+        fig4_wide(f"{fin}/focus_textured", window=TEXTURED, pins=False, **WIDE)
+        fig4_wide(f"{fin}/focus_overlay", window=OVERLAY, **WIDE)
+        fig4_wide(f"{fin}/focus_overlay_no_pins", window=OVERLAY, pins=False, **WIDE)
     print(f"{time.time() - t:.1f}s")

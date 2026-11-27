@@ -52,23 +52,23 @@ def shadow_rect(f, x, y, w, h, r, z, layer="gfx"):
         f.rect(x - k * K * 0.4, y + k * K * 0.5, w + k * K * 0.8, h + k * K * 0.8, fc="#0f172a", ec="none", lw=0, alpha=a, z=z - 0.3, r=r + k * K * 0.4, layer=layer)
 
 
-def matrix_card(f, x, y, u, z=20):
-    """the pair matrix on a floating white card. returns the selected cell's rect"""
+def matrix_card(f, x, y, u, z=20, root=0, sel_heads=False):
+    """the pair matrix on a floating white card. returns the selected cell's rect (root, sel_heads: see ui.matrix)"""
     mw, mh = ui.matrix_size(4, u)
     pad = 7 * u
     shadow_rect(f, x, y, mw + 2 * pad, mh + 2 * pad - 6 * u, 5 * u, z)
     f.rect(x, y, mw + 2 * pad, mh + 2 * pad - 6 * u, fc="white", ec="#94a3b8", lw=2 * u, z=z, r=5 * u)
-    rects = ui.matrix(f, x + pad, y + pad, u, COL4, STATES, root=0, sel=(0, 3), quality=QUAL, z=z + 1)
+    rects = ui.matrix(f, x + pad, y + pad, u, COL4, STATES, root=root, sel=(0, 3), quality=QUAL, z=z + 1, sel_heads=sel_heads)
     cx, cy, cw, ch = rects[(0, 3)]
     ui.cursor(f, cx + 0.55 * cw, cy + 0.50 * ch, 22 * u, z=z + 5)
     return (cx, cy, cw, ch), (mw + 2 * pad, mh + 2 * pad - 6 * u)
 
 
-def histogram(f, x, y, w, h, u, brush=(13.0, 40.0), frame=True, z=20, staged=False, **kw):
+def histogram(f, x, y, w, h, u, brush=(13.0, 40.0), frame=True, z=20, staged=False, brushed=True, **kw):
     data = {p["name"]: fig6.pin_samples(p) for p in PINS}
     series = [(data[n][1] * 1000, data[n][2] * 1000) for n in data]
     if staged:                                             # cropped axis, print scale, amplified deviations: as in the final Figure 6
-        series, brush, kw = fig6.series(), fig6.BRUSH_MM, {**fig6.HIST, **kw}
+        series, brush, kw = fig6.series(), fig6.BRUSH_MM if brushed else None, {**fig6.HIST, **kw}
     if frame:
         shadow_rect(f, x, y, w, h, 4 * u, z)
     return fig6.chart(f, x, y, w, h, u, series, brush=brush, title=None, legend=False, xlabel=None, frame=frame, z=z, ticks=(-100, 0, 100), **kw)
@@ -495,9 +495,89 @@ def tB(name, fx=0.672, lean=0.20):
     f.save(name)
 
 
+# ───────── round 8: option 1 again, straightened — the 3D view behind two cards and a round pin window ─────────
+def pair_states(W, H, fx, fy=0.5, az=-62, el=60, frame_m=6.0):
+    """the pair view in its two states (the mesh's own colours, the error map on the histogram's print scale),
+    the solid overlap's coverage, the camera and the overlap's screen box"""
+    v, box = frame_overlap(W, H, fx, fy, az=az, el=el, frame_m=frame_m)
+    iso, cam, Ls = pair_view(W, H, mode="texture", tex_lo=0.42, fill=True, feather=-0.04, vignette=0, **v)
+    dev, _, _ = pair_view(W, H, mode="diff", fill=True, vignette=0, rng=(fig6.RNG[0] / 1000, fig6.RNG[1] / 1000), ckw=fig6.CK_M, gain=fig6.GAIN, **v)
+    m = Ls[MOV]
+    solid = R.down((m["L"].mask & (m["oth"] > 0.04) & (m["own"] > 0.10)).astype(np.float32), cam.ss)
+    print(f"  solid overlap spans x {box[0][0] / W:.3f}..{box[1][0] / W:.3f}, y {box[0][1] / H:.2f}..{box[1][1] / H:.2f}")
+    return iso, dev, solid, cam, box
+
+
+def half_and_half(iso, dev, solid, x0, lean=0.0, gap=14):
+    """one view, two renderings: the mesh's own colours left of the cut, the error map right of it. The ghost is the
+    same on both sides, so the cut shows as a white line on the overlap alone. lean tilts it (negative: as in option 1)"""
+    H, W = solid.shape
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    d = (xx + (yy - H / 2) * lean - x0) / np.hypot(1, lean)
+    a = np.clip(d + 0.5, 0, 1)[..., None]
+    w = (np.clip(gap * K / 2 + 0.5 - np.abs(d), 0, 1) * solid)[..., None]
+    return (iso * (1 - a) + dev * a) * (1 - w) + w
+
+
+def lens(f, cx, cy, D, z=24, **kw):
+    """the pin close-up in a round window that floats like the cards: both slabs in place, nothing cut away"""
+    for k, a in ((14, 0.05), (9, 0.07), (5, 0.09)):
+        f.circle((cx, cy + k * K * 0.5), D / 2 + k * K * 0.4, fc="#0f172a", ec="none", lw=0, alpha=a, z=z - 0.3)
+    disc = f.circle((cx, cy), D / 2, fc="white", ec="none", lw=0, z=z - 0.1)
+    pv = pin_box(f, cx - D / 2, cy - D / 2, D, D, clip=disc, z=z, **kw)
+    f.circle((cx, cy), D / 2, fc="none", ec=FRAME, lw=7 * K, z=z + 2)
+    return pv
+
+
+def clear_flags(f, cam, blocked, s=1.9, pole=1.15, z=12):
+    """the session's pins, each drawn only where its whole flag stays clear of the floating elements"""
+    for p in PINS:
+        c = np.array(p["centre"])
+        base, top = cam.screen(c[None] * ZS)[0][0], cam.screen((c + [0, 0, pole])[None] * ZS)[0][0]
+        if top[1] > 30 * K and base[1] < f.H - 14 * K and not any(blocked(q) for q in (base, top, (base + top) / 2)):
+            G.flag(f, base, top, name=None, s=s * K, z=z)
+
+
+def t8(name, order="first", lean=0.0, cut=0.0, frame_m=6.0, el=60, D=0.78, half_w=0.74, shift=0.07, heads=False):
+    """the matrix and the histogram in the same card, the pin in a round window, the pair view behind all three.
+    order: where the pin's window goes, so that the error map and the histogram stay neighbours —
+      'first'   matrix | pin | own colours | error map | histogram
+      'last'    matrix | own colours | error map | histogram | pin
+      'middle'  matrix | own colours | pin | error map | histogram   (the window sits on the cut)
+    lean tilts the cut; cut moves it sideways (in strip widths) off a flag that would otherwise stand on it.
+    heads: no mesh is singled out in the matrix; the selected pair's row and column heads are blue"""
+    W, H = int(W0 * K), int(H0 * K)
+    m, g, u = 0.013 * W, 0.010 * W, 4.0 * K
+    mw, mh = ui.matrix_size(4, u)
+    cw, ch = mw + 14 * u, mh + 8 * u                       # matrix_card's box
+    hw, hh, D = 0.208 * W, 0.78 * H, D * H
+    if order == "last":
+        lx = W - m - D / 2
+        hx = lx - D / 2 - g - hw
+    else:
+        hx = W - m - hw
+        lx = m + cw + g + D / 2 if order == "first" else (m + cw + hx) / 2
+    a, b = (lx + D / 2 if order == "first" else m + cw), hx          # the stretch of 3D view left free
+    mid = (a + b) / 2
+    iso, dev, solid, cam, _ = pair_states(W, H, mid / W, el=el, frame_m=frame_m)
+    f = FK.Fig(W, H)
+    f.image(half_and_half(iso, dev, solid, mid + cut * W, lean))
+    my, hy, pad = (H - ch) / 2, (H - hh) / 2, 26 * K
+    boxes = [(m, my, cw, ch), (hx, hy, hw, hh)]
+    clear_flags(f, cam, lambda q: np.hypot(q[0] - lx, q[1] - H / 2) < D / 2 + pad
+                or any(x - pad < q[0] < x + w + pad and y - pad < q[1] < y + h + pad for x, y, w, h in boxes))
+    matrix_card(f, m, my, u, **(dict(root=None, sel_heads=True) if heads else {}))
+    lens(f, lx, H / 2, D, half_w=half_w, el=34, shift=shift, fade=1.3, xs=2.4)
+    _, border = card(f, hx, hy, hw, hh, 5 * u, 20, 2 * u)
+    histogram(f, hx, hy, hw, hh, 5.1 * K, frame=False, staged=True, brushed=False)
+    border()
+    frame(f, W, H)
+    f.save(name)
+
+
 if __name__ == "__main__":
     out = "_draft" if Q else "teaser"
-    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["1", "2", "3", "4", "A", "B", "C"]
+    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["1", "2", "3", "4", "A", "B", "C", "D", "D2", "E", "F", "f"]
     fin = "_draft" if Q else "final"
     t = time.time()
     if "1" in which:
@@ -514,4 +594,15 @@ if __name__ == "__main__":
         tB(f"{fin}/teaser_B_slanted")
     if "C" in which:
         tC(f"{fin}/teaser_C_tiles")
+    if "f" in which:                                   # the chosen teaser: D, with the matrix as in the final Figure 3
+        t8(f"{fin}/teaser_D_pin_first", "first", heads=True)
+    new = "_draft" if Q else "teaser_round8"
+    if "D" in which:
+        t8(f"{new}/teaser_D_pin_first", "first")
+    if "D2" in which:
+        t8(f"{new}/teaser_D2_pin_first_slanted_cut", "first", lean=-0.25)
+    if "E" in which:
+        t8(f"{new}/teaser_E_pin_last", "last", cut=-0.022)
+    if "F" in which:
+        t8(f"{new}/teaser_F_pin_on_the_cut", "middle", frame_m=3.3, D=0.74)
     print(f"{time.time() - t:.1f}s")

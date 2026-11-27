@@ -61,7 +61,7 @@ def overview(W, H, az=-62, el=36, ss=2, sel=SEL, pins=True, registered=((0, 1), 
 
 
 def fig3(name, sel=SEL, states=STATES, qual=QUAL, legend=True, registered=((0, 1), (0, 3)), az=-62, el=36,
-         title="Pair matrix", final=False, oh=1050, pin_s=1.7, pole=2.5):
+         title="Pair matrix", final=False, oh=1050, pin_s=1.7, pole=2.5, root=0, sel_heads=False):
     u = 5.2 * K
     mw, mh = ui.matrix_size(4, u)
     pw, ph = mw + 12 * u, mh + 30 * u
@@ -78,7 +78,7 @@ def fig3(name, sel=SEL, states=STATES, qual=QUAL, legend=True, registered=((0, 1
         G.mini_pin(f, base + [xo, oy], top + [xo, oy], s=pin_s * K)
     py = int(150 * K)
     bx, by = ui.panel(f, left, py, pw, ph, title, u, size=9.5 if final else 10)
-    rects = ui.matrix(f, bx, by, u, COL, states, root=0, sel=sel, quality=qual)
+    rects = ui.matrix(f, bx, by, u, COL, states, root=root, sel=sel, quality=qual, sel_heads=sel_heads)
     if sel is not None:
         cx, cy, cw, ch = rects[sel]
         ui.cursor(f, cx + 0.56 * cw, cy + 0.52 * ch, 112 * K)
@@ -114,5 +114,7 @@ if __name__ == "__main__":
     if "b" in which:
         fig3(f"{out}/fig3b_matrix_overview_view2", az=-128, el=34)
     if "f" in which:                                   # round 5: renamed header, overlap highlighted, steeper view, pins without ground circles
-        fig3(f"{'_draft' if Q else 'final'}/fig3_registration_matrix", title="Registration matrix", final=True, az=AZ, el=EL, oh=1150, pin_s=2.5, pole=3.4)
+        # no mesh is singled out, the selected pair's two heads are blue, no cell legend
+        fig3(f"{'_draft' if Q else 'final'}/fig3_registration_matrix", title="Registration matrix", final=True, az=AZ, el=EL, oh=1150, pin_s=2.5, pole=3.4,
+             legend=False, root=None, sel_heads=True)
     print(f"{time.time() - t:.1f}s")

@@ -84,19 +84,26 @@ Outlines, overlap tints and identity glows are never drawn as 3D geometry. Each 
 | 4 Deviation | `fig4.py` | `pair_view` (solid overlap among ghosts), gap fill, colour bar |
 | 5 Pin | `fig5.py` | `PinView` with a display transform, nets, crosshairs, flag through both slabs |
 | 6 Histogram | `fig6.py` | vector chart, `PinView` in `map` / `brushed` mode, sample dots |
-| Teaser | `teaser.py` | one camera in three states (raw, isolated, deviation) cut into bands by masks; pin window, matrix, histogram |
+| 7 Workflow | `fig7.py` | one function per stop that draws into a box (`stop_*` renders, `icon_*` pictograms), boxes / arrows / decision as plain vectors; `flow` (loop) and `example` (unrolled run) lay them out |
+| Rejected designs | `rejected.py` | a staged eight-scan ensemble (`ensemble`); every scan rasterized as its own sheet and combined by a per-pixel depth sort (`stack`: alpha blending, or tints from the hidden sheets); list, tree and graph as plain vectors |
+| Teaser | `teaser.py` | one camera in three states (raw, isolated, deviation) cut into bands by masks; pin window, matrix, histogram. Round 8 (`t8`): the pair view full-bleed in two states joined along one cut (`half_and_half`), the matrix and the histogram in the same card, the pin in a round window (`lens`) |
 
-Figures 1, 3 and 4 share one viewing angle (`views.py`). Final variants are rendered with the letter `f` (teaser: `A`, `B`, `C`), for example `.venv/bin/python src/fig5.py f`.
+Figures 1, 3 and 4 share one viewing angle (`views.py`). Final variants are rendered with the letter `f` (teaser: `f` for the chosen strip, `A`, `B`, `C` for the superseded ones), for example `.venv/bin/python src/fig5.py f`.
 
 ## Where to change things
 
 | To change | Look at |
 | --- | --- |
 | Shared top-down view | `views.py` |
+| Figure 4's two parts as separate figures: where they are cut, pins on or off | `TEXTURED`, `OVERLAY` and the `p` calls at the bottom of `fig4.py` (`window`, `pins` of `fig4_wide`) |
+| Matrix: which heads are marked | `root` (gold box around one mesh's heads; `None` in the finals) and `sel_heads` (blue heads for the selected cell) in `ui.matrix`, set in the `f` calls of `fig3.py` and `teaser.py`, `matrix_sel` in `fig7.py`, `final(...)` in `rejected.py` |
 | Label and tip sizes everywhere | `TEXT_SCALE`, `TIP_SCALE` in `figkit.py` |
 | Figure 5 gap and turn | `down`, `rot` in the `fig5x(...)` call at the bottom of `fig5.py` |
 | Figure 6 axis crop, colour scale, amplification, brush | `XLIM`, `RNG`, `CK_MM`, `GAIN`, `BRUSH_MM` in `fig6.py` |
 | Teaser framing and band positions | `terrain()` defaults and the `tA` / `tB` / `tC` functions in `teaser.py` |
+| Teaser round 8: order of the elements, zoom, cut (slant, sideways shift), window size | the `t8(...)` calls at the bottom of `teaser.py` (`order`, `frame_m`, `lean`, `cut`, `D`) |
+| Figure 7 stops, box widths, captions, return arrows | the `flow(...)` calls under `f` at the bottom of `fig7.py` (`order`, `ws`, `caps`, `back`) |
+| Rejected designs: the fabricated scans, opacity, tint strength, rows in view, glyph size, zoom | `FAKE8` / `FAKE4` and `SETS`, the `stack(...)` arguments, and the `big(...)` calls, `MID` and `four(...)` at the bottom of `rejected.py`; the selected overlap of the chosen set: `PICK`, drawn by the `sel` arguments (`final(...)`; in the 3D views by `mark(...)`: tint, line and backing width); the transparency view in the scans' own photos instead of identity colours: `natural=True` in `final(...)` (`photos()` builds the maps) |
 | Which pins exist | delete `cache/study_pins.json`; `pins.load` rebuilds it |
 
 Caches in `cache/` (parsed meshes, DEMs, registration, pins, textures) are rebuilt on demand and safe to delete. Append `--quick` to any script for a reduced-size draft in `out/_draft`.

@@ -244,7 +244,7 @@ def link(f, a, tgt, c1, c2, head=1.0):
     f.poly([tgt + dv * 8 * K, tgt - dv * 52 * head * K + n * 27 * head * K, tgt - dv * 52 * head * K - n * 27 * head * K], fc=BRUSH, ec="white", lw=2.5 * K, z=12.1)
 
 
-def row(f, x0, y0, band=None, title="Deviation histogram"):
+def row(f, x0, y0, band=None, title="Error histogram"):
     """one state as a row: histogram | pin. size 2650 x 1180 (K = 1)"""
     u = 4.5 * K
     cw, ch = 300 * u, 190 * u
@@ -279,7 +279,7 @@ def fig6_stacked(name, band=BRUSH_MM):
     f.save(name)
 
 
-def column(f, x0, y0, band=None, title="Deviation histogram"):
+def column(f, x0, y0, band=None, title="Error histogram"):
     """one state as a column: pin above its histogram. size 1470 x 1900 (K = 1)"""
     u = 4.5 * K
     cw, ch = 300 * u, 190 * u

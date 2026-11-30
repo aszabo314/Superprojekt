@@ -34,10 +34,12 @@ def footprint_sdf(i, fill=True):
 
 
 def terrain_block(cam, iso=0.25, lo=0.66, glow=0.30, outline=3.6, block=0.6, inset=0.16, meshes=range(4),
-                  wall=(0.80, 0.12), extra=None, iso_alpha=0.34):
+                  wall=(0.80, 0.12), extra=None, iso_alpha=0.34, colors=None):
     """clay union terrain as a block + draped footprints. extra(img, L, P) may paint more draped marks.
+    colors: one footprint colour per mesh in place of the identity colours.
     returns ss-res rgb, top layer, per-pixel world pos, full mask"""
     ss = cam.ss
+    col = COL if colors is None else colors
     z, m = S.union()
     V, F, N = S.grid_mesh(z, m, step=3)
     L = R.rasterize(cam, V * ZS, F)
@@ -54,7 +56,7 @@ def terrain_block(cam, iso=0.25, lo=0.66, glow=0.30, outline=3.6, block=0.6, ins
     img *= (1 - 0.5 * np.clip(sil, 0, 1))[..., None]
     sd = {i: np.where(L.mask, S.sample(footprint_sdf(i), P[..., :2], cval=-9.0), -9.0) - inset for i in meshes}
     for i in meshes:
-        R.over(img, hex2rgb(COL[i]), glow * np.exp(-np.clip(sd[i], 0, None) / 0.55) * (sd[i] > 0))
+        R.over(img, hex2rgb(col[i]), glow * np.exp(-np.clip(sd[i], 0, None) / 0.55) * (sd[i] > 0))
     if extra is not None:
         extra(img, L, P)
     for i in meshes:
@@ -62,7 +64,7 @@ def terrain_block(cam, iso=0.25, lo=0.66, glow=0.30, outline=3.6, block=0.6, ins
         R.over(img, (1, 1, 1), 0.85 * aa_band(d, (outline + 3.0) * ss))
     for i in meshes:
         d = sd[i] / px_scale(sd[i], L.mask)
-        R.over(img, hex2rgb(COL[i]), aa_band(d, outline * ss))
+        R.over(img, hex2rgb(col[i]), aa_band(d, outline * ss))
     full = L.mask.copy()
     if block:
         zb = float(np.nanmin(z)) - block

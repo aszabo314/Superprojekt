@@ -178,10 +178,13 @@ class PinView:
         return np.asarray(base, np.float32)[None, None] * (0.98 - 0.26 * np.clip(kb / max(1, t), 0, 1))[..., None]
 
     def render(self, mode="full", textured=True, ref="solid", ghost_fade=1.7, iso=0.05, white=0.70, vignette=0.10, tint=0.06, field=None,
-               contact=(0.09, 7.0, 0.30), mov_ghost=0.0):
+               contact=(0.09, 7.0, 0.30), mov_ghost=0.0, band=None, band_edge=(2.4, 0.85)):
         """mode 'full': both slabs shaded, depth-composited; ref='glass' draws the REF slab as a see-through ghost.
         mode 'brushed': the app's colour isolation — MOV near-white on top, REF reduced to a gold rim band.
         mode 'map': as 'brushed', but MOV carries the deviation map; field = (DEM-grid deviation in m, lo, hi[, ramp options]).
+        band = (lo, hi) in the field's unit: the map filtered to that value range. Only where the value lies inside does the
+        map show, exactly as without a band; everywhere else the slab is the whitened surface of 'brushed'. The kept areas
+        get an outline of band_edge = (width in px, strength). self.band_mask is their coverage at final resolution.
         contact = (drop in m, blur in px, strength) of the upper slab's shadow on the lower one.
         mov_ghost > 0 also draws the moving mesh's surroundings as a ghost (for a displaced moving mesh)."""
         ss, Hs, Ws = self.ss, self.H * self.ss, self.W * self.ss
@@ -223,6 +226,15 @@ class PinView:
                 top = top * (0.64 + 0.36 * np.clip((g - 0.56) / 0.44, 0, 1.1))[..., None]
                 dl = R.edge_lines(np.nan_to_num(d) / St.nice_step((field[2] - field[1]) / 8), self.L[i].mask & np.isfinite(d), width=0.9 * ss)
                 top = top * (1 - 0.30 * dl)[..., None]
+                if band is not None:
+                    keep = self.L[i].mask & np.isfinite(d) & (np.nan_to_num(d) >= band[0]) & (np.nan_to_num(d) <= band[1])
+                    keep = ndi.binary_opening(keep, iterations=ss)             # no specks of a pixel or two
+                    v = white + (1 - white) * np.clip((g - 0.56) / 0.44, 0, 1) ** 1.6
+                    zs, _ = R.nblur(self.P[i][..., 2], self.L[i].mask, 2.0 * ss)
+                    v = v * (1 - 0.16 * R.edge_lines(zs / 0.04, self.L[i].mask, width=1.0 * ss))
+                    top = np.where(keep[..., None], top, np.repeat(v[..., None], 3, 2))
+                    top = top * (1 - band_edge[1] * St.boundary(keep, band_edge[0], ss))[..., None]
+                    self.band_mask = R.down((keep & self.ext[i] & self.is_top[i]).astype(np.float32), ss)
                 wallc = self._wall_rgb(i, (0.80, 0.80, 0.82))
             elif i == MOV:
                 g = self.shade(i, False)

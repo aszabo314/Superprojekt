@@ -190,23 +190,37 @@ def series():
 
 
 def pin_in_place(f, px, py, pw, ph, band=None, pin_name="P5", half_w=0.72, az=-78, el=30, shift=0.05, chips=None, s=1.0,
-                 ref_at=(0.30, -0.99)):
+                 ref_at=(0.30, -0.99), filtered=False, rng=None, dead=None):
     """the pin at its registered position, same view for both states.
     band=None: the deviation map on mesh 4 — every colour of the scale. band=(lo, hi) in mm: colour isolation,
-    only the samples inside the brush keep their colour. returns the view and the dots' canvas positions"""
+    only the samples inside the brush keep their colour. returns the view and the dots' canvas positions.
+    filtered: the brush keeps part of the MAP instead of dots: the same map, shown only where its value lies in the band,
+    on the whitened surface; the positions returned are then points of the kept areas.
+    rng, dead (mm): another colour range and neutral zone than RNG / CK_MM"""
+    rng = RNG if rng is None else rng
+    ck = CK_M if dead is None else dict(dead=dead / 1000, gamma=1.0)
     pin = next(p for p in PINS if p["name"] == pin_name)
     key = (pin_name, pw, ph, half_w, az, el, shift)
     if key not in _PV:
         _PV[key] = PinView(S, pin, pw, ph, az=az, el=el, half_w=half_w, wall=(0.075, 0.035), registered=True, centre_shift=(0.0, shift))
     pv = _PV[key]
     off = np.array([px, py])
-    if band is None:
-        img = pv.render("map", ghost_fade=1.3, field=(diff_field(True) * GAIN, RNG[0] / 1000, RNG[1] / 1000, CK_M))
+    if band is None or filtered:
+        img = pv.render("map", ghost_fade=1.3, field=(diff_field(True) * GAIN, rng[0] / 1000, rng[1] / 1000, ck),
+                        band=None if band is None else (band[0] / 1000, band[1] / 1000))
     else:
         img = pv.render("brushed", ghost_fade=1.3, white=0.70)
     f.image(img, px, py, z=1)
     dots = np.zeros((0, 2))
-    if band is not None:
+    if band is not None and filtered:                     # the kept area nearest the histogram: the link points at that one
+        from scipy import ndimage as ndi
+        lab, n = ndi.label(pv.band_mask > 0.5)
+        size = ndi.sum(np.ones_like(lab), lab, range(1, n + 1))
+        big = [k + 1 for k in range(n) if size[k] > 0.25 * size.max()]
+        k = min(big, key=lambda k: ndi.center_of_mass(lab == k)[1])
+        ys, xs = np.nonzero(lab == k)
+        dots = np.stack([xs, ys], 1) + off
+    elif band is not None:
         pos, after, before = samples()[pin_name]
         after = after * GAIN
         sel = (after * 1000 >= band[0]) & (after * 1000 <= band[1])
@@ -244,29 +258,47 @@ def link(f, a, tgt, c1, c2, head=1.0):
     f.poly([tgt + dv * 8 * K, tgt - dv * 52 * head * K + n * 27 * head * K, tgt - dv * 52 * head * K - n * 27 * head * K], fc=BRUSH, ec="white", lw=2.5 * K, z=12.1)
 
 
-def row(f, x0, y0, band=None, title="Error histogram"):
-    """one state as a row: histogram | pin. size 2650 x 1180 (K = 1)"""
+def row(f, x0, y0, band=None, title="Error histogram", st=None):
+    """one state as a row: histogram | pin. size 2650 x 1180 (K = 1).
+    st: the staging of the filtered-map version (FILTERED): its pin, colour range and neutral zone; the brush then keeps
+    part of the map instead of dots"""
     u = 4.5 * K
     cw, ch = 300 * u, 190 * u
     pw, ph = int(1180 * K), int(1060 * K)
     cx, cy = x0 + int(60 * K), y0 + int(160 * K)
-    X, _, band, (axT, axY) = chart(f, cx, cy, cw, ch, u, series(), brush=band, title=title, focus=True, ticks=TICKS, legend_x=LEGEND_X, **HIST)
+    hist = HIST if st is None else dict(xlim=XLIM, crange=st["rng"], ckw=dict(dead=st["dead"], gamma=1.0))
+    X, _, band, (axT, axY) = chart(f, cx, cy, cw, ch, u, series(), brush=band, title=title, focus=True, ticks=TICKS, legend_x=LEGEND_X, **hist)
     px, py = int(cx + cw + 40 * K), int(y0 + 60 * K)
-    pv, dots = pin_in_place(f, px, py, pw, ph, band)
+    if st is None:
+        pv, dots = pin_in_place(f, px, py, pw, ph, band)
+    else:
+        pv, dots = pin_in_place(f, px, py, pw, ph, band, pin_name=st["pin"], az=st.get("az", -78), filtered=True, rng=st["rng"], dead=st["dead"])
     if band is not None:
         a = np.array([float(X((band[0] + band[1]) / 2)), axT - 4 * u])
-        tgt = dots[np.argmin(dots[:, 1])] + [-44 * K, -74 * K]
-        link(f, a, tgt, a + [0, -170 * K], [tgt[0] - 330 * K, tgt[1] - 210 * K])
+        if st is None:
+            tgt = dots[np.argmin(dots[:, 1])] + [-44 * K, -74 * K]
+            link(f, a, tgt, a + [0, -170 * K], [tgt[0] - 330 * K, tgt[1] - 210 * K])
+        else:                                             # over the legend, then straight down onto the middle of the kept area's upper edge
+            col = dots[np.abs(dots[:, 0] - dots[:, 0].mean()) < 1.5]
+            tgt = col[np.argmin(col[:, 1])] + [0, -16 * K]
+            link(f, a, tgt, a + [0, -190 * K], tgt + [-40 * K, -520 * K])
         f.text(a[0], axT - 9 * u, "brush", size=10.5 * u, color=BRUSH, weight="bold", ha="right", halo=4 * K, z=13)
     return band
 
 
 ROW = (2650, 1180)
+# The brush as a filter of the map: the brushed state shows the same map, only where its value lies in the band, on the
+# whitened surface (no dots). So that the unfiltered map has all three of blue, neutral and red to lose or keep:
+#  - the scale is tighter than in the dot version: neutral within 5 mm, full colour at 45 mm (values still 1.8 x)
+#  - the pin is seen from the south-west, where the blue lies in front instead of behind the rock
+#  - the band takes every strong red of this pin (nothing on it exceeds 58 mm), so the kept areas have no holes
+FILTERED = dict(pin="P5", az=218, rng=(-45.0, 45.0), dead=5.0)
+FILTER_BRUSH = (22.0, 58.0)
 
 
-def fig6_single(name, band=None):
+def fig6_single(name, band=None, st=None):
     f = FK.Fig(int(ROW[0] * K), int(ROW[1] * K))
-    row(f, 0, 0, band)
+    row(f, 0, 0, band, st=st)
     f.save(name)
 
 
@@ -313,7 +345,7 @@ def fig6_side(name, band=BRUSH_MM):
 
 if __name__ == "__main__":
     out = "_draft" if Q else "fig6"
-    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "f"]
+    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "f", "d"]
     t = time.time()
     if "a" in which:
         fig6(f"{out}/fig6a_histogram_brush_negative")
@@ -322,8 +354,11 @@ if __name__ == "__main__":
     fin = "_draft" if Q else "final"
     part = [a for a in which if a in ("f", "f1", "f2", "f3")]
     if "f" in part or "f1" in part:
-        fig6_single(f"{fin}/fig6_a_full_spectrum", None)
-        fig6_single(f"{fin}/fig6_b_brushed", BRUSH_MM)
+        fig6_single(f"{fin}/fig6_a_full_spectrum", None, FILTERED)
+        fig6_single(f"{fin}/fig6_b_brushed", FILTER_BRUSH, FILTERED)
+    if "d" in which:                                   # the two states as they were: the brush keeps dots, scale to 60 mm
+        fig6_single(f"{out}/fig6c_full_spectrum_dots", None)
+        fig6_single(f"{out}/fig6c_brushed_dots", BRUSH_MM)
     if "f" in part or "f2" in part:
         fig6_stacked(f"{fin}/fig6_stacked")
     if "f" in part or "f3" in part:

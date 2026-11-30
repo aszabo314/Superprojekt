@@ -10,4 +10,5 @@ for e in six five four_real four_staged; do
     echo "== rejected ($e)"; $PY src/rejected.py --set=$e "$@" 2>&1 | grep -v Warning
 done
 echo "== rejected (chosen set)"; $PY src/rejected.py --final "$@" 2>&1 | grep -v Warning
+[ "$1" = "--quick" ] || { echo "== pin figure"; $PY src/pinfig.py preview build layout vertical 2>&1 | grep -v Warning; }
 [ "$1" = "--quick" ] || $PY src/gallery.py

@@ -22,7 +22,7 @@ def overlap_sdf(sel, fill=False):
 
 
 def overview(W, H, az=-62, el=36, ss=2, sel=SEL, pins=True, registered=((0, 1), (0, 3)), rings=True, strong=False, fill=False,
-             pole=1.9, margin=0.07):
+             pole=1.9, margin=0.07, colors=None):
     z, m = S.union()
     xy = S.px2xy(np.argwhere(m)[::300, ::-1] + 0.5)
     Pf = np.column_stack([xy, S.sample(np.where(m, z, 0), xy, cval=0.0)])
@@ -48,7 +48,7 @@ def overview(W, H, az=-62, el=36, ss=2, sel=SEL, pins=True, registered=((0, 1), 
             R.over(img, (1, 1, 1), 0.9 * aa_band(d, 6.5 * ss) * L.mask)
             R.over(img, hex2rgb(INK), aa_band(d, 3.0 * ss) * L.mask)
 
-    img, L, P, full = terrain_block(cam, extra=extra)
+    img, L, P, full = terrain_block(cam, extra=extra, colors=colors)
     sh = St.drop_shadow(full, ss, dx=0, dy=16, blur=22, strength=0.30)
     page = np.ones_like(img) * (1 - sh)[..., None]
     page[full] = img[full]
@@ -61,27 +61,38 @@ def overview(W, H, az=-62, el=36, ss=2, sel=SEL, pins=True, registered=((0, 1), 
 
 
 def fig3(name, sel=SEL, states=STATES, qual=QUAL, legend=True, registered=((0, 1), (0, 3)), az=-62, el=36,
-         title="Pair matrix", final=False, oh=1050, pin_s=1.7, pole=2.5, root=0, sel_heads=False):
-    u = 5.2 * K
+         title="Pair matrix", final=False, oh=1050, pin_s=1.7, pole=2.5, root=0, sel_heads=False, pins=True, colors=None, heads=None,
+         mu=5.2, canvas=None, ov=1.0):
+    """pins=False: the overview carries no pins. colors: footprint colours in the overview, heads: swatch colours in the
+    matrix (each a list per mesh; default = the identity colours).
+    mu: size of the matrix (figure px per CSS px). canvas=(W, H): the figure keeps that size whatever the matrix needs;
+    the panel is centred in the height and floats over the overview, which stays at the right edge, ov times its size"""
+    u = mu * K
     mw, mh = ui.matrix_size(4, u)
     pw, ph = mw + 12 * u, mh + 30 * u
     left = int(60 * K)
-    ow, oh = int(1640 * K), int(oh * K)
+    ow, oh = int(1640 * ov * K), int(oh * ov * K)
     xo = left + pw - int(30 * K)
     W, H = int(xo + ow - 40 * K), int(1350 * K)
+    if canvas is not None:
+        W, H = int(canvas[0] * K), int(canvas[1] * K)
+        xo = int(W - ow + 40 * ov * K)
     f = FK.Fig(W, H)
     ov_kw = dict(rings=False, strong=True, fill=True, pole=pole, margin=0.05) if final else {}
-    img, cam, marks = overview(ow, oh, sel=sel, registered=registered, az=az, el=el, **ov_kw)
-    oy = int(120 * K)
+    img, cam, marks = overview(ow, oh, sel=sel, registered=registered, az=az, el=el, pins=pins, colors=colors, **ov_kw)
+    oy = int(120 * K) if canvas is None else int((H - oh) / 2 + 20 * K)
     f.image(img, xo, oy, z=1)
     for base, top, p in marks:
         G.mini_pin(f, base + [xo, oy], top + [xo, oy], s=pin_s * K)
-    py = int(150 * K)
+    py = int(150 * K) if canvas is None else int((H - ph) / 2)
+    if canvas is not None:                            # the panel lies over the overview: a soft shadow lifts it off
+        for k in range(6):
+            f.rect(left - k * 2 * K, py - k * 2 * K + 8 * K, pw + k * 4 * K, ph + k * 4 * K, fc="#0f172a", ec="none", lw=0, alpha=0.035, z=1.5, r=(4 + k) * u)
     bx, by = ui.panel(f, left, py, pw, ph, title, u, size=9.5 if final else 10)
-    rects = ui.matrix(f, bx, by, u, COL, states, root=root, sel=sel, quality=qual, sel_heads=sel_heads)
+    rects = ui.matrix(f, bx, by, u, heads or COL, states, root=root, sel=sel, quality=qual, sel_heads=sel_heads)
     if sel is not None:
         cx, cy, cw, ch = rects[sel]
-        ui.cursor(f, cx + 0.56 * cw, cy + 0.52 * ch, 112 * K)
+        ui.cursor(f, cx + 0.56 * cw, cy + 0.52 * ch, 112 * K * mu / 5.2)
         # link: the clicked cell <-> the pair's overlap in the overview
         d = ndi.distance_transform_edt(overlap_sdf(sel, final) > 0.3)
         iy, ix = np.unravel_index(np.argmax(d), d.shape)
@@ -107,14 +118,30 @@ def fig3(name, sel=SEL, states=STATES, qual=QUAL, legend=True, registered=((0, 1
 
 if __name__ == "__main__":
     out = "_draft" if Q else "fig3"
-    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "f"]
+    which = [a for a in sys.argv[1:] if not a.startswith("--")] or ["a", "b", "f", "v", "p"]
     t = time.time()
     if "a" in which:
         fig3(f"{out}/fig3a_matrix_overview")
     if "b" in which:
         fig3(f"{out}/fig3b_matrix_overview_view2", az=-128, el=34)
-    if "f" in which:                                   # round 5: renamed header, overlap highlighted, steeper view, pins without ground circles
-        # no mesh is singled out, the selected pair's two heads are blue, no cell legend
-        fig3(f"{'_draft' if Q else 'final'}/fig3_registration_matrix", title="Registration matrix", final=True, az=AZ, el=EL, oh=1150, pin_s=2.5, pole=3.4,
-             legend=False, root=None, sel_heads=True)
+    # renamed header, overlap highlighted, steeper view; no mesh is singled out, the selected pair's two heads are blue, no cell legend
+    FINAL = dict(title="Registration matrix", final=True, az=AZ, el=EL, oh=1150, pin_s=2.5, pole=3.4, legend=False, root=None, sel_heads=True)
+    # no pins, and every registered cell in one shade. Mesh 2's green runs right beside the selection blue of the overlap,
+    # so in this figure it is a brown (swatch and footprint alike): warm like the other three, nothing left that reads as blue's neighbour
+    PLAIN = dict(pins=False, qual={}, **FINAL)
+    BROWN, GREY = "#8f5f2a", "#737373"
+    warm = [COL[0], BROWN, COL[2], COL[3]]
+    # the matrix is the subject: about one and a half times its first size on the same canvas, lying over the overview's left end
+    LARGE = dict(mu=7.6, canvas=(2420, 1350))
+    if "f" in which:
+        fig3(f"{'_draft' if Q else 'final'}/fig3_registration_matrix", colors=warm, heads=warm, **LARGE, **PLAIN)
+    if "v" in which:                                   # other answers to the green: mesh 2 grey; colour only for the selected pair
+        grey = [COL[0], GREY, COL[2], COL[3]]
+        fig3(f"{out}/fig3d_mesh2_grey", colors=grey, heads=grey, **PLAIN)
+        fig3(f"{out}/fig3d_selected_pair_in_colour", colors=[COL[0], GREY, GREY, COL[3]], **PLAIN)
+        # other sizes: the matrix at its first size; the large matrix with the overview reduced so that less of it is covered
+        fig3(f"{out}/fig3e_small_matrix", colors=warm, heads=warm, **PLAIN)
+        fig3(f"{out}/fig3e_large_matrix_meshes_smaller", colors=warm, heads=warm, ov=0.86, **LARGE, **PLAIN)
+    if "p" in which:                                   # with pins, two cell shades and the green footprint
+        fig3(f"{out}/fig3c_registration_matrix_with_pins", **FINAL)
     print(f"{time.time() - t:.1f}s")

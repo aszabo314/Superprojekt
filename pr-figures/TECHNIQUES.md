@@ -80,7 +80,7 @@ Outlines, overlap tints and identity glows are never drawn as 3D geometry. Each 
 | Figure | Script | Main ingredients |
 | --- | --- | --- |
 | 1 Mesh ensemble | `fig1.py` | terrain block, draped footprints, chips |
-| 3 Registration matrix | `fig3.py` | vector matrix, terrain block, draped overlap highlight, pins |
+| 3 Registration matrix | `fig3.py` | vector matrix, terrain block, draped overlap highlight (pins in the earlier variants) |
 | 4 Deviation | `fig4.py` | `pair_view` (solid overlap among ghosts), gap fill, colour bar |
 | 5 Pin | `fig5.py` | `PinView` with a display transform, nets, crosshairs, flag through both slabs |
 | 6 Histogram | `fig6.py` | vector chart, `PinView` in `map` / `brushed` mode, sample dots |
@@ -97,9 +97,12 @@ Figures 1, 3 and 4 share one viewing angle (`views.py`). Final variants are rend
 | Shared top-down view | `views.py` |
 | Figure 4's two parts as separate figures: where they are cut, pins on or off | `TEXTURED`, `OVERLAY` and the `p` calls at the bottom of `fig4.py` (`window`, `pins` of `fig4_wide`) |
 | Matrix: which heads are marked | `root` (gold box around one mesh's heads; `None` in the finals) and `sel_heads` (blue heads for the selected cell) in `ui.matrix`, set in the `f` calls of `fig3.py` and `teaser.py`, `matrix_sel` in `fig7.py`, `final(...)` in `rejected.py` |
+| Figure 3: pins, footprint and swatch colours, cell shades | `pins`, `colors`, `heads`, `qual` of `fig3()`; `PLAIN`, `BROWN`, `GREY` above the `f` call in `fig3.py` |
+| Figure 3: size of the matrix against the meshes | `LARGE` in `fig3.py`: `mu` (matrix scale), `canvas` (fixed figure size), and `ov` (overview scale) of `fig3()` |
 | Label and tip sizes everywhere | `TEXT_SCALE`, `TIP_SCALE` in `figkit.py` |
 | Figure 5 gap and turn | `down`, `rot` in the `fig5x(...)` call at the bottom of `fig5.py` |
 | Figure 6 axis crop, colour scale, amplification, brush | `XLIM`, `RNG`, `CK_MM`, `GAIN`, `BRUSH_MM` in `fig6.py` |
+| Figure 6, the two single states: pin, view, colour scale, brush of the filtered map; the outline of the kept areas | `FILTERED`, `FILTER_BRUSH` in `fig6.py`; `band`, `band_edge` of `PinView.render` |
 | Teaser framing and band positions | `terrain()` defaults and the `tA` / `tB` / `tC` functions in `teaser.py` |
 | Teaser round 8: order of the elements, zoom, cut (slant, sideways shift), window size | the `t8(...)` calls at the bottom of `teaser.py` (`order`, `frame_m`, `lean`, `cut`, `D`) |
 | Figure 7 stops, box widths, captions, return arrows | the `flow(...)` calls under `f` at the bottom of `fig7.py` (`order`, `ws`, `caps`, `back`) |

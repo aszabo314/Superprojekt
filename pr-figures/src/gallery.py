@@ -44,7 +44,8 @@ NEW = [
 # under decision, shown first: (title, note, wide, folder, [(file, caption)])
 OPEN = []
 # the names three finals carry in the paper's folder: shown when the pipeline's own file has been renamed to them
-ALIAS = {"fig1_mesh_ensemble": "mesh_ensemble", "fig3_registration_matrix": "registration_matrix", "fig7_workflow_overlap_stop": "workflow_overlap_stop"}
+ALIAS = {"fig1_mesh_ensemble": "mesh_ensemble", "fig3_registration_matrix": "registration_matrix", "fig7_workflow_overlap_stop": "workflow_overlap_stop",
+         "fig5_pin": "pin", "fig6_a_full_spectrum": "histogram_full_spectrum", "fig6_b_brushed": "histogram_brushed"}
 # round 5: the chosen variants after the latest adjustments, in reading order
 FINAL = [
     ("Teaser · the chosen one", "Matrix and histogram in the same floating card, the pin in a round window, the pair view behind all three. In the matrix no mesh is singled out; the heads of the selected pair are blue.", True, [
@@ -75,7 +76,7 @@ FINAL = [
         ("fig6_stacked", "above / below"),
         ("fig6_side_by_side", "next to each other (pin above its histogram)"),
         ("fig6_a_full_spectrum", "state a alone: no brush, deviation map on the pin"),
-        ("fig6_b_brushed", "state b alone: brush active"),
+        ("fig6_b_brushed", "state b alone: brush active, the map filtered to the band"),
     ]),
     ("Figure 7 · Workflow", "The pictogram flowchart: the overlap as its own stop, the result as one registered model plus its accuracy statement.", True, [
         ("fig7_workflow_overlap_stop", "overview, mesh pair, overlap, pin, correspondence, accuracy, decision, result"),
@@ -91,7 +92,7 @@ FINAL = [
 EARLIER = {
     "teaser": ("Teaser · first options", "Option 1 (slices) was chosen; the three straightened variants and round 8 both start from it."),
     "fig1": ("Figure 1 · earlier variants", "1a: all four study scans in place on a simplified terrain block. 1b: the real scans lifted off the terrain they cover. 1c: Victoria Crater at three scales."),
-    "fig3": ("Figure 3 · earlier variants", "The matrix as in the app beside the mesh overview with pins."),
+    "fig3": ("Figure 3 · earlier variants", "The matrix as in the app beside the mesh overview with pins; fig3c is the final as it was with pins, fig3d two other colourings without them, fig3e two other sizes of the matrix."),
     "fig4": ("Figure 4 · earlier variants", "Overlap solid, everything else ghost; 4b/4c carry the false-colour deviation. These still show the real gap in mesh 1."),
     "fig5": ("Figure 5 · earlier variants", "Both meshes at their true positions: cutaway, plain stack and see-through at the wider framing (labelled), and the stacked close-up (5e) that the teaser's pin follows. 5x: the earlier illustrative versions with the lower slab moved aside (superseded)."),
     "fig7": ("Figure 7 · first variants", "A rendered thumbnails, B flat pictograms (chosen; superseded by the version above), C one example run unrolled into two rows; these three have no overlap stop and still mark every pin in the result. Also the alternative with pair selection and overlap merged in one box."),

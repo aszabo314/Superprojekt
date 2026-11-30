@@ -457,6 +457,10 @@ type Model =
         // Screenshot mode's histogram panel: shown/hidden wholesale (the
         // per-level InspectOpen collapse is not used there).
         ShotInspectOpen     : bool
+        // Screenshot mode's coordinate cross (+ axis labels) and reference
+        // bbox outline on/off; outside the mode both always show.
+        ShotOriginOn        : bool
+        ShotBoxOn           : bool
         // Screenshot mode's scale-bar target length in CSS px (the bar snaps
         // to the nice distance nearest this length).
         ScaleBarTargetPx    : float
@@ -626,6 +630,8 @@ module Model =
             InspectOpen         = { AtMatrix = false; AtPair = true; AtPin = true }
             ScreenshotMode      = false
             ShotInspectOpen     = true
+            ShotOriginOn        = true
+            ShotBoxOn           = true
             ScaleBarTargetPx    = 100.0
             OutlineThreshold    = 0.004
             OutlineWidthPx      = 3.0

@@ -1,5 +1,5 @@
-//7fcf48cd-834d-0dea-8eba-4f355b876692
-//805fa5c7-8825-7865-8a8d-b2771fbe9040
+//d98fbd05-e872-9717-bbad-209a77f93d3e
+//639d72d2-11ef-670a-9b6f-4144e2e41b37
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -88,6 +88,8 @@ type AdaptiveModel(value : Model) =
     let _InspectOpen_ = FSharp.Data.Adaptive.cval(value.InspectOpen)
     let _ScreenshotMode_ = FSharp.Data.Adaptive.cval(value.ScreenshotMode)
     let _ShotInspectOpen_ = FSharp.Data.Adaptive.cval(value.ShotInspectOpen)
+    let _ShotOriginOn_ = FSharp.Data.Adaptive.cval(value.ShotOriginOn)
+    let _ShotBoxOn_ = FSharp.Data.Adaptive.cval(value.ShotBoxOn)
     let _ScaleBarTargetPx_ = FSharp.Data.Adaptive.cval(value.ScaleBarTargetPx)
     let _OutlineThreshold_ = FSharp.Data.Adaptive.cval(value.OutlineThreshold)
     let _OutlineWidthPx_ = FSharp.Data.Adaptive.cval(value.OutlineWidthPx)
@@ -179,6 +181,8 @@ type AdaptiveModel(value : Model) =
             _InspectOpen_.Value <- value.InspectOpen
             _ScreenshotMode_.Value <- value.ScreenshotMode
             _ShotInspectOpen_.Value <- value.ShotInspectOpen
+            _ShotOriginOn_.Value <- value.ShotOriginOn
+            _ShotBoxOn_.Value <- value.ShotBoxOn
             _ScaleBarTargetPx_.Value <- value.ScaleBarTargetPx
             _OutlineThreshold_.Value <- value.OutlineThreshold
             _OutlineWidthPx_.Value <- value.OutlineWidthPx
@@ -263,6 +267,8 @@ type AdaptiveModel(value : Model) =
     member __.InspectOpen = _InspectOpen_ :> FSharp.Data.Adaptive.aval<LevelFlags>
     member __.ScreenshotMode = _ScreenshotMode_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.ShotInspectOpen = _ShotInspectOpen_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.ShotOriginOn = _ShotOriginOn_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.ShotBoxOn = _ShotBoxOn_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.ScaleBarTargetPx = _ScaleBarTargetPx_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.OutlineThreshold = _OutlineThreshold_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.OutlineWidthPx = _OutlineWidthPx_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>

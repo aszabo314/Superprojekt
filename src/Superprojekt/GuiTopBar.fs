@@ -18,7 +18,7 @@ module GuiTopBar =
             // placement banner follow its height through --tbh.
             OnBoot [
                 "(function(){ var el=__THIS__;"
-                "new ResizeObserver(function(){ document.documentElement.style.setProperty('--tbh',el.offsetHeight+'px'); }).observe(el);"
+                "new ResizeObserver(function(){ document.documentElement.style.setProperty('--tbh',el.getBoundingClientRect().height+'px'); }).observe(el);"
                 "})();"
             ]
             div {
@@ -135,6 +135,16 @@ module GuiTopBar =
                     Class "tb-ct"
                     Attribute("title", "False-colour error map in 3D on the histogram's scale: the moving mesh against its reference (at Matrix every registered mesh against its parent). Brushing the histogram turns the map off; turning the map on clears the brush.")
                     compactToggle "Error map (3D)" model.CellMapOn (fun () -> env.Emit [ToggleCellMap])
+                }
+                div {
+                    Class "tb-ct"
+                    Attribute("title", "Show or hide the 3D coordinate cross at the origin")
+                    compactToggle "Origin" model.ShotOriginOn (fun () -> env.Emit [ToggleShotOrigin])
+                }
+                div {
+                    Class "tb-ct"
+                    Attribute("title", "Show or hide the reference mesh's 3D bounding box")
+                    compactToggle "Bounding box" model.ShotBoxOn (fun () -> env.Emit [ToggleShotBox])
                 }
                 button {
                     Class "rail-btn cw-clearbrush"

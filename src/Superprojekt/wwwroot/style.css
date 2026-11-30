@@ -708,6 +708,10 @@ body.loaded { background: #f4f6f8; }
 .cw-pin-name { font-size: 11px; font-weight: 700; color: #292524; flex: 1; }
 .cw-pin-btn { border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; padding: 1px 6px; }
 .cw-pin-btn:hover { background: #e8effc; border-color: #1a56db; }
+.cw-pin-row .mb {
+    display: inline-flex; align-items: center; justify-content: center;
+    box-sizing: border-box; width: 24px; height: 22px; padding: 0; font-size: 15px; line-height: 1;
+}
 .cw-edit { font-size: 10px; }
 .cw-del { border: 1px solid #fca5a5; border-radius: 4px; background: #fef2f2; color: #b91c1c; padding: 1px 6px; }
 .cw-del:hover { background: #fee2e2; border-color: #b91c1c; }
@@ -724,11 +728,18 @@ body.loaded { background: #f4f6f8; }
     background: #1a56db !important; border-color: #1a56db !important; color: #ffffff !important;
     box-shadow: 0 2px 6px rgba(26, 86, 219, 0.35);
 }
-/* Pin-level arm buttons: identity chips ride inside the buttons. */
+/* Pin-level arm buttons: identity chips ride inside the buttons; the symbol
+   sits in a fixed box so glyphs of unequal ink size share one column. */
 .pin-arm-btn {
     display: inline-flex; align-items: center; gap: 4px;
     padding: 3px 8px; font-size: 11px;
 }
+.pin-arm-sym {
+    flex: none; width: 14px; height: 14px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; line-height: 1;
+}
+.pin-arm-sym-lg { font-size: 18px; }
 /* The Pin control panel: the Edit verbs alone (points, centre, radius). */
 .pin-panel {
     display: grid; grid-template-columns: 1fr 1fr;
@@ -757,6 +768,7 @@ body.loaded { background: #f4f6f8; }
     background: #eef1f4; border-color: #cbd5e1; color: #94a3b8;
     cursor: default; box-shadow: none;
 }
+.pin-panel-name { margin-left: 6px; font-size: 11px; font-weight: 700; color: #292524; text-transform: none; letter-spacing: 0; }
 .pin-cancel-btn { color: #b91c1c; }
 .pin-cancel-btn[disabled] { color: #94a3b8; }
 
@@ -829,7 +841,7 @@ body:has(.arm-flag.on) .orient-indicator { opacity: 0.35; }
 /* What screenshot mode re-seats in the top bar; display:contents keeps the
    rail's own layout untouched outside the mode. */
 .shot-moved { display: contents; }
-.shot-handle, .sb-handle, .sb-move, .sb-bridge { display: none; }
+.shot-handle, .shot-move, .shot-size, .cl-move, .cl-size, .sb-handle, .sb-move, .sb-bridge { display: none; }
 .tb-shot, .tb-shot-level { display: flex; align-items: center; gap: 8px; }
 .tb-shot { margin-right: 6px; }
 .tb-shot-seat { display: contents; }
@@ -846,7 +858,7 @@ body:has(.arm-flag.on) .orient-indicator { opacity: 0.35; }
 .tb-shot-level .cw-pin-name { flex: none; font-size: 12px; }
 
 body:has(.shot-flag.on) .top-bar {
-    height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 2px;
+    height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 2px; zoom: 1.3;
 }
 body:has(.shot-flag.on) .top-bar > *, .tb-shot-level { min-height: 24px; }
 body:has(.shot-flag.on) .place-banner { top: calc(var(--tbh, 28px) + 12px); }
@@ -870,13 +882,78 @@ body:has(.shot-flag.on) .workflow-rail {
     width: var(--shotrailw, 240px);
     max-height: calc(100vh - var(--tbh, 28px) - 16px);
 }
+/* Pair/Pin: the rail keeps its 240px design width and zooms to the dragged
+   one, so type scales with it (the matrix has its own fit-zoom). */
+body:has(.shot-flag.on) .left-col:not(.left-col-home) .workflow-rail {
+    width: 240px; zoom: var(--shotrailz, 1);
+    max-height: calc((100vh - var(--tbh, 28px) - 16px) / var(--shotrailz, 1));
+}
+/* Histogram panel docking — .left-col[data-shotdock]: right (default, the
+   row), below (the column stacks) or free (fixed at --shotfx/--shotfy).
+   Docked sizes are written by the panel's observers. */
 body:has(.shot-flag.on) .inspect-dock { width: var(--shotdockw, 360px); }
+body:has(.shot-flag.on) .left-col[data-shotdock="below"] { flex-direction: column; }
+body:has(.shot-flag.on) .left-col[data-shotdock="free"] .inspect-dock {
+    position: fixed; left: var(--shotfx, 0px); top: var(--shotfy, 0px);
+}
+body:has(.shot-flag.on) .left-col[data-shotsnap="below"] .workflow-rail { box-shadow: 0 4px 0 0 #1a56db; }
+body:has(.shot-flag.on) .left-col[data-shotsnap="right"] .workflow-rail { box-shadow: 4px 0 0 0 #1a56db; }
 body:has(.shot-flag.on) .inspect-dock .cw-inspect { padding-top: 0; border-top: none; }
 body:has(.shot-flag.on) .inspect-dock .cw-chart { height: var(--shotcharth, 230px); }
-/* Invisible width handles: the rail's and the histogram panel's right edges. */
+/* Invisible handles: the rail's right edge (width), the histogram panel's
+   top strip (move / dock) and, while free, its right edge (size). */
 body:has(.shot-flag.on) .shot-handle {
     display: block; flex: none; align-self: stretch;
     width: 8px; min-height: 24px; cursor: ew-resize; touch-action: none;
+}
+body:has(.shot-flag.on) .left-col[data-shotdock="below"] .shot-handle {
+    position: absolute; left: var(--shotrailw, 240px); top: 0; bottom: 0;
+}
+body:has(.shot-flag.on) .shot-move,
+body:has(.shot-flag.on) .left-col[data-shotdock="free"] .shot-size {
+    display: block; position: absolute; z-index: 2; touch-action: none;
+}
+body:has(.shot-flag.on) .shot-move { left: 0; right: 8px; top: 0; height: 10px; cursor: move; }
+body:has(.shot-flag.on) .shot-size { right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+body:has(.shot-flag.on) .home-nav-head { display: none; }
+body:has(.shot-flag.on) .left-col-home .rail-levels { zoom: var(--shotrailz, 1); }
+/* Faint grips mark the handles: a pill = size, dots = move. */
+body:has(.shot-flag.on) .shot-handle { position: relative; }
+body:has(.shot-flag.on) .shot-handle::after, .shot-move::after, .shot-size::after,
+.cl-move::after, .cl-size::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px; height: 24px; max-height: 60%; border-radius: 2px;
+    background: #64748b; opacity: 0.35;
+}
+.shot-move::after, .cl-move::after {
+    background: radial-gradient(#64748b 1px, transparent 1.3px) 0 0 / 4px 4px;
+    border-radius: 0;
+}
+.shot-move::after { width: 28px; height: 8px; max-height: none; }
+.cl-move::after { width: 8px; }
+body:has(.shot-flag.on) .shot-handle:hover::after, .shot-move:hover::after, .shot-size:hover::after,
+.cl-move:hover::after, .cl-size:hover::after { opacity: 0.9; }
+
+/* Legend: free placement + zoom, handles as on the scale bar. */
+body:has(.shot-flag.on) .color-legend {
+    left: var(--clx, 50%); bottom: var(--cly, 10px);
+    transform: translateX(var(--cltx, -50%));
+}
+body:has(.shot-flag.on) .color-legend .cl-body { zoom: var(--clz, 1.6); }
+body:has(.shot-flag.on) .color-legend .cl-move,
+body:has(.shot-flag.on) .color-legend .cl-size {
+    display: block; position: absolute; top: 0; bottom: 0; width: 12px;
+    pointer-events: auto; touch-action: none;
+}
+body:has(.shot-flag.on) .color-legend .cl-move { left: 0; cursor: move; }
+body:has(.shot-flag.on) .color-legend .cl-size { right: 0; cursor: ew-resize; }
+
+/* Matrix: the reference reads from its gold swatch alone, and the self-pair
+   slash runs bottom-left → top-right. */
+body:has(.shot-flag.on) .pmx-head-root { background: none; box-shadow: none; }
+body:has(.shot-flag.on) .pmx-diag {
+    background-image: linear-gradient(135deg, transparent 46%, #cbd5e1 46%, #cbd5e1 54%, transparent 54%);
 }
 
 /* Scale bar: no box — heavy ink with a thick white outline (the chained

@@ -524,33 +524,29 @@ module View =
                 // the pair workspace.
                 Primitives.classWhen "left-col-home" (model.Focus |> AVal.map ((=) FocusMatrix))
                 // Screenshot mode lays the column out as a ROW (rail, then the
-                // histogram panel to its right), each followed by its own
-                // invisible width handle; pure DOM — writes --shotrailw /
-                // --shotdockw (+ the aspect-true --shotcharth) on the column.
-                let shotHandle (target : string) (var : string) (minW : int) =
-                    div {
-                        Class "shot-handle"
-                        OnBoot [
-                            "(function(){"
-                            "var h=__THIS__; var col=h.parentElement;"
-                            sprintf "var sel='%s', vn='%s', minW=%d;" target var minW
-                            "h.addEventListener('pointerdown',function(e){"
-                            "  var t=col.querySelector(sel); if(!t||t.offsetParent===null) return;"
-                            "  e.preventDefault(); h.setPointerCapture(e.pointerId);"
-                            "  function mv(ev){"
-                            "    var w=Math.max(minW,Math.min(window.innerWidth*0.7,ev.clientX-t.getBoundingClientRect().left));"
-                            "    col.style.setProperty(vn,w+'px');"
-                            "    if(vn==='--shotdockw'){ var hMax=window.innerHeight-t.getBoundingClientRect().top-30;"
-                            "      col.style.setProperty('--shotcharth',Math.max(120,Math.min(hMax,(w-20)*160/236))+'px'); } }"
-                            "  function up(){ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); }"
-                            "  h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); });"
-                            "})();"
-                        ]
-                    }
+                // histogram panel to its right). The rail's invisible width
+                // handle is pure DOM: it writes --shotrailw and --shotrailz
+                // (width / the 240px design width — the Pair/Pin rail zooms
+                // by it, the matrix has its own fit-zoom) on the column.
                 GuiRail.rail env model
-                shotHandle ".workflow-rail" "--shotrailw" 140
+                div {
+                    Class "shot-handle"
+                    OnBoot [
+                        "(function(){"
+                        "var h=__THIS__; var col=h.parentElement;"
+                        "h.addEventListener('pointerdown',function(e){"
+                        "  var t=col.querySelector('.workflow-rail'); if(!t||t.offsetParent===null) return;"
+                        "  e.preventDefault(); h.setPointerCapture(e.pointerId);"
+                        "  function mv(ev){"
+                        "    var w=Math.max(140,Math.min(window.innerWidth*0.7,ev.clientX-t.getBoundingClientRect().left));"
+                        "    col.style.setProperty('--shotrailw',w+'px');"
+                        "    col.style.setProperty('--shotrailz',(w/240).toFixed(3)); }"
+                        "  function up(){ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); }"
+                        "  h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); });"
+                        "})();"
+                    ]
+                }
                 GuiRail.inspectPanel env model
-                shotHandle ".inspect-dock" "--shotdockw" 200
                 // ONE right-edge width-resize handle for the whole column
                 // (rail + inspection dock together — the left-side mirror of
                 // the tile strip's handle). Pure DOM; writes --leftw or

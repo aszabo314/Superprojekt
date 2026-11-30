@@ -211,10 +211,13 @@ module SceneGraph =
                     let world = Map.tryFind first (model.DatasetCentroids.GetValue t) |> Option.defaultValue cc
                     ScanPin.renderCentre cc (DatasetScale.forMesh (model.DatasetScales.GetValue t) first) world
                 | [] -> V3d.Zero)
-        let crossActive   = notFullscreen
+        let shotGated (flag : aval<bool>) =
+            (notFullscreen, model.ScreenshotMode, flag)
+            |||> AVal.map3 (fun nf shot on -> nf && (not shot || on))
+        let crossActive   = shotGated model.ShotOriginOn
         let cross         = originIndicator view proj crossActive crossCenter
         let labels        = originLabels    view proj crossActive crossCenter
-        let refOutline    = referenceOutline view proj notFullscreen model
+        let refOutline    = referenceOutline view proj (shotGated model.ShotBoxOn) model
 
         // Orbit-centre cue: a small ring+cross at the rotation centre, shown
         // whenever the camera is MOVING — an orbiting drag (easing target

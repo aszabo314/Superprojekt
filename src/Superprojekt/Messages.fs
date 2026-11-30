@@ -157,6 +157,8 @@ type Message =
     // scale-bar target length (CSS px).
     | ToggleScreenshotMode
     | ToggleShotInspect
+    | ToggleShotOrigin
+    | ToggleShotBox
     | SetScaleBarTarget of float
     // In-view near-plane slice: cut-plane fraction of the eye→centre distance (0 = off).
     | SetNearCut of float

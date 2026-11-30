@@ -317,67 +317,104 @@ module GuiOverlays =
         div {
             Class "color-legend"
             Primitives.showWhen visA
-            legendJson |> AVal.map (fun json -> Some (Attribute("data-legend", json)))
-            Primitives.observedRender "data-legend" "{}" [
-                "  if(!d.stops) return;"
-                "  var W = 240, BH = 12, H = 44, PAD = 6;"
-                "  var svg = document.createElementNS(ns, 'svg');"
-                "  svg.setAttribute('width', W); svg.setAttribute('height', H);"
-                "  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);"
-                "  var bw = W - 2 * PAD, n = d.stops.length;"
-                "  var gid = 'clg' + Math.floor(Math.random() * 1e9);"
-                "  var defs = document.createElementNS(ns, 'defs');"
-                "  var gr = document.createElementNS(ns, 'linearGradient');"
-                "  gr.setAttribute('id', gid);"
-                "  d.stops.forEach(function(c, i){"
-                "    var st = document.createElementNS(ns, 'stop');"
-                "    st.setAttribute('offset', (100 * i / (n - 1)) + '%');"
-                "    st.setAttribute('stop-color', c);"
-                "    gr.appendChild(st);"
-                "  });"
-                "  defs.appendChild(gr); svg.appendChild(defs);"
-                "  var bar = document.createElementNS(ns, 'rect');"
-                "  bar.setAttribute('x', PAD); bar.setAttribute('y', 2);"
-                "  bar.setAttribute('width', bw); bar.setAttribute('height', BH);"
-                "  bar.setAttribute('fill', 'url(#' + gid + ')');"
-                "  bar.setAttribute('stroke', '#94a3b8'); bar.setAttribute('stroke-width', '0.5');"
-                "  svg.appendChild(bar);"
-                "  function txt(x, anchor, s, y){"
-                "    var tx = document.createElementNS(ns, 'text');"
-                "    tx.setAttribute('x', x); tx.setAttribute('y', y || 28);"
-                "    tx.setAttribute('fill', '#0f172a'); tx.setAttribute('font-size', '9');"
-                "    tx.setAttribute('font-family', 'SF Mono, Monaco, monospace');"
-                "    tx.setAttribute('text-anchor', anchor); tx.textContent = s;"
-                "    svg.appendChild(tx);"
-                "  }"
-                "  (d.ticks || []).forEach(function(tk){"
-                "    var x = PAD + tk.p * bw;"
-                "    var ln = document.createElementNS(ns, 'line');"
-                "    ln.setAttribute('x1', x); ln.setAttribute('y1', 2);"
-                "    ln.setAttribute('x2', x); ln.setAttribute('y2', BH + 6);"
-                "    ln.setAttribute('stroke', '#475569'); ln.setAttribute('stroke-width', '1');"
-                "    svg.appendChild(ln);"
-                "    txt(x, 'middle', tk.l, tk.z ? 37 : 28);"
-                "  });"
-                "  txt(PAD, 'start', d.min, 28);"
-                "  txt(W - PAD, 'end', d.max, 28);"
-                // The 3D-hovered dot's value, in the diagram's own hover amber:
-                // appended last, so it rides over the bar and every tick.
-                "  if(d.hov >= 0){"
-                "    var hx = PAD + d.hov * bw;"
-                "    ['#ffffff','#d97706'].forEach(function(c, i){"
-                "      var hl = document.createElementNS(ns, 'line');"
-                "      hl.setAttribute('x1', hx); hl.setAttribute('y1', 0);"
-                "      hl.setAttribute('x2', hx); hl.setAttribute('y2', BH + 5);"
-                "      hl.setAttribute('stroke', c); hl.setAttribute('stroke-width', i ? 2 : 4);"
-                "      svg.appendChild(hl);"
-                "    });"
-                "  }"
-                "  el.innerHTML = '';"
-                "  var tt = document.createElement('div'); tt.className = 'cl-title';"
-                "  tt.textContent = d.title; el.appendChild(tt);"
-                "  el.appendChild(svg);"
+            // Screenshot mode's handles, pure DOM (the scale bar's pattern):
+            // the left edge moves the legend (--clx/--cly), the right edge
+            // zooms its body (--clz, CSS default 1.6). Either grab first pins the centred
+            // default to explicit left/bottom (--cltx drops the -50% shift).
+            let legendHandle (cls : string) (drag : string list) =
+                div {
+                    Class cls
+                    OnBoot (
+                        [ "(function(){"
+                          "var h=__THIS__; var lg=h.parentElement;"
+                          "h.addEventListener('pointerdown',function(e){"
+                          "  e.preventDefault(); h.setPointerCapture(e.pointerId);"
+                          "  var r=lg.getBoundingClientRect();"
+                          "  lg.style.setProperty('--clx',r.left+'px'); lg.style.setProperty('--cly',(window.innerHeight-r.bottom)+'px');"
+                          "  lg.style.setProperty('--cltx','0px');" ]
+                        @ drag @
+                        [ "  function up(){ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); }"
+                          "  h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); });"
+                          "})();" ])
+                }
+            legendHandle "cl-move" [
+                "  var ox=e.clientX-r.left, oy=r.bottom-e.clientY;"
+                "  function mv(ev){"
+                "    var x=Math.max(0,Math.min(window.innerWidth-r.width,ev.clientX-ox));"
+                "    var y=Math.max(0,Math.min(window.innerHeight-r.height,window.innerHeight-ev.clientY-oy));"
+                "    lg.style.setProperty('--clx',x+'px'); lg.style.setProperty('--cly',y+'px'); }"
             ]
+            // 12 = the legend's unzoomed horizontal padding.
+            legendHandle "cl-size" [
+                "  var z0=parseFloat(lg.style.getPropertyValue('--clz'))||1.6; var nat=(r.width-12)/z0;"
+                "  function mv(ev){"
+                "    var z=Math.max(0.5,Math.min(6,(ev.clientX-r.left-12)/nat));"
+                "    lg.style.setProperty('--clz',z.toFixed(3)); }"
+            ]
+            div {
+                Class "cl-body"
+                legendJson |> AVal.map (fun json -> Some (Attribute("data-legend", json)))
+                Primitives.observedRender "data-legend" "{}" [
+                    "  if(!d.stops) return;"
+                    "  var W = 240, BH = 12, H = 44, PAD = 6;"
+                    "  var svg = document.createElementNS(ns, 'svg');"
+                    "  svg.setAttribute('width', W); svg.setAttribute('height', H);"
+                    "  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);"
+                    "  var bw = W - 2 * PAD, n = d.stops.length;"
+                    "  var gid = 'clg' + Math.floor(Math.random() * 1e9);"
+                    "  var defs = document.createElementNS(ns, 'defs');"
+                    "  var gr = document.createElementNS(ns, 'linearGradient');"
+                    "  gr.setAttribute('id', gid);"
+                    "  d.stops.forEach(function(c, i){"
+                    "    var st = document.createElementNS(ns, 'stop');"
+                    "    st.setAttribute('offset', (100 * i / (n - 1)) + '%');"
+                    "    st.setAttribute('stop-color', c);"
+                    "    gr.appendChild(st);"
+                    "  });"
+                    "  defs.appendChild(gr); svg.appendChild(defs);"
+                    "  var bar = document.createElementNS(ns, 'rect');"
+                    "  bar.setAttribute('x', PAD); bar.setAttribute('y', 2);"
+                    "  bar.setAttribute('width', bw); bar.setAttribute('height', BH);"
+                    "  bar.setAttribute('fill', 'url(#' + gid + ')');"
+                    "  bar.setAttribute('stroke', '#94a3b8'); bar.setAttribute('stroke-width', '0.5');"
+                    "  svg.appendChild(bar);"
+                    "  function txt(x, anchor, s, y){"
+                    "    var tx = document.createElementNS(ns, 'text');"
+                    "    tx.setAttribute('x', x); tx.setAttribute('y', y || 28);"
+                    "    tx.setAttribute('fill', '#0f172a'); tx.setAttribute('font-size', '9');"
+                    "    tx.setAttribute('font-family', 'SF Mono, Monaco, monospace');"
+                    "    tx.setAttribute('text-anchor', anchor); tx.textContent = s;"
+                    "    svg.appendChild(tx);"
+                    "  }"
+                    "  (d.ticks || []).forEach(function(tk){"
+                    "    var x = PAD + tk.p * bw;"
+                    "    var ln = document.createElementNS(ns, 'line');"
+                    "    ln.setAttribute('x1', x); ln.setAttribute('y1', 2);"
+                    "    ln.setAttribute('x2', x); ln.setAttribute('y2', BH + 6);"
+                    "    ln.setAttribute('stroke', '#475569'); ln.setAttribute('stroke-width', '1');"
+                    "    svg.appendChild(ln);"
+                    "    txt(x, 'middle', tk.l, tk.z ? 37 : 28);"
+                    "  });"
+                    "  txt(PAD, 'start', d.min, 28);"
+                    "  txt(W - PAD, 'end', d.max, 28);"
+                    // The 3D-hovered dot's value, in the diagram's own hover amber:
+                    // appended last, so it rides over the bar and every tick.
+                    "  if(d.hov >= 0){"
+                    "    var hx = PAD + d.hov * bw;"
+                    "    ['#ffffff','#d97706'].forEach(function(c, i){"
+                    "      var hl = document.createElementNS(ns, 'line');"
+                    "      hl.setAttribute('x1', hx); hl.setAttribute('y1', 0);"
+                    "      hl.setAttribute('x2', hx); hl.setAttribute('y2', BH + 5);"
+                    "      hl.setAttribute('stroke', c); hl.setAttribute('stroke-width', i ? 2 : 4);"
+                    "      svg.appendChild(hl);"
+                    "    });"
+                    "  }"
+                    "  el.innerHTML = '';"
+                    "  var tt = document.createElement('div'); tt.className = 'cl-title';"
+                    "  tt.textContent = d.title; el.appendChild(tt);"
+                    "  el.appendChild(svg);"
+                ]
+            }
         }
 
     // The FORCED loop-resolution modal: blocking, self-announcing — the

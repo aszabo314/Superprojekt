@@ -57,19 +57,24 @@ module GuiRail =
         "  var W=el.clientWidth||280, H=el.clientHeight||150; var dpr=window.devicePixelRatio||1;"
         "  var cv=document.createElement('canvas'); cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);"
         "  cv.style.width=W+'px'; cv.style.height=H+'px';"
-        "  var g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);"
+        // Screenshot mode draws the 340px-wide design layout uniformly
+        // scaled to the canvas, so type and strokes grow with the panel and
+        // the furniture keeps its relative spacing (f also un-scales the
+        // pointer mapping below).
+        "  var shot=!!document.querySelector('.shot-flag.on'); var f=shot?Math.max(0.7,W/340):1; W=W/f; H=H/f;"
+        "  var g=cv.getContext('2d'); g.setTransform(dpr*f,0,0,dpr*f,0,0);"
         "  g.fillStyle='#ffffff'; g.fillRect(0,0,W,H);"
-        "  var padL=30,padR=8,padT=18,padB=22;"
+        "  var padL=30,padR=8,padT=shot?24:18,padB=32;"
         "  var lo=(d.lo!=null?d.lo:-10), hi=(d.hi!=null?d.hi:10); var span=Math.max(1e-6,hi-lo);"
         "  function X(v){ return padL+(v-lo)/span*(W-padL-padR); }"
-        "  el._XV=function(x){ return lo+(x-padL)/Math.max(1,W-padL-padR)*span; };"
+        "  el._XV=function(x){ return lo+(x/f-padL)/Math.max(1,W-padL-padR)*span; };"
         "  var axY=H-padB, axT=padT;"
         "  var B=d.bins||48; var bw=span/B;"
         // Bin geometry for the quantized brush + hover (handlers live outside).
         "  el._bin={lo:lo,hi:hi,bw:bw,B:B};"
-        "  el._inPlot=function(x,y){ return x>=padL&&x<=W-padR&&y>=axT&&y<=axY; };"
-        "  g.fillStyle='#0f172a'; g.font='700 11px Inter,\\'Segoe UI\\',sans-serif'; g.textAlign='left';"
-        "  g.fillText(d.title||'',4,12);"
+        "  el._inPlot=function(x,y){ x/=f; y/=f; return x>=padL&&x<=W-padR&&y>=axT&&y<=axY; };"
+        "  g.fillStyle='#0f172a'; g.font='700 '+(shot?15:11)+'px Inter,\\'Segoe UI\\',sans-serif'; g.textAlign='left';"
+        "  g.fillText(d.title||'',4,shot?16:12);"
         "  g.strokeStyle='#94a3b8'; g.lineWidth=1;"
         "  g.beginPath(); g.moveTo(padL,axY+0.5); g.lineTo(W-padR,axY+0.5); g.stroke();"
         "  g.beginPath(); g.moveTo(padL+0.5,axT); g.lineTo(padL+0.5,axY); g.stroke();"
@@ -81,7 +86,7 @@ module GuiRail =
         "    g.fillStyle='#64748b'; g.fillText(v.toFixed(dec),x,axY+13); }"
         "  if(lo<=0&&hi>=0){ g.strokeStyle='#cbd5e1'; g.lineWidth=1.2; g.beginPath(); g.moveTo(X(0),axT); g.lineTo(X(0),axY); g.stroke(); g.lineWidth=1; }"
         "  g.fillStyle='#64748b'; g.font='9px Inter,sans-serif'; g.textAlign='right';"
-        "  g.fillText('signed error (mm)',W-padR,H-3);"
+        "  g.fillText('signed error (mm)',W-padR,H-4);"
         "  var S=d.series||[];"
         "  if(S.length===0){ g.fillStyle='#94a3b8'; g.font='12px Inter,sans-serif'; g.textAlign='center';"
         "    g.fillText(d.ph||'\\u2014',(padL+W-padR)/2,(axT+axY)/2+4); el.appendChild(cv); return; }"
@@ -189,7 +194,7 @@ module GuiRail =
     ]
 
     // Screenshot mode's one histogram title (both scopes).
-    let private shotTitle = "Deviation histogram"
+    let private shotTitle = "Error Histogram"
 
     // ── The inspection toolbox's body, keyed to ONE pair: the diagram, the
     // false-colour map toggle, the isolate-pins view mode and the hover
@@ -559,6 +564,67 @@ module GuiRail =
                 Class "inspect-dock-body"
                 Primitives.showWhen openHere
                 content
+            }
+            // Screenshot mode's docking, pure DOM on the column: data-shotdock
+            // = right (default) | below | free. Docked, the panel aligns to
+            // the rail (below = its width, right = its height; observers); dragging the top strip
+            // frees it (--shotfx/--shotfy, size held) and a drop near the
+            // rail's bottom or right edge re-docks. The right-edge handle
+            // sizes the free panel.
+            div {
+                Class "shot-move"
+                OnBoot [
+                    "(function(){"
+                    "var h=__THIS__; var dock=h.parentElement; var col=dock.closest('.left-col');"
+                    "function setv(n,v){ v=v.toFixed(1)+'px'; if(col.style.getPropertyValue(n)!==v) col.style.setProperty(n,v); }"
+                    "function layout(){"
+                    "  var m=col.dataset.shotdock||'right'; if(m==='free'||!document.querySelector('.shot-flag.on')) return;"
+                    "  var rail=col.querySelector('.workflow-rail'), c=dock.querySelector('.cw-chart');"
+                    "  if(!rail||!c||dock.offsetParent===null) return;"
+                    "  var R=rail.getBoundingClientRect(), D=dock.getBoundingClientRect(), C=c.getBoundingClientRect();"
+                    "  var ex=D.height-C.height, w, ch;"
+                    "  if(m==='below'){ w=R.width; ch=Math.min((w-20)*160/236,window.innerHeight-R.bottom-ex-4); }"
+                    "  else { ch=R.height-ex; w=Math.min(ch*236/160+20,window.innerWidth-R.right-12); }"
+                    "  setv('--shotcharth',Math.max(100,ch)); setv('--shotdockw',Math.max(160,w)); }"
+                    "var ro=new ResizeObserver(layout); ro.observe(dock);"
+                    "var rail0=col.querySelector('.workflow-rail'); if(rail0) ro.observe(rail0);"
+                    "window.addEventListener('resize',layout);"
+                    "h.addEventListener('pointerdown',function(e){"
+                    "  e.preventDefault(); h.setPointerCapture(e.pointerId);"
+                    "  var r=dock.getBoundingClientRect(), ox=e.clientX-r.left, oy=e.clientY-r.top, moved=false;"
+                    "  function mv(ev){"
+                    "    if(!moved&&Math.abs(ev.clientX-e.clientX)+Math.abs(ev.clientY-e.clientY)<4) return;"
+                    "    moved=true; col.dataset.shotdock='free';"
+                    "    var x=Math.max(0,Math.min(window.innerWidth-r.width,ev.clientX-ox));"
+                    "    var y=Math.max(0,Math.min(window.innerHeight-r.height,ev.clientY-oy));"
+                    "    setv('--shotfx',x); setv('--shotfy',y);"
+                    "    var rail=col.querySelector('.workflow-rail'), s='';"
+                    "    if(rail){ var R=rail.getBoundingClientRect();"
+                    "      if(Math.abs(y-R.bottom)<40&&x>R.left-40&&x<R.right) s='below';"
+                    "      else if(Math.abs(x-R.right)<40&&y>R.top-40&&y<R.bottom) s='right'; }"
+                    "    col.dataset.shotsnap=s; }"
+                    "  function up(){ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up);"
+                    "    var s=col.dataset.shotsnap; col.dataset.shotsnap=''; if(s){ col.dataset.shotdock=s; layout(); } }"
+                    "  h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); });"
+                    "})();"
+                ]
+            }
+            div {
+                Class "shot-size"
+                OnBoot [
+                    "(function(){"
+                    "var h=__THIS__; var dock=h.parentElement; var col=dock.closest('.left-col');"
+                    "h.addEventListener('pointerdown',function(e){"
+                    "  e.preventDefault(); h.setPointerCapture(e.pointerId);"
+                    "  function mv(ev){"
+                    "    var r=dock.getBoundingClientRect();"
+                    "    var w=Math.max(160,Math.min(window.innerWidth-r.left,ev.clientX-r.left));"
+                    "    col.style.setProperty('--shotdockw',w+'px');"
+                    "    col.style.setProperty('--shotcharth',Math.max(100,Math.min(window.innerHeight-r.top-30,(w-20)*160/236))+'px'); }"
+                    "  function up(){ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); }"
+                    "  h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); });"
+                    "})();"
+                ]
             }
         }
 
@@ -1244,7 +1310,7 @@ module GuiRail =
             // mesh (hover previews). The SAME arms serve placement (the draft
             // part lands) and a committed pin (the pick replaces/re-anchors).
             let armBtn (target : ArmTarget) (hover : PinHover) (title : string)
-                       (withChip : string option) (label : string) =
+                       (withChip : string option) (sym : string) (label : string) =
                 button {
                     Class "rail-btn pin-arm-btn"
                     // arm-lit = the armed quasi-mode's cancel affordance,
@@ -1255,6 +1321,7 @@ module GuiRail =
                     Dom.OnMouseLeave(fun _ -> env.Emit [SetPinFocusHover None])
                     Dom.OnClick(fun _ -> env.Emit [ToggleArmPick target])
                     let chipList = match withChip with Some m -> chip m | None -> AList.empty
+                    span { Class "pin-arm-sym"; sym }
                     chipList
                     label
                 }
@@ -1265,16 +1332,23 @@ module GuiRail =
             let controlPanel =
                 div {
                     Class "pin-panel"
-                    div { Class "pin-panel-head"; "Edit" }
+                    div {
+                        Class "pin-panel-head"
+                        "Edit"
+                        span {
+                            Class "pin-panel-name"
+                            selPin |> AVal.map (function Some p -> p.ShortName | None -> "")
+                        }
+                    }
                     armBtn (ArmPoint a) (HoverSide a)
                         "Arm the correspondence pick on this mesh — it renders alone while armed; click any view (a re-pick replaces the point and unregisters the pair)"
-                        (Some a) "✚ point"
+                        (Some a) "✚" "point"
                     armBtn (ArmPoint b) (HoverSide b)
                         "Arm the correspondence pick on this mesh — it renders alone while armed; click any view (a re-pick replaces the point and unregisters the pair)"
-                        (Some b) "✚ point"
+                        (Some b) "✚" "point"
                     armBtn ArmCentre HoverBoth
                         "Arm the centre pick: click any view — during placement it drops the area marker, on a committed pin it moves the centre (the hit mesh anchors the pin; the registration keeps)"
-                        None "◯ Centre"
+                        None "◯" "Centre"
                     button {
                         Class "rail-btn pin-arm-btn"
                         classWhen "rail-btn-active" model.PinRadiusEditOpen
@@ -1282,7 +1356,8 @@ module GuiRail =
                             if p || pl then None else Some (Attribute("disabled", "disabled")))
                         Attribute("title", "Edit the pin radius (reveals the slider; the radius scopes error analysis)")
                         Dom.OnClick(fun _ -> env.Emit [ToggleRadiusEdit])
-                        "⌀ Radius"
+                        span { Class "pin-arm-sym pin-arm-sym-lg"; "⌀" }
+                        "Radius"
                     }
                 }
             // The SAME radius edit serves the draft and a committed pin.

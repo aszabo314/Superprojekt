@@ -683,6 +683,10 @@ module Update =
             { model with ScreenshotMode = not model.ScreenshotMode }
         | ToggleShotInspect ->
             { model with ShotInspectOpen = not model.ShotInspectOpen }
+        | ToggleShotOrigin ->
+            { model with ShotOriginOn = not model.ShotOriginOn }
+        | ToggleShotBox ->
+            { model with ShotBoxOn = not model.ShotBoxOn }
         | SetScaleBarTarget px ->
             { model with ScaleBarTargetPx = clamp 40.0 1200.0 px }
         | ScanPinMsg msg ->

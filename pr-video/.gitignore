@@ -1,0 +1,5 @@
+cache/
+__pycache__/
+# rendered output is not kept, except the scouting stills and their report
+out/*
+!out/intro_scout/

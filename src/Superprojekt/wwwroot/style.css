@@ -572,7 +572,8 @@ body.loaded { background: #f4f6f8; }
 .tb-path-unit, .tb-path-hidden, .tb-path-hint { color: #94a3b8; font-size: 10px; }
 .tb-path-hidden { white-space: nowrap; }
 .tb-group { border-top: 1px solid #334155; margin-top: 8px; padding-top: 6px; }
-.tb-chip-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.tb-vis-rows { margin-bottom: 6px; }
+.tb-vis-row { margin-bottom: 2px; }
 .tb-help-popover { width: 460px; max-height: 70vh; }
 .tb-help-popover .tb-group:first-child { border-top: none; margin-top: 0; padding-top: 0; }
 .tb-help-row { display: flex; gap: 8px; margin-bottom: 3px; }

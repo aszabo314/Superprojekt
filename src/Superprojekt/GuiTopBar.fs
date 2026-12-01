@@ -885,11 +885,18 @@ module GuiTopBar =
                             }
                         let meshChips =
                             model.MeshNames |> AList.map (fun name ->
-                                let label =
+                                let num =
                                     model.MeshOrder |> AMap.tryFind name |> AVal.map (fun o ->
-                                        sprintf "%d %s" ((Option.defaultValue 0 o) + 1) (meshFolder name))
-                                hideChip "Show / hide this mesh in the 3D view" label
-                                    (model.HiddenMeshes |> AVal.map (Set.contains name)) (ToggleMeshHidden name))
+                                        string ((Option.defaultValue 0 o) + 1))
+                                let hid = model.HiddenMeshes |> AVal.map (Set.contains name)
+                                let folder = meshFolder name
+                                div {
+                                    Class "tb-gear-row tb-vis-row"
+                                    span { Class "pmx-num"; num }
+                                    span { Class "tb-ck-name"; Attribute("title", name); folder }
+                                    hideChip "Show / hide this mesh in the 3D view"
+                                        (hid |> AVal.map (fun h -> if h then "hidden" else "shown")) hid (ToggleMeshHidden name)
+                                })
                         let pinChips =
                             model.ScanPins.Pins
                             |> AMap.map (fun _ p -> p.ShortName, p.CreatedAt, p.Pair)
@@ -903,9 +910,10 @@ module GuiTopBar =
                                     model.MeshOrder |> AMap.tryFind mesh |> AVal.map (fun o ->
                                         sprintf "pt %d" ((Option.defaultValue 0 o) + 1))
                                 div {
-                                    Class "cbb"
+                                    Class "tb-gear-row tb-vis-row"
+                                    span { Class "tb-ck-name"; sn }
                                     hideChip "Show / hide this pin: its area ring, contact rings, flag, label — and with them both points"
-                                        (AVal.constant sn) (part 0) (TogglePinHidden(id, 0))
+                                        (AVal.constant "pin") (part 0) (TogglePinHidden(id, 0))
                                     hideChip "Show / hide this pin's correspondence point on the first mesh (only while the pin itself is shown)"
                                         (pointLabel a) (part 1) (TogglePinHidden(id, 1))
                                     hideChip "Show / hide this pin's correspondence point on the second mesh (only while the pin itself is shown)"
@@ -914,7 +922,7 @@ module GuiTopBar =
                         div {
                             Class "tb-group"
                             div { Class "tb-gear-row"; span { Class "lp-sublabel"; "Visible meshes" } }
-                            div { Class "tb-chip-row"; meshChips }
+                            div { Class "tb-vis-rows"; meshChips }
                             div {
                                 Class "tb-gear-row"
                                 span { Class "lp-sublabel"; "Visible pins" }
@@ -926,7 +934,7 @@ module GuiTopBar =
                                         (AVal.constant "All points") model.PointsHidden TogglePointsHidden
                                 }
                             }
-                            div { Class "tb-chip-row"; pinChips }
+                            div { Class "tb-vis-rows"; pinChips }
                         }
                         div {
                             Class "tb-group tb-gear-row"
@@ -1057,12 +1065,13 @@ module GuiTopBar =
                             "F2", "Selected pair: both meshes → only the first → only the second"
                             "F3", "Selected pair: flip between only the first and only the second mesh"
                             "F4", "Selected pair: place a pin (click the centre, then one point per mesh)"
+                            "F5", "Registration flip: as-loaded poses ⇄ registered poses (press again to return)"
                             "F7", "Video layout: only the pair matrix and the histogram stay in this window"
                             "F8", "Hide / show the whole GUI"
                             "F9", "Camera path: play from the first keyframe / stop"
                             "Space", "With the GUI hidden or the control window open: pause / resume the camera path. Otherwise (held): hide all annotations"
                             "V (hold)", "Selected pair with one mesh isolated: flip to the other mesh"
-                            "B (hold)", "Show the as-loaded poses instead of the registered ones"
+                            "B (hold)", "Show the as-loaded poses instead of the registered ones while held (F5 = the same as a switch)"
                             "Esc", "Stop playback → show the GUI → cancel a dialog or an armed pick → one level up"
                         ]
                         helpSection "Mouse in the 3D view" [

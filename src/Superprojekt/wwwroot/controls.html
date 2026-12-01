@@ -15,7 +15,7 @@
 <div class="ctl-keys">
   <kbd>Space</kbd> pause / resume the camera path · <kbd>F9</kbd> play from start / stop ·
   <kbd>F8</kbd> hide everything in the 3D window · <kbd>F7</kbd> matrix + histogram layout on / off ·
-  <kbd>F2</kbd> both / only one mesh of the selected pair · <kbd>F3</kbd> flip to the other mesh · <kbd>F4</kbd> place a pin · <b>?</b> in the bar lists everything · <kbd>Esc</kbd> cancel / one level up
+  <kbd>F2</kbd> both / only one mesh of the selected pair · <kbd>F3</kbd> flip to the other mesh · <kbd>F4</kbd> place a pin · <kbd>F5</kbd> as-loaded ⇄ registered · <b>?</b> in the bar lists everything · <kbd>Esc</kbd> cancel / one level up
 </div>
 
 <script>
@@ -143,7 +143,7 @@
   function typing(t) { return t && t.matches && t.matches('input,select,textarea'); }
   document.addEventListener('keydown', function (e) {
     if (typing(e.target) && e.key !== 'Escape' && !/^F\d+$/.test(e.key)) return;
-    if (e.key === ' ' || /^F[234789]$/.test(e.key)) e.preventDefault();
+    if (e.key === ' ' || /^F[2-9]$/.test(e.key)) e.preventDefault();
     if (e.repeat) return;
     ch.postMessage({ t: 'key', key: e.key, down: true });
   });

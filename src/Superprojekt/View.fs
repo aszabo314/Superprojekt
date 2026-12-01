@@ -59,7 +59,7 @@ module View =
         let spaceHeld       = cval false
         // Key-repeat guard for the hidden-GUI Space (pause / resume).
         let spaceDown       = ref false
-        // Key-repeat guard of the one-shot keys (F2, F3, F4).
+        // Key-repeat guard of the one-shot keys (F2 – F5).
         let tapKeys         = System.Collections.Generic.HashSet<string>()
         let hoverCoord      = cval<V3d option> None
         let viewportSize    = cval (V2i(1, 1))
@@ -129,8 +129,9 @@ module View =
                 "window.spPathDel = function(n){ localStorage.removeItem('spPath:'+n); return true; };"
                 "window.spPathList = function(){ var r=[]; for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i);"
                 "  if(k&&k.indexOf('spPath:')===0) r.push(k.substring(7)); } r.sort(); return r.join('\\n'); };"
-                // The app's F-keys must not reach the browser (F3 = its find bar).
-                "window.addEventListener('keydown',function(e){ if(/^F[234789]$/.test(e.key)) e.preventDefault(); });"
+                // The app's F-keys must not reach the browser (F3 = its find
+                // bar, F5 = reload, which would drop the whole session).
+                "window.addEventListener('keydown',function(e){ if(/^F[2-9]$/.test(e.key)) e.preventDefault(); });"
                 // Clipboard helper (the ⚙ camera readout's copy buttons).
                 "window.spCopy = function(t){ try{ navigator.clipboard.writeText(t); }catch(e){} return true; };"
             ]
@@ -480,6 +481,7 @@ module View =
                 | "b" | "B" -> env.Emit [SetPeekPose true]
                 | "F2" -> if tapKeys.Add "F2" then env.Emit [CyclePairIsolate]
                 | "F3" -> if tapKeys.Add "F3" then env.Emit [FlipPairIsolate]
+                | "F5" -> if tapKeys.Add "F5" then env.Emit [SetPeekPose (not (AVal.force model.PeekPose))]
                 | "F4" ->
                     if tapKeys.Add "F4" then
                         (match AVal.force model.Focus, (AVal.force model.Sel).Pair, AVal.force model.ScanPins.Placement with
@@ -535,7 +537,7 @@ module View =
                     transact (fun () -> spaceHeld.Value <- false)
                 | "v" | "V" -> env.Emit [SetPeekVis false]
                 | "b" | "B" -> env.Emit [SetPeekPose false]
-                | "F2" | "F3" | "F4" -> tapKeys.Remove e.Key |> ignore
+                | "F2" | "F3" | "F4" | "F5" -> tapKeys.Remove e.Key |> ignore
                 | _ -> ()
             )
 

@@ -1,0 +1,21 @@
+# Python 3.14.3; the versions the figures in use were rendered with.
+numpy==2.5.5
+scipy==1.18.1
+pillow==13.0.0
+matplotlib==3.11.2
+scikit-image==0.26.0
+shapely==2.2.0
+
+# pulled in by the six above
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.68.0
+ImageIO==2.38.2
+kiwisolver==1.5.1
+lazy-loader==0.6
+networkx==3.7
+packaging==26.4
+pyparsing==3.3.3
+python-dateutil==4.0.0
+tifffile==2026.11.16
+tzdata==2026.6

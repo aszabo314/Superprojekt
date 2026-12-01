@@ -121,10 +121,12 @@ Colours follow the app: gold = mesh 1, Okabe-Ito identity hues on thin marks, th
 
 ```bash
 cd pr-figures
-python3 -m venv .venv && .venv/bin/pip install numpy scipy pillow matplotlib scikit-image shapely
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ./make_all.sh            # full resolution, ~15 min
 ./make_all.sh --quick    # 60 % size drafts into out/_draft
 ```
+
+`requirements.txt` pins the package versions the figures in use were rendered with (Python 3.14). The first run compiles `src/raster.c` with `cc` and fills `cache/` from the `study` dataset in `src/Superserver/data`.
 
 Each script takes variant letters, e.g. `.venv/bin/python src/fig5.py b --quick`. Views, pins and label positions are plain arguments at the bottom of each `figN.py`.
 
@@ -144,3 +146,5 @@ The letter `f` renders the `out/final` variants only, e.g. `.venv/bin/python src
 | `teaser.py` | 1 sliced terrain, 2 matrix of real overlaps, 3 lens on the raw data, 4 rover's-eye panorama | **`teaser_D_pin_first`** (chosen; letter `f`). Superseded: `teaser_A_straightened`, `teaser_B_slanted`, `teaser_C_tiles`. Round 8 suggestions in `out/teaser_round8`: `teaser_D_pin_first`, `teaser_D2_pin_first_slanted_cut`, `teaser_E_pin_last`, `teaser_F_pin_on_the_cut` |
 
 Shared modules: `raster.c` + `render.py` (z-buffer to G-buffer, cameras), `style.py` (clay shading, isolines, ramp), `scene.py` (study set, ICP, DEMs), `overview.py` (terrain block), `pinview.py` (pin slabs, depth-composited), `fill.py` (the stand-in for mesh 1's gap), `views.py` (the shared viewing angle), `ui.py` (matrix), `glyphs.py` (flag, crosshair), `figkit.py` (canvas and the three-way export).
+
+[scratch/](scratch/README.md) holds the one-off scripts written to compare candidates and to check outputs. No figure is made by them.

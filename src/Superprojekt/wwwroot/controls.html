@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<base href="/" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Controls — Superprojekt</title>
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body class="ctl-body">
+<div id="status" class="ctl-status ctl-off">Waiting for the Superprojekt window…</div>
+<div id="root0"></div>
+<div id="root1"></div>
+<div id="root2"></div>
+<div class="ctl-keys">
+  <kbd>Space</kbd> pause / resume the camera path · <kbd>F9</kbd> play from start / stop ·
+  <kbd>F8</kbd> hide everything in the 3D window · <kbd>F7</kbd> matrix + histogram layout on / off ·
+  <kbd>F2</kbd> both / only one mesh of the selected pair · <kbd>F3</kbd> flip to the other mesh · <kbd>F4</kbd> place a pin · <b>?</b> in the bar lists everything · <kbd>Esc</kbd> cancel / one level up
+</div>
+
+<script>
+// A mirror of the main window's top bar: the main window posts DOM snapshots,
+// this page patches them in and sends clicks / inputs / keys back, addressed by
+// the data-mid the main window stamped on every mirrored element.
+(function () {
+  var statusEl = document.getElementById('status');
+  if (!window.BroadcastChannel) {
+    statusEl.textContent = 'This browser has no BroadcastChannel — the control window cannot connect.';
+    return;
+  }
+  var ch = new BroadcastChannel('sp-controls');
+  var boxes = [0, 1, 2].map(function (i) { return document.getElementById('root' + i); });
+  var lastDom = 0;
+
+  function morph(o, n) {
+    if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) { o.replaceWith(n); return; }
+    if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+    var i, a;
+    for (i = 0; i < n.attributes.length; i++) {
+      a = n.attributes[i];
+      if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+    }
+    for (i = o.attributes.length - 1; i >= 0; i--) {
+      a = o.attributes[i];
+      if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    }
+    var oc = o.firstChild, nc = n.firstChild, on, nn;
+    while (nc) {
+      nn = nc.nextSibling;
+      if (!oc) o.appendChild(nc);
+      else { on = oc.nextSibling; morph(oc, nc); oc = on; }
+      nc = nn;
+    }
+    while (oc) { on = oc.nextSibling; oc.remove(); oc = on; }
+  }
+
+  function apply(roots) {
+    roots.forEach(function (r, i) {
+      var box = boxes[i];
+      if (!box) return;
+      if (!r) { box.textContent = ''; return; }
+      var tpl = document.createElement('template');
+      tpl.innerHTML = r.html;
+      var fresh = tpl.content.firstElementChild;
+      if (!fresh) return;
+      if (box.firstElementChild) morph(box.firstElementChild, fresh);
+      else box.appendChild(fresh);
+      // Values are properties, not attributes; the field being edited keeps its own.
+      var inputs = box.querySelectorAll('input,select,textarea');
+      for (var k = 0; k < inputs.length && k < r.vals.length; k++) {
+        var el = inputs[k];
+        if (el === document.activeElement) continue;
+        if (el.value !== r.vals[k][0]) el.value = r.vals[k][0];
+        if (el.checked !== r.vals[k][1]) el.checked = r.vals[k][1];
+      }
+    });
+  }
+
+  ch.onmessage = function (ev) {
+    var m = ev.data || {};
+    if (m.t !== 'dom') return;
+    lastDom = Date.now();
+    statusEl.className = 'ctl-status';
+    statusEl.textContent = 'Connected to the Superprojekt window';
+    apply(m.roots);
+  };
+
+  function midOf(t) {
+    var e = t && t.closest ? t.closest('[data-mid]') : null;
+    return e ? e.getAttribute('data-mid') : null;
+  }
+  function mirrored(t) { return boxes.some(function (b) { return b.contains(t); }); }
+  function field(t) {
+    return t.matches && t.matches('input:not([type=checkbox]):not([type=radio]),select,textarea');
+  }
+
+  document.addEventListener('click', function (e) {
+    if (!mirrored(e.target)) return;
+    // The real element does the default action; its result comes back mirrored.
+    e.preventDefault();
+    var pick = e.target.closest('[data-pick]');
+    if (pick) {
+      // A file dialog needs a real click in its own window — open it here.
+      var inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.json,application/json';
+      inp.onchange = function () {
+        var f = inp.files && inp.files[0];
+        if (f) f.text().then(function (text) {
+          ch.postMessage({ t: 'file', mid: pick.getAttribute('data-mid'), text: text });
+        });
+      };
+      inp.click();
+      return;
+    }
+    if (e.target.closest('[data-key]') || field(e.target)) return;
+    var mid = midOf(e.target);
+    if (mid) ch.postMessage({ t: 'ev', type: 'click', mid: mid });
+  }, true);
+
+  ['input', 'change'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (!mirrored(e.target) || !field(e.target)) return;
+      var mid = midOf(e.target);
+      if (mid) ch.postMessage({ t: 'ev', type: type, mid: mid, value: e.target.value });
+    }, true);
+  });
+
+  // Hold buttons (the peeks) forward their key instead of the pointer.
+  var held = null;
+  document.addEventListener('pointerdown', function (e) {
+    var k = e.target.closest && e.target.closest('[data-key]');
+    if (!k || k.disabled) return;
+    held = k.getAttribute('data-key');
+    ch.postMessage({ t: 'key', key: held, down: true });
+  }, true);
+  function release() {
+    if (held) { ch.postMessage({ t: 'key', key: held, down: false }); held = null; }
+  }
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+  window.addEventListener('blur', release);
+
+  function typing(t) { return t && t.matches && t.matches('input,select,textarea'); }
+  document.addEventListener('keydown', function (e) {
+    if (typing(e.target) && e.key !== 'Escape' && !/^F\d+$/.test(e.key)) return;
+    if (e.key === ' ' || /^F[234789]$/.test(e.key)) e.preventDefault();
+    if (e.repeat) return;
+    ch.postMessage({ t: 'key', key: e.key, down: true });
+  });
+  document.addEventListener('keyup', function (e) {
+    if (typing(e.target) && e.key !== 'Escape' && !/^F\d+$/.test(e.key)) return;
+    // Space on a focused button would also click it.
+    if (e.key === ' ') e.preventDefault();
+    ch.postMessage({ t: 'key', key: e.key, down: false });
+  });
+
+  window.addEventListener('pagehide', function () { ch.postMessage({ t: 'bye' }); });
+
+  // Also re-attaches after the main window reloads.
+  ch.postMessage({ t: 'hello' });
+  setInterval(function () {
+    // The main window only posts on change, so a quiet bar is re-polled.
+    var quiet = Date.now() - lastDom;
+    if (quiet > 5000) ch.postMessage({ t: 'hello' });
+    if (lastDom > 0 && quiet > 9000) {
+      statusEl.className = 'ctl-status ctl-off';
+      statusEl.textContent = 'Waiting for the Superprojekt window…';
+    }
+  }, 1500);
+})();
+</script>
+</body>
+</html>

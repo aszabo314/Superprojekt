@@ -1,5 +1,5 @@
-//5a443db0-6d9d-9602-0a76-7c06d2df484f
-//1f5221b3-4f51-fca5-471f-abafe5da531b
+//81d1f8aa-a456-f9d1-c019-4a19ddd39642
+//fe3497f6-5d61-7289-45d7-4b1958bab6b8
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -37,6 +37,7 @@ type AdaptiveModel(value : Model) =
     let _FlagScale_ = FSharp.Data.Adaptive.cval(value.FlagScale)
     let _RevealRadius_ = FSharp.Data.Adaptive.cval(value.RevealRadius)
     let _MarkerWeight_ = FSharp.Data.Adaptive.cval(value.MarkerWeight)
+    let _PinLineWeight_ = FSharp.Data.Adaptive.cval(value.PinLineWeight)
     let _SceneBounds_ = FSharp.Data.Adaptive.cval(value.SceneBounds)
     let _MeshBounds_ = FSharp.Data.Adaptive.cval(value.MeshBounds)
     let _LoadTransforms_ = FSharp.Data.Adaptive.cval(value.LoadTransforms)
@@ -93,10 +94,18 @@ type AdaptiveModel(value : Model) =
     let _ScaleBarTargetPx_ = FSharp.Data.Adaptive.cval(value.ScaleBarTargetPx)
     let _HiddenMeshes_ = FSharp.Data.Adaptive.cval(value.HiddenMeshes)
     let _MeshFade_ = FSharp.Data.Adaptive.cval(value.MeshFade)
+    let _PinsHidden_ = FSharp.Data.Adaptive.cval(value.PinsHidden)
+    let _PointsHidden_ = FSharp.Data.Adaptive.cval(value.PointsHidden)
+    let _HiddenPins_ = FSharp.Data.Adaptive.cval(value.HiddenPins)
     let _GuiHidden_ = FSharp.Data.Adaptive.cval(value.GuiHidden)
+    let _VideoLayout_ = FSharp.Data.Adaptive.cval(value.VideoLayout)
+    let _HelpOpen_ = FSharp.Data.Adaptive.cval(value.HelpOpen)
+    let _OverlapOnly_ = FSharp.Data.Adaptive.cval(value.OverlapOnly)
     let _CamPath_ = FSharp.Data.Adaptive.cval(value.CamPath)
     let _CamPathOpen_ = FSharp.Data.Adaptive.cval(value.CamPathOpen)
     let _CamPlaying_ = FSharp.Data.Adaptive.cval(value.CamPlaying)
+    let _PathSlots_ = FSharp.Data.Adaptive.cval(value.PathSlots)
+    let _PathName_ = FSharp.Data.Adaptive.cval(value.PathName)
     let _OutlineThreshold_ = FSharp.Data.Adaptive.cval(value.OutlineThreshold)
     let _OutlineWidthPx_ = FSharp.Data.Adaptive.cval(value.OutlineWidthPx)
     let _IsolineBands_ = FSharp.Data.Adaptive.cval(value.IsolineBands)
@@ -136,6 +145,7 @@ type AdaptiveModel(value : Model) =
             _FlagScale_.Value <- value.FlagScale
             _RevealRadius_.Value <- value.RevealRadius
             _MarkerWeight_.Value <- value.MarkerWeight
+            _PinLineWeight_.Value <- value.PinLineWeight
             _SceneBounds_.Value <- value.SceneBounds
             _MeshBounds_.Value <- value.MeshBounds
             _LoadTransforms_.Value <- value.LoadTransforms
@@ -192,10 +202,18 @@ type AdaptiveModel(value : Model) =
             _ScaleBarTargetPx_.Value <- value.ScaleBarTargetPx
             _HiddenMeshes_.Value <- value.HiddenMeshes
             _MeshFade_.Value <- value.MeshFade
+            _PinsHidden_.Value <- value.PinsHidden
+            _PointsHidden_.Value <- value.PointsHidden
+            _HiddenPins_.Value <- value.HiddenPins
             _GuiHidden_.Value <- value.GuiHidden
+            _VideoLayout_.Value <- value.VideoLayout
+            _HelpOpen_.Value <- value.HelpOpen
+            _OverlapOnly_.Value <- value.OverlapOnly
             _CamPath_.Value <- value.CamPath
             _CamPathOpen_.Value <- value.CamPathOpen
             _CamPlaying_.Value <- value.CamPlaying
+            _PathSlots_.Value <- value.PathSlots
+            _PathName_.Value <- value.PathName
             _OutlineThreshold_.Value <- value.OutlineThreshold
             _OutlineWidthPx_.Value <- value.OutlineWidthPx
             _IsolineBands_.Value <- value.IsolineBands
@@ -228,6 +246,7 @@ type AdaptiveModel(value : Model) =
     member __.FlagScale = _FlagScale_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.RevealRadius = _RevealRadius_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.MarkerWeight = _MarkerWeight_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
+    member __.PinLineWeight = _PinLineWeight_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.SceneBounds = _SceneBounds_ :> FSharp.Data.Adaptive.aval<Aardvark.Base.Box3d>
     member __.MeshBounds = _MeshBounds_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Map<Microsoft.FSharp.Core.string, Aardvark.Base.Box3d>>
     member __.LoadTransforms = _LoadTransforms_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Map<Microsoft.FSharp.Core.string, Aardvark.Base.Trafo3d>>
@@ -284,10 +303,18 @@ type AdaptiveModel(value : Model) =
     member __.ScaleBarTargetPx = _ScaleBarTargetPx_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.HiddenMeshes = _HiddenMeshes_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Set<Microsoft.FSharp.Core.string>>
     member __.MeshFade = _MeshFade_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Map<Microsoft.FSharp.Core.string, Microsoft.FSharp.Core.float>>
+    member __.PinsHidden = _PinsHidden_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.PointsHidden = _PointsHidden_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.HiddenPins = _HiddenPins_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Set<(ScanPinId * Microsoft.FSharp.Core.int)>>
     member __.GuiHidden = _GuiHidden_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.VideoLayout = _VideoLayout_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.HelpOpen = _HelpOpen_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.OverlapOnly = _OverlapOnly_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.CamPath = _CamPath_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.list<CamKey>>
     member __.CamPathOpen = _CamPathOpen_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.CamPlaying = _CamPlaying_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.PathSlots = _PathSlots_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.list<Microsoft.FSharp.Core.string>>
+    member __.PathName = _PathName_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>
     member __.OutlineThreshold = _OutlineThreshold_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.OutlineWidthPx = _OutlineWidthPx_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.IsolineBands = _IsolineBands_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>

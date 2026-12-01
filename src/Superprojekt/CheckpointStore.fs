@@ -17,6 +17,21 @@ module CheckpointStore =
 
     let private v3 (v : V3d) = sprintf "[%s,%s,%s]" (gf v.X) (gf v.Y) (gf v.Z)
 
+    let private pathJson (path : CamKey list) =
+        let b (v : bool) = if v then "true" else "false"
+        path |> List.map (fun k ->
+            sprintf "{\"c\":%s,\"phi\":%s,\"theta\":%s,\"r\":%s,\"s\":%s,\"turns\":%d,\"hold\":%s,\"fade\":%s,\"pins\":%s,\"points\":%s,\"hpins\":[%s],\"hidden\":[%s]}"
+                (v3 k.Center) (gf k.Phi) (gf k.Theta) (gf k.Radius) (gf k.Seconds) k.Turns
+                (b k.Hold) (gf k.Fade) (b k.PinsHidden) (b k.PointsHidden)
+                (k.HiddenPins |> Seq.map (fun (g, part) -> sprintf "[\"%s\",%d]" (g.ToString()) part) |> String.concat ",")
+                (k.Hidden |> Seq.map (fun m -> sprintf "\"%s\"" (esc m)) |> String.concat ","))
+        |> String.concat ","
+
+    // A camera path on its own (the ▷ menu's named paths and file export):
+    // poses are render space, so a path only fits the dataset it was made on.
+    let serializePath (dataset : string) (path : CamKey list) =
+        sprintf "{\"dataset\":\"%s\",\"path\":[%s]}" (esc dataset) (pathJson path)
+
     let serialize (dataset : string) (g : RegGraph) (pins : ScanPin list) (path : CamKey list) =
         let root =
             match g.Root with
@@ -42,23 +57,59 @@ module CheckpointStore =
                     (v3 p.CentreLocal) (gf p.InnerRadius) (v3 p.PointA) (v3 p.PointB)
                     (p.CreatedAt.ToString("o", inv)))
             |> String.concat ","
-        let pathJ =
-            path |> List.map (fun k ->
-                sprintf "{\"c\":%s,\"phi\":%s,\"theta\":%s,\"r\":%s,\"s\":%s,\"turns\":%d,\"hold\":%s,\"fade\":%s,\"hidden\":[%s]}"
-                    (v3 k.Center) (gf k.Phi) (gf k.Theta) (gf k.Radius) (gf k.Seconds) k.Turns
-                    (if k.Hold then "true" else "false") (gf k.Fade)
-                    (k.Hidden |> Seq.map (fun m -> sprintf "\"%s\"" (esc m)) |> String.concat ","))
-            |> String.concat ","
         sprintf "{\"dataset\":\"%s\",\"root\":%s,\"edges\":[%s],\"pins\":[%s],\"path\":[%s]}"
-            (esc dataset) root edges pinsJ pathJ
+            (esc dataset) root edges pinsJ (pathJson path)
+
+    let private v3of (e : System.Text.Json.JsonElement) =
+        V3d(e.[0].GetDouble(), e.[1].GetDouble(), e.[2].GetDouble())
+
+    let private pathOf (p : System.Text.Json.JsonElement) : CamKey list =
+        let flag (e : System.Text.Json.JsonElement) (n : string) =
+            match e.TryGetProperty(n) with
+            | true, f -> f.GetBoolean()
+            | _ -> false
+        p.EnumerateArray()
+        |> Seq.map (fun e ->
+            { CamKey.Center = v3of (e.GetProperty "c")
+              Phi = e.GetProperty("phi").GetDouble()
+              Theta = e.GetProperty("theta").GetDouble()
+              Radius = e.GetProperty("r").GetDouble()
+              Seconds = e.GetProperty("s").GetDouble()
+              Turns = e.GetProperty("turns").GetInt32()
+              Hold = e.GetProperty("hold").GetBoolean()
+              Fade = (match e.TryGetProperty("fade") with
+                      | true, f -> f.GetDouble()
+                      | _ -> 1.0)
+              PinsHidden = flag e "pins"
+              PointsHidden = flag e "points"
+              HiddenPins =
+                (match e.TryGetProperty("hpins") with
+                 | true, h ->
+                    h.EnumerateArray()
+                    |> Seq.collect (fun x ->
+                        // A bare guid string = the whole pin (the first format).
+                        if x.ValueKind = System.Text.Json.JsonValueKind.String then
+                            let g = Guid.Parse (x.GetString())
+                            [ g, 0; g, 1; g, 2 ]
+                        else [ Guid.Parse (x.[0].GetString()), x.[1].GetInt32() ])
+                    |> Set.ofSeq
+                 | _ -> Set.empty)
+              Hidden = e.GetProperty("hidden").EnumerateArray() |> Seq.map (fun m -> m.GetString()) |> Set.ofSeq })
+        |> Seq.toList
+
+    // Also reads a full checkpoint (its "path" member).
+    let tryDeserializePath (json : string) : (string * CamKey list) option =
+        try
+            use doc = System.Text.Json.JsonDocument.Parse json
+            let r = doc.RootElement
+            Some (r.GetProperty("dataset").GetString(), pathOf (r.GetProperty "path"))
+        with _ -> None
 
     let tryDeserialize (json : string) : (string * RegGraph * ScanPin list * CamKey list option) option =
         try
             use doc = System.Text.Json.JsonDocument.Parse json
             let r = doc.RootElement
             let str (e : System.Text.Json.JsonElement) (n : string) = e.GetProperty(n).GetString()
-            let v3of (e : System.Text.Json.JsonElement) =
-                V3d(e.[0].GetDouble(), e.[1].GetDouble(), e.[2].GetDouble())
             let dataset = str r "dataset"
             let root =
                 let e = r.GetProperty "root"
@@ -95,21 +146,7 @@ module CheckpointStore =
                 |> Seq.toList
             let path =
                 match r.TryGetProperty("path") with
-                | true, p ->
-                    p.EnumerateArray()
-                    |> Seq.map (fun e ->
-                        { CamKey.Center = v3of (e.GetProperty "c")
-                          Phi = e.GetProperty("phi").GetDouble()
-                          Theta = e.GetProperty("theta").GetDouble()
-                          Radius = e.GetProperty("r").GetDouble()
-                          Seconds = e.GetProperty("s").GetDouble()
-                          Turns = e.GetProperty("turns").GetInt32()
-                          Hold = e.GetProperty("hold").GetBoolean()
-                          Fade = (match e.TryGetProperty("fade") with
-                                  | true, f -> f.GetDouble()
-                                  | _ -> 1.0)
-                          Hidden = e.GetProperty("hidden").EnumerateArray() |> Seq.map (fun m -> m.GetString()) |> Set.ofSeq })
-                    |> Seq.toList |> Some
+                | true, p -> Some (pathOf p)
                 | _ -> None
             Some (dataset, { Root = root; Edges = edges }, pins, path)
         with _ -> None

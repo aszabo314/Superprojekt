@@ -93,10 +93,13 @@ module GuiTopBar =
                         (match (model.Sel.GetValue t).Pair with
                          | Some (a, b) -> (RegGraph.pairEdge a b g).IsSome
                          | None -> false))
-            let peekBtn (label : string) (title : string) (offHint : string)
+            // data-key: the control window's mirror holds the peek by
+            // forwarding this key (a forwarded pointer cannot be captured).
+            let peekBtn (label : string) (key : string) (title : string) (offHint : string)
                         (showA : aval<bool>) (canA : aval<bool>) (heldA : aval<bool>) (set : bool -> unit) =
                 button {
                     Class "tb-btn-tiny tb-peek"
+                    Attribute("data-key", key)
                     Primitives.showWhen showA
                     classWhen "tb-btn-active" heldA
                     canA |> AVal.map (fun ok ->
@@ -111,12 +114,80 @@ module GuiTopBar =
             div {
                 Class "tb-peeks"
                 span { Class "lp-sublabel"; "Peek" }
-                peekBtn "◌ V" "Hold: flip the isolation to the pair's other mesh — same spot, other epoch (same as holding V)"
+                peekBtn "◌ V" "v" "Hold: flip the isolation to the pair's other mesh — same spot, other epoch (same as holding V)"
                     " — available at the Pair/Pin level while a pair mesh is isolated (lock or hover)"
                     (atMatrix |> AVal.map not) canVis model.PeekVis (fun h -> env.Emit [SetPeekVis h])
-                peekBtn "↺ B" "Hold: the registered meshes snap to their as-loaded poses — did registration help? (same as holding B); at Matrix the whole graph blinks at once"
+                peekBtn "↺ B" "b" "Hold: the registered meshes snap to their as-loaded poses — did registration help? (same as holding B); at Matrix the whole graph blinks at once"
                     " — available once the pair (at Matrix: the graph) is registered"
                     (AVal.constant true) canPose model.PeekPose (fun h -> env.Emit [SetPeekPose h])
+            }
+
+            // The selected pair's view switches: which of its two meshes
+            // render solid (the tile isolate), the overlap-only gate, and
+            // the two workspace verbs the video layout's matrix-only rail
+            // no longer shows (place a pin, back to the overview).
+            let inPair =
+                (model.Focus, model.Sel) ||> AVal.map2 (fun f s -> f <> FocusMatrix && s.Pair.IsSome)
+            let placing =
+                model.ScanPins.Placement |> AVal.map (function PlacementActive _ -> true | PlacementIdle -> false)
+            let isoBtn (pick : (string * string -> string) option) =
+                let target () =
+                    match pick, (AVal.force model.Sel).Pair with
+                    | Some f, Some p -> Some (Some (f p))
+                    | None, _ -> Some None
+                    | Some _, None -> None
+                let active =
+                    AVal.custom (fun t ->
+                        let iso = model.TileIsolate.GetValue t
+                        match pick, (model.Sel.GetValue t).Pair with
+                        | Some f, Some p -> iso = Some (f p)
+                        | None, _ -> iso.IsNone
+                        | Some _, None -> false)
+                let label =
+                    AVal.custom (fun t ->
+                        match pick, (model.Sel.GetValue t).Pair with
+                        | Some f, Some p ->
+                            let i = HashMap.tryFind (f p) (model.MeshOrder.Content.GetValue t) |> Option.defaultValue 0
+                            sprintf "Only %d" (i + 1)
+                        | None, _ -> "Both"
+                        | Some _, None -> "")
+                button {
+                    Class "cbb-btn"
+                    classWhen "cbb-btn-active" active
+                    Attribute("title", "Which of the pair's two meshes render solid — the other drops to its ghost. F2 cycles, F3 flips.")
+                    Dom.OnClick(fun _ -> target () |> Option.iter (fun iso -> env.Emit [SetPairIsolate iso]))
+                    label
+                }
+            div {
+                Class "tb-pair"
+                showWhen inPair
+                div {
+                    Class "cbb"
+                    isoBtn None
+                    isoBtn (Some fst)
+                    isoBtn (Some snd)
+                }
+                div {
+                    Class "tb-ct"
+                    Attribute("title", "Overlap only: the pair renders textured only where both meshes have surface (feathered by the gear menu's Overlap feather); everything else drops to its ghost")
+                    compactToggle "◐ Overlap only" model.OverlapOnly (fun () -> env.Emit [ToggleOverlapOnly])
+                }
+                button {
+                    Class "tb-btn"
+                    placing |> AVal.map (fun p -> if p then Some (Attribute("disabled", "disabled")) else None)
+                    Attribute("title", "Place a pin on this pair: click the centre, then one correspondence point per mesh — each landed click arms the next step. Esc cancels. Key: F4")
+                    Dom.OnClick(fun _ ->
+                        match (AVal.force model.Sel).Pair with
+                        | Some p -> env.Emit [ScanPinMsg (BeginPinTransaction p)]
+                        | None -> ())
+                    "＋ Pin"
+                }
+                button {
+                    Class "tb-btn"
+                    Attribute("title", "Leave the pair: back to the whole dataset (same as Esc)")
+                    Dom.OnClick(fun _ -> env.Emit [SetFocus FocusMatrix])
+                    "⌂ All"
+                }
             }
 
             // Screenshot mode: the inspection controls leave the panel (which
@@ -248,6 +319,23 @@ module GuiTopBar =
                                     ]
                                 }
                             })
+                        let markVis (label : string) (title : string) (hid : aval<bool>) (msg : Message) =
+                            let text = hid |> AVal.map (fun h -> if h then "○ " + label else "● " + label)
+                            button {
+                                Class "tb-gear-btn tb-vis-btn"
+                                classWhen "tb-vis-off" hid
+                                Attribute("title", title)
+                                Dom.OnClick(fun _ -> env.Emit [msg])
+                                text
+                            }
+                        div {
+                            Class "tb-gear-row"
+                            span { Class "lp-sublabel"; "Marks" }
+                            markVis "Pins" "Show / hide every pin's area ring, contact rings, flag and label (camera-path keyframes record it)"
+                                model.PinsHidden TogglePinsHidden
+                            markVis "Points" "Show / hide the correspondence points (crosshairs and their surface reveals; camera-path keyframes record it)"
+                                model.PointsHidden TogglePointsHidden
+                        }
                         let anyShapeOn =
                             model.MeshHeatmap |> AVal.map (Map.exists (fun _ h -> h = HeatShape))
                         div {
@@ -453,6 +541,7 @@ module GuiTopBar =
                         gearSlider "Pin flag scale" 0.2 5.0 0.1 (sprintf "%.1f×") model.FlagScale SetFlagScale
                         gearSlider "Marker reveal radius (m)" 0.05 2.0 0.05 (sprintf "%.2f m") model.RevealRadius SetRevealRadius
                         gearSlider "Marker line weight" 0.5 3.0 0.1 (sprintf "%.1f×") model.MarkerWeight SetMarkerWeight
+                        gearSlider "Pin ring weight" 0.5 5.0 0.1 (sprintf "%.1f×") model.PinLineWeight SetPinLineWeight
                         div {
                             Class "tb-gear-row"
                             span { Class "lp-sublabel"; "Dataset" }
@@ -619,79 +708,40 @@ module GuiTopBar =
                 // set, played back for video capture.
                 div {
                     Class "tb-gear-wrap"
-                    // The remote panel (wwwroot/pathremote.html, its own
-                    // window): this element publishes the path state on a
-                    // BroadcastChannel and replays the panel's commands
-                    // through the bridge input.
-                    let remoteState =
-                        let esc (s : string) = s.Replace("\\", "\\\\").Replace("\"", "\\\"")
-                        let b (v : bool) = if v then "true" else "false"
-                        AVal.custom (fun t ->
-                            let hidden = model.HiddenMeshes.GetValue t
-                            let keys =
-                                model.CamPath.GetValue t
-                                |> List.map (fun k ->
-                                    sprintf "{\"s\":%.6g,\"fade\":%.6g,\"turns\":%d,\"hold\":%s,\"hidden\":%d}"
-                                        k.Seconds k.Fade k.Turns (b k.Hold) (Set.count k.Hidden))
-                                |> String.concat ","
-                            let meshes =
-                                model.MeshNames.Content.GetValue t |> IndexList.toList
-                                |> List.map (fun n ->
-                                    sprintf "{\"n\":\"%s\",\"l\":\"%s\",\"h\":%s}"
-                                        (esc n) (esc (meshFolder n)) (b (Set.contains n hidden)))
-                                |> String.concat ","
-                            sprintf "{\"playing\":%s,\"gui\":%s,\"keys\":[%s],\"meshes\":[%s]}"
-                                (b (model.CamPlaying.GetValue t)) (b (model.GuiHidden.GetValue t)) keys meshes)
-                    div {
-                        Class "cp-remote"
-                        remoteState |> AVal.map (fun s -> Some (Attribute("data-state", s)))
-                        OnBoot [
-                            "(function(){ var el=__THIS__; if(!window.BroadcastChannel) return;"
-                            "var ch=new BroadcastChannel('sp-campath');"
-                            "function post(){ ch.postMessage({type:'state',state:el.getAttribute('data-state')||''}); }"
-                            "new MutationObserver(post).observe(el,{attributes:true,attributeFilter:['data-state']});"
-                            "ch.onmessage=function(ev){ var m=ev.data||{};"
-                            "  if(m.type==='hello') post();"
-                            "  else if(m.type==='cmd'){ var br=el.querySelector('.cp-bridge');"
-                            "    if(br){ br.value=String(m.cmd); br.dispatchEvent(new Event('input',{bubbles:true})); } } };"
-                            "post();"
-                            "})();"
-                        ]
-                        input {
-                            Class "cp-bridge"
-                            Dom.OnInput(fun e ->
-                                let p = (e.Value : string).Split('|')
-                                let withIdx (f : int -> Message) =
-                                    if p.Length > 1 then
-                                        match System.Int32.TryParse(p.[1]) with
-                                        | true, i -> env.Emit [f i]
-                                        | _ -> ()
-                                let withVal (f : int * float -> Message) =
-                                    if p.Length > 2 then
-                                        match System.Int32.TryParse(p.[1]), parseFloat p.[2] with
-                                        | (true, i), Some v -> env.Emit [f (i, v)]
-                                        | _ -> ()
-                                match p.[0] with
-                                | "play"  -> env.Emit [ToggleCamPlay]
-                                | "pause" -> env.Emit [ToggleCamPause]
-                                | "gui"   -> env.Emit [ToggleGuiHidden]
-                                | "add"   -> env.Emit [AddCamKey]
-                                | "go"    -> withIdx GoToCamKey
-                                | "set"   -> withIdx RecaptureCamKey
-                                | "del"   -> withIdx DeleteCamKey
-                                | "turns" -> withIdx CycleCamKeyTurns
-                                | "rest"  -> withIdx ToggleCamKeyHold
-                                | "sec"   -> withVal SetCamKeySeconds
-                                | "fade"  -> withVal SetCamKeyFade
-                                | "mesh"  -> if p.Length > 1 then env.Emit [ToggleMeshHidden p.[1]]
-                                | _ -> ())
-                        }
-                    }
+                    // Named paths (localStorage) + file export/import: the
+                    // view owns the storage IO, like the checkpoints.
+                    let pathRefresh () =
+                        let names =
+                            try
+                                (JSRuntime.Instance.Invoke<string>("spPathList") : string).Split('\n')
+                                |> Array.filter (fun s -> s <> "")
+                                |> Array.toList
+                            with _ -> []
+                        env.Emit [SetPathSlots names]
+                    let pathJson () =
+                        match AVal.force model.ActiveDataset with
+                        | Some ds -> Some (ds, CheckpointStore.serializePath ds (AVal.force model.CamPath))
+                        | None ->
+                            env.Emit [ShowToast "No dataset loaded — no path to save"]
+                            None
+                    let pathSave (name : string) =
+                        pathJson () |> Option.iter (fun (_, json) ->
+                            let ok = try JSRuntime.Instance.Invoke<bool>("spPathSave", name, json) with _ -> false
+                            env.Emit [ShowToast (if ok then sprintf "Path '%s' saved" name else "Path could not be stored")]
+                            pathRefresh ())
+                    let pathApply (name : string) (json : string) =
+                        match CheckpointStore.tryDeserializePath json with
+                        | Some (ds, path) -> env.Emit [LoadCamPath(name, ds, path)]
+                        | None -> env.Emit [ShowToast (sprintf "Path '%s' could not be read" name)]
+                    let pathDelete (name : string) =
+                        (try JSRuntime.Instance.Invoke<bool>("spPathDel", name) |> ignore with _ -> ())
+                        env.Emit [ShowToast (sprintf "Path '%s' deleted" name)]
+                        pathRefresh ()
                     button {
                         Class "tb-btn-tiny"
                         classWhen "tb-btn-active" model.CamPathOpen
                         Attribute("title", "Camera path: keyframes for video recording (F9 = play / stop, F8 = hide the GUI)")
-                        Dom.OnClick(fun _ -> env.Emit [ToggleCamPathPanel])
+                        Dom.OnClick(fun _ -> pathRefresh (); env.Emit [ToggleCamPathPanel])
                         "▷"
                     }
                     div {
@@ -708,7 +758,7 @@ module GuiTopBar =
                                 Class "tb-gear-btn-row"
                                 button {
                                     Class "tb-gear-btn"
-                                    Attribute("title", "Append a keyframe: the current camera and the currently hidden meshes")
+                                    Attribute("title", "Append a keyframe: the current camera and what is currently hidden (meshes, pins, points)")
                                     Dom.OnClick(fun _ -> env.Emit [AddCamKey])
                                     "＋ Keyframe"
                                 }
@@ -721,7 +771,7 @@ module GuiTopBar =
                                 }
                                 button {
                                     Class "tb-gear-btn"
-                                    Attribute("title", "Pause at the current position / resume from it. Key: Space while the GUI is hidden")
+                                    Attribute("title", "Pause at the current position / resume from it. Key: Space while the GUI is hidden or the control window is open")
                                     Dom.OnClick(fun _ -> env.Emit [ToggleCamPause])
                                     "⏯"
                                 }
@@ -731,16 +781,6 @@ module GuiTopBar =
                                     Dom.OnClick(fun _ -> env.Emit [ToggleGuiHidden])
                                     "Hide GUI"
                                 }
-                                button {
-                                    Class "tb-gear-btn"
-                                    Attribute("title", "Open this panel in its own window — control the path and the mesh visibility from there while the 3D view runs fullscreen")
-                                    // window.open must run inside the native click (popup blockers).
-                                    OnBoot [
-                                        "__THIS__.addEventListener('click',function(){"
-                                        "  window.open(new URL('pathremote.html',document.baseURI).href,'spPathRemote','width=520,height=760'); });"
-                                    ]
-                                    "⧉"
-                                }
                             }
                         }
                         let pathRows =
@@ -748,7 +788,14 @@ module GuiTopBar =
                             |> AVal.map (fun keys ->
                                 keys |> List.mapi (fun i (k : CamKey) ->
                                     let turnsLabel = if k.Turns > 0 then "↺ +1" elif k.Turns < 0 then "↻ −1" else "↻ 0"
-                                    let hiddenLabel = if Set.isEmpty k.Hidden then "" else sprintf "%d hidden" (Set.count k.Hidden)
+                                    let hiddenLabel =
+                                        [ (if Set.isEmpty k.Hidden then "" else sprintf "%d hidden" (Set.count k.Hidden))
+                                          (if k.PinsHidden then "no pins"
+                                           elif Set.isEmpty k.HiddenPins then ""
+                                           else sprintf "%d pin parts off" (Set.count k.HiddenPins))
+                                          (if k.PointsHidden then "no points" else "") ]
+                                        |> List.filter (fun s -> s <> "")
+                                        |> String.concat " · "
                                     let segment : DomNode =
                                         if i = 0 then span { Class "tb-path-start"; "start" }
                                         else
@@ -794,7 +841,7 @@ module GuiTopBar =
                                         span { Class "pmx-num"; string (i + 1) }
                                         button {
                                             Class "tb-gear-btn"
-                                            Attribute("title", "Fly the camera to this keyframe and restore its hidden meshes")
+                                            Attribute("title", "Fly the camera to this keyframe and restore what it hides")
                                             Dom.OnClick(fun _ -> env.Emit [GoToCamKey i])
                                             "⌖"
                                         }
@@ -807,7 +854,7 @@ module GuiTopBar =
                                             Class "tb-gear-btn-row"
                                             button {
                                                 Class "tb-gear-btn"
-                                                Attribute("title", "Overwrite this keyframe with the current camera and hidden meshes")
+                                                Attribute("title", "Overwrite this keyframe with the current camera and what is currently hidden")
                                                 Dom.OnClick(fun _ -> env.Emit [RecaptureCamKey i])
                                                 "⟲ set"
                                             }
@@ -824,7 +871,151 @@ module GuiTopBar =
                         div { Class "tb-path-rows"; pathRows }
                         div {
                             Class "tb-path-hint"
-                            "Navigate, then ＋ Keyframe. The path is saved with checkpoints."
+                            "Navigate, then ＋ Keyframe — it stores the camera and what is hidden below. A single keyframe is a saved shot (⌖ flies to it)."
+                        }
+                        // What the next ＋ Keyframe / ⟲ set records as hidden.
+                        let hideChip (title : string) (label : aval<string>) (hid : aval<bool>) (msg : Message) =
+                            let text = (hid, label) ||> AVal.map2 (fun h l -> if h then "○ " + l else "● " + l)
+                            button {
+                                Class "tb-gear-btn tb-vis-btn"
+                                classWhen "tb-vis-off" hid
+                                Attribute("title", title)
+                                Dom.OnClick(fun _ -> env.Emit [msg])
+                                text
+                            }
+                        let meshChips =
+                            model.MeshNames |> AList.map (fun name ->
+                                let label =
+                                    model.MeshOrder |> AMap.tryFind name |> AVal.map (fun o ->
+                                        sprintf "%d %s" ((Option.defaultValue 0 o) + 1) (meshFolder name))
+                                hideChip "Show / hide this mesh in the 3D view" label
+                                    (model.HiddenMeshes |> AVal.map (Set.contains name)) (ToggleMeshHidden name))
+                        let pinChips =
+                            model.ScanPins.Pins
+                            |> AMap.map (fun _ p -> p.ShortName, p.CreatedAt, p.Pair)
+                            |> AMap.toASet
+                            |> ASet.sortBy (fun (_, (sn, at, _)) -> at, sn)
+                            |> AList.map (fun (id, (sn, _, (a, b))) ->
+                                // A hidden pin takes its points with it.
+                                let part (i : int) =
+                                    model.HiddenPins |> AVal.map (fun h -> Set.contains (id, 0) h || Set.contains (id, i) h)
+                                let pointLabel (mesh : string) =
+                                    model.MeshOrder |> AMap.tryFind mesh |> AVal.map (fun o ->
+                                        sprintf "pt %d" ((Option.defaultValue 0 o) + 1))
+                                div {
+                                    Class "cbb"
+                                    hideChip "Show / hide this pin: its area ring, contact rings, flag, label — and with them both points"
+                                        (AVal.constant sn) (part 0) (TogglePinHidden(id, 0))
+                                    hideChip "Show / hide this pin's correspondence point on the first mesh (only while the pin itself is shown)"
+                                        (pointLabel a) (part 1) (TogglePinHidden(id, 1))
+                                    hideChip "Show / hide this pin's correspondence point on the second mesh (only while the pin itself is shown)"
+                                        (pointLabel b) (part 2) (TogglePinHidden(id, 2))
+                                })
+                        div {
+                            Class "tb-group"
+                            div { Class "tb-gear-row"; span { Class "lp-sublabel"; "Visible meshes" } }
+                            div { Class "tb-chip-row"; meshChips }
+                            div {
+                                Class "tb-gear-row"
+                                span { Class "lp-sublabel"; "Visible pins" }
+                                div {
+                                    Class "tb-gear-btn-row"
+                                    hideChip "Show / hide every pin's area ring, contact rings, flag and label"
+                                        (AVal.constant "All pins") model.PinsHidden TogglePinsHidden
+                                    hideChip "Show / hide every correspondence point (crosshairs and their surface reveals)"
+                                        (AVal.constant "All points") model.PointsHidden TogglePointsHidden
+                                }
+                            }
+                            div { Class "tb-chip-row"; pinChips }
+                        }
+                        div {
+                            Class "tb-group tb-gear-row"
+                            span { Class "lp-sublabel"; "Load / save keyframes" }
+                        }
+                        div {
+                            Class "tb-gear-row"
+                            input {
+                                Class "tb-ck-input"
+                                Attribute("placeholder", "path name")
+                                Dom.OnInput(fun e -> env.Emit [SetPathName e.Value])
+                            }
+                            button {
+                                Class "tb-gear-btn"
+                                Attribute("title", "Save the current keyframes under this name in this browser — an existing name is overwritten")
+                                Dom.OnClick(fun _ ->
+                                    let n = (AVal.force model.PathName).Trim()
+                                    if n = "" then env.Emit [ShowToast "Name the path first"]
+                                    else pathSave n)
+                                "Save"
+                            }
+                            button {
+                                Class "tb-gear-btn"
+                                Attribute("title", "Download the current keyframes as a JSON file")
+                                Dom.OnClick(fun _ ->
+                                    pathJson () |> Option.iter (fun (ds, json) ->
+                                        try JSRuntime.Instance.Invoke<bool>("spDownloadText", sprintf "campath-%s.json" ds, json) |> ignore
+                                        with _ -> ()))
+                                "⤓ File"
+                            }
+                            // The file dialog must open inside a real click of
+                            // its own window: here for a click in this window,
+                            // in the control window for a mirrored one (which
+                            // hands the text over through __spDeliver).
+                            button {
+                                Class "tb-gear-btn"
+                                Attribute("data-pick", "json")
+                                Attribute("title", "Load keyframes from a JSON file (an exported path or a checkpoint) — replaces the current path")
+                                OnBoot [
+                                    "(function(){ var b=__THIS__;"
+                                    "b.__spDeliver=function(text){ var br=b.parentElement.querySelector('.path-import-bridge');"
+                                    "  if(br){ br.value=text; br.dispatchEvent(new Event('input',{bubbles:true})); } };"
+                                    "b.addEventListener('click',function(e){ if(!e.isTrusted) return;"
+                                    "  var i=document.createElement('input'); i.type='file'; i.accept='.json,application/json';"
+                                    "  i.onchange=function(){ var f=i.files&&i.files[0]; if(f) f.text().then(b.__spDeliver); };"
+                                    "  i.click(); });"
+                                    "})();"
+                                ]
+                                "⤒ File"
+                            }
+                            input {
+                                Class "path-import-bridge"
+                                Dom.OnInput(fun e -> pathApply "file" e.Value)
+                            }
+                        }
+                        div {
+                            Class "tb-ck-rows"
+                            let slotRows =
+                                model.PathSlots
+                                |> AVal.map IndexList.ofList |> AList.ofAVal
+                                |> AList.map (fun name ->
+                                    div {
+                                        Class "tb-gear-row tb-ck-row"
+                                        span { Class "tb-ck-name"; Attribute("title", name); name }
+                                        button {
+                                            Class "tb-gear-btn"
+                                            Attribute("title", "Load this path — replaces the current keyframes")
+                                            Dom.OnClick(fun _ ->
+                                                pathApply name (try JSRuntime.Instance.Invoke<string>("spPathLoad", name) with _ -> ""))
+                                            "Load"
+                                        }
+                                        button {
+                                            Class "tb-gear-btn"
+                                            Attribute("title", "Overwrite this saved path with the CURRENT keyframes")
+                                            Dom.OnClick(fun _ -> pathSave name)
+                                            "⟳"
+                                        }
+                                        button {
+                                            Class "tb-gear-btn"
+                                            Attribute("title", "Delete this saved path")
+                                            Dom.OnClick(fun _ -> pathDelete name)
+                                            "✕"
+                                        }
+                                    })
+                            slotRows
+                        }
+                        div {
+                            Class "tb-path-hint"
+                            "Saved in this browser by name, or as a JSON file. The current keyframes are also part of every checkpoint."
                         }
                     }
                 }
@@ -834,6 +1025,83 @@ module GuiTopBar =
                     Attribute("title", "Screenshot mode: a documentation layout — the registration tree and the tile strip hide, the histogram sits beside the rail, the inspection and level controls move into this bar")
                     Dom.OnClick(fun _ -> env.Emit [ToggleScreenshotMode])
                     "▣"
+                }
+                div {
+                    Class "tb-gear-wrap"
+                    button {
+                        Class "tb-btn-tiny"
+                        classWhen "tb-btn-active" model.HelpOpen
+                        Attribute("title", "Keys and actions")
+                        Dom.OnClick(fun _ -> env.Emit [ToggleHelp])
+                        "?"
+                    }
+                    let helpSection (title : string) (rows : (string * string) list) =
+                        let items =
+                            rows
+                            |> List.map (fun (k, what) ->
+                                div {
+                                    Class "tb-help-row"
+                                    span { Class "tb-help-key"; k }
+                                    span { Class "tb-help-what"; what }
+                                })
+                            |> AList.ofList
+                        div {
+                            Class "tb-group"
+                            div { Class "tb-gear-row"; span { Class "lp-sublabel"; title } }
+                            items
+                        }
+                    div {
+                        Class "tb-gear-popover tb-help-popover"
+                        showWhen model.HelpOpen
+                        helpSection "Keys" [
+                            "F2", "Selected pair: both meshes → only the first → only the second"
+                            "F3", "Selected pair: flip between only the first and only the second mesh"
+                            "F4", "Selected pair: place a pin (click the centre, then one point per mesh)"
+                            "F7", "Video layout: only the pair matrix and the histogram stay in this window"
+                            "F8", "Hide / show the whole GUI"
+                            "F9", "Camera path: play from the first keyframe / stop"
+                            "Space", "With the GUI hidden or the control window open: pause / resume the camera path. Otherwise (held): hide all annotations"
+                            "V (hold)", "Selected pair with one mesh isolated: flip to the other mesh"
+                            "B (hold)", "Show the as-loaded poses instead of the registered ones"
+                            "Esc", "Stop playback → show the GUI → cancel a dialog or an armed pick → one level up"
+                        ]
+                        helpSection "Mouse in the 3D view" [
+                            "Left drag", "Orbit (while a pick is armed: click = pick)"
+                            "Right drag", "Orbit, always"
+                            "Middle drag", "Pan in the view plane"
+                            "Shift + drag", "Pan at constant height"
+                            "Wheel", "Zoom"
+                            "Double-click", "Set the orbit centre / fly to a pin"
+                        ]
+                        helpSection "Top bar" [
+                            "▤ Near / Far cut", "Slice the scene in front of / behind a plane"
+                            "◍ Isolate pins", "Show only the surface patches inside pins"
+                            "Both / Only …", "Selected pair: which of its two meshes renders solid (F2 cycles, F3 flips)"
+                            "◐ Overlap only", "Selected pair: textured only where both meshes overlap, fading out at the border"
+                            "＋ Pin", "Selected pair: place a pin (F4)"
+                            "⌂ All", "Leave the pair, back to the whole dataset"
+                            "▦", "Meshes: reference, show / hide, per-mesh heatmaps, all pins / all points"
+                            "⚙", "Dataset, checkpoints, rendering and line-weight settings"
+                            "≣", "Session log"
+                            "▷", "Camera path: keyframes, play / pause, visible meshes and pins, load / save"
+                            "▣", "Screenshot layout"
+                            "⧉", "Open this bar in its own control window"
+                        ]
+                        helpSection "Pair matrix" [
+                            "Click a cell", "Select that pair (overlap) and enter it"
+                            "Hover a cell", "Preview that pair's overlap in 3D"
+                        ]
+                    }
+                }
+                button {
+                    Class "tb-btn-tiny"
+                    Attribute("title", "Control window: this whole bar in its own window. While it is open the main window keeps only the pair matrix and the histogram (F7 toggles that layout by hand).")
+                    // window.open must run inside the native click (popup blockers).
+                    OnBoot [
+                        "__THIS__.addEventListener('click',function(e){ if(!e.isTrusted) return;"
+                        "  window.open(new URL('controls.html',document.baseURI).href,'spControls','width=760,height=860'); });"
+                    ]
+                    "⧉"
                 }
             }
         }

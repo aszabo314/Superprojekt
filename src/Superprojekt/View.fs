@@ -59,6 +59,8 @@ module View =
         let spaceHeld       = cval false
         // Key-repeat guard for the hidden-GUI Space (pause / resume).
         let spaceDown       = ref false
+        // Key-repeat guard of the one-shot keys (F2, F3, F4).
+        let tapKeys         = System.Collections.Generic.HashSet<string>()
         let hoverCoord      = cval<V3d option> None
         let viewportSize    = cval (V2i(1, 1))
         let cursorScreen    = cval<V2d option> None
@@ -121,6 +123,14 @@ module View =
                 "window.spCkDel = function(n){ localStorage.removeItem('spCk:'+n); return true; };"
                 "window.spCkList = function(){ var r=[]; for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i);"
                 "  if(k&&k.indexOf('spCk:')===0) r.push(k.substring(5)); } r.sort(); return r.join('\\n'); };"
+                // Named camera paths (the ▷ menu) — the checkpoint helpers' shape.
+                "window.spPathSave = function(n, j){ try{ localStorage.setItem('spPath:'+n, j); return true; }catch(e){ return false; } };"
+                "window.spPathLoad = function(n){ return localStorage.getItem('spPath:'+n)||''; };"
+                "window.spPathDel = function(n){ localStorage.removeItem('spPath:'+n); return true; };"
+                "window.spPathList = function(){ var r=[]; for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i);"
+                "  if(k&&k.indexOf('spPath:')===0) r.push(k.substring(7)); } r.sort(); return r.join('\\n'); };"
+                // The app's F-keys must not reach the browser (F3 = its find bar).
+                "window.addEventListener('keydown',function(e){ if(/^F[234789]$/.test(e.key)) e.preventDefault(); });"
                 // Clipboard helper (the ⚙ camera readout's copy buttons).
                 "window.spCopy = function(t){ try{ navigator.clipboard.writeText(t); }catch(e){} return true; };"
             ]
@@ -453,10 +463,10 @@ module View =
             Dom.OnKeyDown(fun e ->
                 match e.Key with
                 | " " ->
-                    // With the GUI hidden Space is the recording transport
-                    // (pause / resume the camera path); otherwise the
-                    // annotation-hide hold.
-                    if AVal.force model.GuiHidden then
+                    // With the GUI hidden or in the video layout Space is the
+                    // recording transport (pause / resume the camera path);
+                    // otherwise the annotation-hide hold.
+                    if AVal.force model.GuiHidden || AVal.force model.VideoLayout then
                         if not spaceDown.Value then
                             spaceDown.Value <- true
                             env.Emit [ToggleCamPause]
@@ -468,8 +478,16 @@ module View =
                 // registered. Key repeat is absorbed by its idempotence guard.
                 | "v" | "V" -> env.Emit [SetPeekVis true]
                 | "b" | "B" -> env.Emit [SetPeekPose true]
-                // F-keys, not letters: both must stay reachable with the GUI
+                | "F2" -> if tapKeys.Add "F2" then env.Emit [CyclePairIsolate]
+                | "F3" -> if tapKeys.Add "F3" then env.Emit [FlipPairIsolate]
+                | "F4" ->
+                    if tapKeys.Add "F4" then
+                        (match AVal.force model.Focus, (AVal.force model.Sel).Pair, AVal.force model.ScanPins.Placement with
+                         | (FocusPair | FocusPin), Some p, PlacementIdle -> env.Emit [ScanPinMsg (BeginPinTransaction p)]
+                         | _ -> ())
+                // F-keys, not letters: they must stay reachable with the GUI
                 // hidden and must never fire while typing into a text input.
+                | "F7" -> env.Emit [ToggleVideoLayout]
                 | "F8" -> env.Emit [ToggleGuiHidden]
                 | "F9" -> env.Emit [ToggleCamPlay]
                 | "Escape" ->
@@ -517,6 +535,7 @@ module View =
                     transact (fun () -> spaceHeld.Value <- false)
                 | "v" | "V" -> env.Emit [SetPeekVis false]
                 | "b" | "B" -> env.Emit [SetPeekPose false]
+                | "F2" | "F3" | "F4" -> tapKeys.Remove e.Key |> ignore
                 | _ -> ()
             )
 
@@ -540,6 +559,62 @@ module View =
                 Primitives.classWhen "on" model.GuiHidden
             }
 
+            div {
+                Class "vid-flag"
+                Primitives.classWhen "on" model.VideoLayout
+            }
+
+            // The control window (wwwroot/controls.html) is a DOM MIRROR: this
+            // host posts snapshots of the mirrored roots over a
+            // BroadcastChannel and replays the window's clicks / inputs / keys
+            // on the REAL nodes, so every handler runs here unchanged. (Moving
+            // the nodes into the other window instead would break them:
+            // Aardvark.Dom serializes events with same-realm instanceof tests.)
+            // data-mid is the stable address of a mirrored element.
+            div {
+                Class "ctl-host"
+                OnBoot [
+                    "(function(){ var host=__THIS__; if(!window.BroadcastChannel) return;"
+                    "var ch=new BroadcastChannel('sp-controls');"
+                    "var SEL=['.top-bar','.place-banner','.app-toast'];"
+                    "var mid=0, on=false, timer=null;"
+                    "function tag(el){ if(!el.hasAttribute('data-mid')) el.setAttribute('data-mid',String(++mid)); }"
+                    "function snap(){ timer=null; if(!on) return;"
+                    "  var out=SEL.map(function(s){ var r=document.querySelector(s); if(!r) return null;"
+                    "    tag(r); r.querySelectorAll('*').forEach(tag);"
+                    "    var vals=[]; r.querySelectorAll('input,select,textarea').forEach(function(i){"
+                    "      vals.push(/bridge/.test(i.className)?['',false]:[i.value,!!i.checked]); });"
+                    "    return {html:r.outerHTML, vals:vals}; });"
+                    "  obs.takeRecords();"
+                    "  ch.postMessage({t:'dom',roots:out}); }"
+                    "function schedule(){ if(on&&!timer) timer=setTimeout(snap,40); }"
+                    // The cursor readout changes per mouse move — it must not
+                    // drive snapshots by itself.
+                    "var obs=new MutationObserver(function(recs){"
+                    "  for(var i=0;i<recs.length;i++){ var n=recs[i].target; var e=n.nodeType===1?n:n.parentElement;"
+                    "    if(e&&e.closest(SEL.join(','))&&!e.closest('.tb-coord')){ schedule(); return; } } });"
+                    "function layout(v){ var br=host.querySelector('.ctl-bridge');"
+                    "  if(br){ br.value=v?'1':'0'; br.dispatchEvent(new Event('input',{bubbles:true})); } }"
+                    "function connect(){ if(!on){ on=true;"
+                    "  obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true}); layout(true); } }"
+                    "function find(m){ return document.querySelector('[data-mid=\"'+m+'\"]'); }"
+                    "document.addEventListener('input',schedule,true);"
+                    "ch.onmessage=function(ev){ var m=ev.data||{}; var el;"
+                    "  if(m.t==='hello'){ connect(); snap(); }"
+                    "  else if(m.t==='bye'){ if(on){ on=false; obs.disconnect(); layout(false); } }"
+                    "  else if(m.t==='ev'){ el=find(m.mid); if(!el) return;"
+                    "    if(m.type==='click'){ if(el.click) el.click(); else el.dispatchEvent(new MouseEvent('click',{bubbles:true})); }"
+                    "    else { el.value=m.value; el.dispatchEvent(new Event(m.type,{bubbles:true})); } }"
+                    "  else if(m.t==='key'){ document.body.dispatchEvent(new KeyboardEvent(m.down?'keydown':'keyup',{key:m.key,bubbles:true})); }"
+                    "  else if(m.t==='file'){ el=find(m.mid); if(el&&el.__spDeliver) el.__spDeliver(m.text); } };"
+                    "})();"
+                ]
+                input {
+                    Class "ctl-bridge"
+                    Dom.OnInput(fun e -> env.Emit [SetVideoLayout (e.Value = "1")])
+                }
+            }
+
             GuiTopBar.topBar env model (hoverCoord :> aval<V3d option>) (GuiRail.shotLevelBar env model)
             // Left column: the navigator rail with the docked inspection
             // toolbox directly below it (one fixed flex column, so the dock
@@ -549,7 +624,8 @@ module View =
                 // The home level seats TWO navigators side by side — the
                 // column widens there and returns to the narrow rail inside
                 // the pair workspace.
-                Primitives.classWhen "left-col-home" (model.Focus |> AVal.map ((=) FocusMatrix))
+                Primitives.classWhen "left-col-home"
+                    ((model.Focus, model.VideoLayout) ||> AVal.map2 (fun f vid -> vid || f = FocusMatrix))
                 // Screenshot mode lays the column out as a ROW (rail, then the
                 // histogram panel to its right). The rail's invisible width
                 // handle is pure DOM: it writes --shotrailw and --shotrailz

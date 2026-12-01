@@ -162,7 +162,21 @@ type Message =
     | ToggleShotBox
     | SetScaleBarTarget of float
     | ToggleMeshHidden of string
+    | TogglePinsHidden
+    | TogglePointsHidden
+    | TogglePinHidden of ScanPinId * int
+    // Both → only A → only B → both (F2).
+    | CyclePairIsolate
+    // Only A ⇄ only B (F3); from both it isolates A.
+    | FlipPairIsolate
     | ToggleGuiHidden
+    | ToggleVideoLayout
+    | ToggleHelp
+    | SetVideoLayout of bool
+    | ToggleOverlapOnly
+    // The pair workspace's Both / only-A / only-B switch (None = both).
+    | SetPairIsolate of string option
+    | SetPinLineWeight of float
     // Camera path. Keys are addressed by list index; AddCamKey / RecaptureCamKey
     // snapshot the current main camera + hidden set.
     | ToggleCamPathPanel
@@ -179,6 +193,11 @@ type Message =
     // nothing is paused).
     | ToggleCamPause
     | CamPathTick
+    // Named paths: the view owns the storage IO, the reducer receives the
+    // refreshed name list and a loaded path's parsed keys.
+    | SetPathSlots of string list
+    | SetPathName of string
+    | LoadCamPath of name:string * dataset:string * path:CamKey list
     // In-view near-plane slice: cut-plane fraction of the eye→centre distance (0 = off).
     | SetNearCut of float
     // The far twin (fraction of the eye→centre distance; ≥ 2.495 = off).

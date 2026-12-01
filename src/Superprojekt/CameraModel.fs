@@ -32,11 +32,12 @@ module Animation =
         elif t > 1.0 then x.stopValue
         else x.startValue + (x.stopValue - x.startValue) * getParameter x.kind t
 
-// One camera-path keyframe: an orbit pose (render space) plus the mesh set
-// hidden from this key on. Seconds/Turns/Hold/Fade describe the segment
-// ARRIVING here: its duration, extra full orbits around the centre (signed),
-// whether the camera comes to rest at this key, and the seconds before
-// arrival over which meshes changing visibility dissolve.
+// One camera-path keyframe: an orbit pose (render space) plus what is hidden
+// from this key on (the mesh set, the pin marks, the correspondence points).
+// Seconds/Turns/Hold/Fade describe the segment ARRIVING here: its duration,
+// extra full orbits around the centre (signed), whether the camera comes to
+// rest at this key, and the seconds before arrival over which meshes
+// changing visibility dissolve.
 type CamKey =
     {
         Center  : V3d
@@ -44,6 +45,12 @@ type CamKey =
         Theta   : float
         Radius  : float
         Hidden  : Set<string>
+        PinsHidden   : bool
+        PointsHidden : bool
+        // Individually hidden pin parts: (ScanPinId guid — the type lives
+        // later in compile order — , part), part 0 = the pin's own marks,
+        // 1 / 2 = its correspondence point A / B.
+        HiddenPins   : Set<System.Guid * int>
         Seconds : float
         Turns   : int
         Hold    : bool
@@ -65,7 +72,8 @@ module CamPath =
     // so a non-hold key is passed through without stopping. Meshes whose
     // visibility differs between the segment's two keys dissolve over the
     // arriving key's last Fade seconds: the second result is their opacity,
-    // and the returned Hidden excludes them while they blend.
+    // and the returned Hidden excludes them while they blend. The pin / point
+    // flags have no opacity — they switch at the dissolve's midpoint.
     let eval (keys : CamKey list) (t : float) : (CamKey * Map<string, float>) option =
         match keys with
         | [] -> None
@@ -123,7 +131,10 @@ module CamPath =
                         Phi    = herm (fun j -> phis.[j])
                         Theta  = herm (fun j -> ks.[j].Theta)
                         Radius = exp (herm (fun j -> log ks.[j].Radius))
-                        Hidden = (if u <= 0.0 then cur.Hidden else Set.difference cur.Hidden fadingIn) }
+                        Hidden = (if u <= 0.0 then cur.Hidden else Set.difference cur.Hidden fadingIn)
+                        PinsHidden   = (if u >= 0.5 then next.PinsHidden else cur.PinsHidden)
+                        PointsHidden = (if u >= 0.5 then next.PointsHidden else cur.PointsHidden)
+                        HiddenPins   = (if u >= 0.5 then next.HiddenPins else cur.HiddenPins) }
                 Some (pose, opacities)
 
 [<ModelType>]

@@ -102,7 +102,9 @@ module MeshShader =
         // Matrix): a fragment is solid only where the OTHER pair mesh has
         // surface within FeatherRadius (the PairProx vertex attribute,
         // metric m) — the world-space feathered generalization of the strict
-        // footprint overlap. 0 until the proximity buffers have landed.
+        // footprint overlap; solidity fades out across the feather zone
+        // (fading fragments are non-solid: far depth, picks fall through).
+        // 0 until the proximity buffers have landed.
         member x.PlacementGate    : int = x?PlacementGate
         member x.FeatherRadius    : float32 = x?FeatherRadius
         // Tile-isolation scrim strength: > 0 while an explicit isolation
@@ -214,8 +216,18 @@ module MeshShader =
             // channels must cover this pixel (0.12 = the coverage composites'
             // threshold — one additive 0.25 layer clears it).
             let mutable overlapFull = true
+            // 1 = solid; the gate's feather zone runs it out to 0 (the ghost
+            // floor) at FeatherRadius — cubic, so most of the drop happens
+            // right at the overlap border and the rest is a faint tail.
+            let mutable overlapW = 1.0f
             if uniform.PlacementGate <> 0 then
-                overlapFull <- v.px <= uniform.FeatherRadius
+                let f = uniform.FeatherRadius
+                if f > 1e-6f then
+                    let x = 1.0f - clamp 0.0f 1.0f ((v.px - 0.1f * f) / (0.9f * f))
+                    overlapW <- x * x * x
+                elif v.px > 0.0f then
+                    overlapW <- 0.0f
+                overlapFull <- overlapW >= 0.999f
             elif uniform.OverlapPreview <> 0 then
                 let vs = uniform.ViewportSize
                 let uv = V2f(v.fc.X / float32 vs.X, v.fc.Y / float32 vs.Y)
@@ -224,7 +236,8 @@ module MeshShader =
                 let covA = Vec.dot ca uniform.OverlapSelA0 + Vec.dot cb uniform.OverlapSelA1
                 let covB = Vec.dot ca uniform.OverlapSelB0 + Vec.dot cb uniform.OverlapSelB1
                 overlapFull <- covA > 0.12f && covB > 0.12f
-            let overlapComponent = if overlapFull then 1.0f else 0.0f
+                overlapW <- if overlapFull then 1.0f else 0.0f
+            let overlapComponent = overlapW
             let maskFactor = blobComponent * overlapComponent
             let ghost = uniform.GhostOpacity
             let mutable alpha = 0.0f
@@ -293,8 +306,11 @@ module MeshShader =
                 // Two sentinels: 1e30 (server no-Z-overlap) = pale grey — the
                 // no-data colour, near-white stays "difference ≈ 0"; 3e30
                 // (out of the pin-local map's ROI) keeps the base colour.
+                // In the gate's feather zone the no-data surface shows its own
+                // texture instead: the fade must read as terrain running out,
+                // which pale grey at fading alpha cannot.
                 if d < 2.0e30f && abs d >= 1e20f then
-                    baseRgb <- V3f(0.816f, 0.839f, 0.859f)
+                    baseRgb <- if overlapW < 0.999f then v.c.XYZ else V3f(0.816f, 0.839f, 0.859f)
                 if abs d < 1e20f then
                     let hiP = max 1e-6f uniform.DistScale
                     let hiN = max 1e-6f uniform.DistLoNeg
@@ -361,6 +377,11 @@ module MeshShader =
             // opaque data ink over every painter (opaque ⇒ natural depth below,
             // so the line is pickable surface like any solid fragment).
             let mutable outRgb = baseRgb * shade
+            // Feather zone: the surface colour runs into the ghost's identity
+            // colour as its alpha runs to the ghost floor — no colour step
+            // where the fade meets the ghost.
+            if aboveGhost && overlapW < 0.999f && uniform.ColorIsolate < 0.5f && uniform.DistanceEncoding = 0 then
+                outRgb <- uniform.MeshColor.XYZ * (1.0f - overlapW) + outRgb * overlapW
             // The isolation scrim: darken the ghost colour toward the armed
             // veil's ink (the same darkening vocabulary as the GUI scrim).
             if isoVeil then

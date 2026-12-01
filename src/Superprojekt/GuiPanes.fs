@@ -332,7 +332,7 @@ module GuiPanes =
                     match s.Pair with
                     | Some (a, b) -> name = a || name = b
                     | None -> false)
-        let shownA = (shownA, model.GuiHidden) ||> AVal.map2 (fun s h -> s && not h)
+        let shownA = (shownA, model.GuiHidden, model.VideoLayout) |||> AVal.map3 (fun s h v -> s && not h && not v)
         let idxVal = model.MeshOrder |> AMap.tryFind name |> AVal.map (Option.defaultValue 0)
         let isRoot = model.RegGraph |> AVal.map (fun g -> g.Root = Some name)
         let isolated = model.TileIsolate |> AVal.map ((=) (Some name))
@@ -465,10 +465,11 @@ module GuiPanes =
                                            (centreLocal : V3d) (radius : float) rings =
                                 let cR = renderOn t anchorMesh centreLocal
                                 let rR = ScanPin.renderLength scale radius
-                                ScanPinScene.addAreaRing out cR u v rR dim
-                                ScanPinScene.addContactRings out toRender rings dim
+                                let wt = model.PinLineWeight.GetValue t
+                                ScanPinScene.addAreaRing out cR u v rR wt dim
+                                ScanPinScene.addContactRings out toRender rings wt dim
                                 if anchorMesh = name then
-                                    addDashedRing out cR u v (rR * 1.08) (V4d(1.0, 1.0, 1.0, 0.85 * dim)) 1.5 64
+                                    addDashedRing out cR u v (rR * 1.08) (V4d(1.0, 1.0, 1.0, 0.85 * dim)) (1.5 * wt) 64
                             // The tile's OWN point's intersection reveal (the
                             // other side's relief belongs to the other tile).
                             let reveal (dim : float) (localPt : V3d) (rv : RevealState) =

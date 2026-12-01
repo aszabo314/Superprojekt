@@ -287,6 +287,8 @@ type Model =
         // crosshair triplex + the reveal's ground lines) — texture noise is
         // dataset-dependent, so legibility needs a knob.
         MarkerWeight         : float
+        // Stroke-width multiplier of the pin area ring and contact rings.
+        PinLineWeight        : float
 
         SceneBounds    : Box3d
         MeshBounds     : Map<string, Box3d>
@@ -473,13 +475,32 @@ type Model =
         // Opacity of the meshes the playing camera path is dissolving in or
         // out right now (absent = fully shown or hidden per HiddenMeshes).
         MeshFade            : Map<string, float>
-        // All DOM chrome hidden (H) — the bare 3D view for recording.
+        // The pin marks / the correspondence points hidden wholesale (the ▦
+        // menu; camera-path keys carry both). Drafts in placement ignore them.
+        PinsHidden          : bool
+        PointsHidden        : bool
+        // Individually hidden pin parts: part 0 = the pin's own marks (area
+        // ring, contact rings, flag, label), 1 / 2 = its point A / B.
+        HiddenPins          : Set<ScanPinId * int>
+        // All DOM chrome hidden (F8) — the bare 3D view for recording.
         GuiHidden           : bool
+        // Recording layout (F7; set while the control window is connected):
+        // the main window keeps only the pair matrix and the histogram dock,
+        // the top bar is operated from the control window's mirror.
+        VideoLayout         : bool
+        // The top bar's ? popover (keys and actions).
+        HelpOpen            : bool
+        // Pair workspace: the pair renders solid only in its feathered
+        // overlap area (the placement gate held on).
+        OverlapOnly         : bool
         // The camera path: keyframes, the editor popover, and whether the
         // player currently owns the main camera.
         CamPath             : CamKey list
         CamPathOpen         : bool
         CamPlaying          : bool
+        // Named camera paths in localStorage (the view owns the storage IO).
+        PathSlots           : string list
+        PathName            : string
 
         // Outline edge-detect threshold (depth Laplacian) + isoline band count over
         // the scene Z range + isoline alpha. Tunable from the gear menu; see
@@ -595,6 +616,7 @@ module Model =
             FlagScale           = 1.0
             RevealRadius        = 0.5
             MarkerWeight        = 1.0
+            PinLineWeight       = 2.0
             SceneBounds    = Box3d.Invalid
             MeshBounds     = Map.empty
             LoadTransforms        = Map.empty
@@ -651,10 +673,18 @@ module Model =
             ScaleBarTargetPx    = 100.0
             HiddenMeshes        = Set.empty
             MeshFade            = Map.empty
+            PinsHidden          = false
+            PointsHidden        = false
+            HiddenPins          = Set.empty
             GuiHidden           = false
+            VideoLayout         = false
+            HelpOpen            = false
+            OverlapOnly         = false
             CamPath             = []
             CamPathOpen         = false
             CamPlaying          = false
+            PathSlots           = []
+            PathName            = ""
             OutlineThreshold    = 0.004
             OutlineWidthPx      = 3.0
             IsolineBands        = 700.0

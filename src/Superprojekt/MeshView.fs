@@ -548,7 +548,8 @@ module MeshView =
 
     // The feathered overlap gate's DEMAND — which pair the gate wants, ONE
     // rule for the main view and every tile: inside the workspace the
-    // selected pair during any pin-location interaction (a placement
+    // selected pair while OverlapOnly holds the gate on, and during any
+    // pin-location interaction (a placement
     // transaction in flight, any armed pick, the ○ New pin hover, an
     // arm-button hover preview); at Matrix the hovered cell's pair — there
     // the feathered gate takes over from the screen-space MRT overlap
@@ -559,7 +560,8 @@ module MeshView =
         | FocusPair | FocusPin ->
             match (model.Sel.GetValue t).Pair with
             | Some _ as pair when
-                model.NewPinHover.GetValue t
+                model.OverlapOnly.GetValue t
+                || model.NewPinHover.GetValue t
                 || (model.ArmedPick.GetValue t).IsSome
                 || (model.PinFocusHover.GetValue t).IsSome
                 || (match model.ScanPins.Placement.GetValue t with

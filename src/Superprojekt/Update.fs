@@ -184,12 +184,23 @@ module Update =
     let private captureCamKey (seconds : float) (turns : int) (hold : bool) (fade : float) (model : Model) : CamKey =
         let c = model.Camera
         { Center = c.center; Phi = c.phi; Theta = c.theta; Radius = c.radius
-          Hidden = model.HiddenMeshes; Seconds = seconds; Turns = turns; Hold = hold; Fade = fade }
+          Hidden = model.HiddenMeshes; PinsHidden = model.PinsHidden; PointsHidden = model.PointsHidden
+          HiddenPins = model.HiddenPins |> Set.map (fun (ScanPinId.ScanPinId g, part) -> g, part)
+          Seconds = seconds; Turns = turns; Hold = hold; Fade = fade }
 
     let private mapCamKey (i : int) (f : CamKey -> CamKey) (model : Model) =
         { model with CamPath = model.CamPath |> List.mapi (fun j k -> if j = i then f k else k) }
 
+    // Reference-stable while unchanged: playback applies a key per tick.
+    let private withKeyHides (k : CamKey) (model : Model) =
+        let pins = k.HiddenPins |> Set.map (fun (g, part) -> ScanPinId.ScanPinId g, part)
+        { model with
+            PinsHidden = k.PinsHidden
+            PointsHidden = k.PointsHidden
+            HiddenPins = (if model.HiddenPins = pins then model.HiddenPins else pins) }
+
     let private applyCamKey (k : CamKey, fades : Map<string, float>) (model : Model) =
+        let model = withKeyHides k model
         { model with
             Camera = OrbitState.withPose k.Center k.Phi k.Theta k.Radius model.Camera
             HiddenMeshes = (if model.HiddenMeshes = k.Hidden then model.HiddenMeshes else k.Hidden)
@@ -198,6 +209,16 @@ module Update =
     let private stopCamPlay (model : Model) =
         stopCamTicker ()
         { model with CamPlaying = false }
+
+    // At the Pin level the isolate and the point focus are ONE state — every
+    // isolate write keeps them in step.
+    let private setIsolate (iso : string option) (model : Model) =
+        let sel =
+            match model.Focus, model.Sel.Pair, iso with
+            | FocusPin, Some (a, b), Some m when m = a || m = b -> { model.Sel with Point = iso }
+            | FocusPin, Some _, None -> { model.Sel with Point = None }
+            | _ -> model.Sel
+        { model with TileIsolate = iso; Sel = sel }
 
     let private updateCore (env : Env<Message>) (model : Model) (msg : Message) =
         match msg with
@@ -337,15 +358,14 @@ module Update =
         | SetMatrixHoverPair hp ->
             if model.MatrixHoverPair = hp then model else { model with MatrixHoverPair = hp }
         | ToggleTileIsolate mesh ->
-            let iso = if model.TileIsolate = Some mesh then None else Some mesh
-            // At the Pin level the isolate and the point focus are ONE state
-            // (the focus buttons write both) — a tile click keeps them in step.
-            let sel =
-                match model.Focus, model.Sel.Pair with
-                | FocusPin, Some (a, b) when mesh = a || mesh = b ->
-                    { model.Sel with Point = iso }
-                | _ -> model.Sel
-            { model with TileIsolate = iso; Sel = sel }
+            setIsolate (if model.TileIsolate = Some mesh then None else Some mesh) model
+        | SetPairIsolate iso ->
+            let valid =
+                match iso, model.Sel.Pair with
+                | None, _ -> true
+                | Some m, Some (a, b) -> model.Focus <> FocusMatrix && (m = a || m = b)
+                | Some _, None -> false
+            if not valid || model.TileIsolate = iso then model else setIsolate iso model
         | SetFocus f ->
             let placing = match model.ScanPins.Placement with PlacementActive _ -> true | PlacementIdle -> false
             if f = model.Focus || not (FocusLevel.enabled model.Sel placing f) then model
@@ -475,12 +495,17 @@ module Update =
                 { model with ArmedPick = None; ArmPreview = None }
             else
                 // Arming enters the scrimmed quasi-mode: the top-bar menus
-                // close (an open one would float dead over the scrim).
+                // close (an open one would float dead over the scrim) — not in
+                // the video layout, where the bar lives in the control window.
+                let keep = model.VideoLayout
                 clearInspectForPick
                     { model with
                         ArmedPick = Some target; ArmPreview = None
-                        GearPopoverOpen = false; MeshMenuOpen = false
-                        ReachLogOpen = false; CamPathOpen = false }
+                        GearPopoverOpen = keep && model.GearPopoverOpen
+                        MeshMenuOpen = keep && model.MeshMenuOpen
+                        ReachLogOpen = keep && model.ReachLogOpen
+                        CamPathOpen = keep && model.CamPathOpen
+                        HelpOpen = keep && model.HelpOpen }
         | SetArmPreview p ->
             if model.ArmedPick.IsNone then
                 if model.ArmPreview.IsSome then { model with ArmPreview = None } else model
@@ -646,6 +671,9 @@ module Update =
                     ActiveDataset = Some dataset
                     HiddenMeshes = Set.empty
                     MeshFade = Map.empty
+                    PinsHidden = false
+                    PointsHidden = false
+                    HiddenPins = Set.empty
                     CamPath = []
                     CamPlaying = false
                     // A dataset SWITCH exits user-study mode (boot's first load
@@ -722,8 +750,52 @@ module Update =
                     if Set.contains name model.HiddenMeshes then Set.remove name model.HiddenMeshes
                     else Set.add name model.HiddenMeshes
                 MeshFade = Map.remove name model.MeshFade }
+        | TogglePinsHidden ->
+            { model with PinsHidden = not model.PinsHidden }
+        | TogglePointsHidden ->
+            { model with PointsHidden = not model.PointsHidden }
+        | TogglePinHidden(id, part) ->
+            let key = id, part
+            { model with
+                HiddenPins =
+                    if Set.contains key model.HiddenPins then Set.remove key model.HiddenPins
+                    else Set.add key model.HiddenPins }
+        | FlipPairIsolate ->
+            (match model.Focus, model.Sel.Pair with
+             | (FocusPair | FocusPin), Some (a, b) ->
+                setIsolate (Some (if model.TileIsolate = Some a then b else a)) model
+             | _ -> model)
+        | CyclePairIsolate ->
+            (match model.Focus, model.Sel.Pair with
+             | (FocusPair | FocusPin), Some (a, b) ->
+                let next =
+                    if model.TileIsolate.IsNone then Some a
+                    elif model.TileIsolate = Some a then Some b
+                    else None
+                setIsolate next model
+             | _ -> model)
         | ToggleGuiHidden ->
             { model with GuiHidden = not model.GuiHidden }
+        | ToggleHelp ->
+            { model with HelpOpen = not model.HelpOpen }
+        | ToggleVideoLayout ->
+            { model with VideoLayout = not model.VideoLayout }
+        | SetVideoLayout v ->
+            if model.VideoLayout = v then model else { model with VideoLayout = v }
+        | ToggleOverlapOnly ->
+            { model with OverlapOnly = not model.OverlapOnly }
+        | SetPinLineWeight v ->
+            { model with PinLineWeight = clamp 0.5 5.0 v }
+        | SetPathSlots names ->
+            if model.PathSlots = names then model else { model with PathSlots = names }
+        | SetPathName n ->
+            { model with PathName = n }
+        | LoadCamPath(name, ds, path) ->
+            if model.ActiveDataset <> Some ds then
+                showToast env (sprintf "Path '%s' belongs to dataset '%s' — not loaded" name ds) model
+            else
+                showToast env (sprintf "Path '%s' loaded (%d keyframes)" name (List.length path))
+                    { stopCamPlay model with CamPath = path; MeshFade = Map.empty }
         | ToggleCamPathPanel ->
             { model with CamPathOpen = not model.CamPathOpen }
         | AddCamKey ->
@@ -744,7 +816,7 @@ module Update =
             (match List.tryItem i model.CamPath with
              | Some k when not model.CamPlaying ->
                 env.Emit [CameraMessage (OrbitMessage.SetTarget(k.Center, k.Radius, k.Phi, k.Theta))]
-                { model with HiddenMeshes = k.Hidden; MeshFade = Map.empty }
+                { withKeyHides k model with HiddenMeshes = k.Hidden; MeshFade = Map.empty }
              | _ -> model)
         | ToggleCamPlay ->
             if model.CamPlaying then { stopCamPlay model with MeshFade = Map.empty }

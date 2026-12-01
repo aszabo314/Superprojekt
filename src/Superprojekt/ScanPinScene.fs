@@ -75,22 +75,24 @@ module ScanPinScene =
             out.Add(cR, d * 0.3, d * 1.0, ink, 3.4 * wt)
             out.Add(cR, d * 0.3, d * 1.0, core, 1.7 * wt)
 
-    // The area figure's thin duplex equator ring.
+    // The area figure's duplex equator ring.
+    // `wt` = Model.PinLineWeight (also scales the ink under-stroke).
     let addAreaRing (out : ResizeArray<V3d * V3d * V4d * float>)
-                    (cR : V3d) (u : V3d) (v : V3d) (rR : float) (dim : float) =
-        duplex (fun c w -> addRing out cR u v rR c w 64) (0.65 * dim) 1.4
+                    (cR : V3d) (u : V3d) (v : V3d) (rR : float) (wt : float) (dim : float) =
+        addRing out cR u v rR (V4d(Primitives.pinInkV3d, 0.85 * dim)) (3.8 * wt) 64
+        addRing out cR u v rR (V4d(1.0, 1.0, 1.0, 0.9 * dim)) (1.4 * wt) 64
 
     // The sphere∩surface contact rings — PURE WHITE single-stroke (the
     // committed exception to duplex); ring points are metric world.
     let addContactRings (out : ResizeArray<V3d * V3d * V4d * float>)
-                        (toRender : V3d -> V3d) (rings : Map<string, V3d[][]>) (dim : float) =
-        let ringWhite = V4d(1.0, 1.0, 1.0, 0.85 * dim)
+                        (toRender : V3d -> V3d) (rings : Map<string, V3d[][]>) (wt : float) (dim : float) =
+        let ringWhite = V4d(1.0, 1.0, 1.0, 0.9 * dim)
         for KeyValue(_mesh, meshRings) in rings do
             for ring in meshRings do
                 if ring.Length >= 2 then
                     let rp = ring |> Array.map toRender
                     for i in 0 .. rp.Length - 2 do
-                        out.Add(rp.[i], rp.[i + 1], ringWhite, 1.6)
+                        out.Add(rp.[i], rp.[i + 1], ringWhite, 1.6 * wt)
 
     // The loud-highlight mark: a bold dashed double ring (ink under GOLD —
     // gold outline/glow = transient hover/focus; gold FILL stays reference
@@ -192,9 +194,14 @@ module ScanPinScene =
         // Project-wide up-normal (terrain-like data): the shared flag/ring axis;
         // world-up fallback (ScanPin.axisWith).
         let upNormalA = MeshView.projectUpNormal model
-        let flagsActive = notFullscreen
         let placementActive =
             model.ScanPins.Placement |> AVal.map (function PlacementActive _ -> true | _ -> false)
+        // The explicit pin / point hides stand down during a placement — the
+        // draft and the marks it is aimed against must show.
+        let flagsActive =
+            (notFullscreen, model.PinsHidden, placementActive) |||> AVal.map3 (fun on h pl -> on && (pl || not h))
+        let pointsActive =
+            (notFullscreen, model.PointsHidden, placementActive) |||> AVal.map3 (fun on h pl -> on && (pl || not h))
 
         // Displayed world transform of a mesh at the given token — pin geometry
         // is mesh-local, so its world rides these poses.
@@ -209,6 +216,14 @@ module ScanPinScene =
         // selected pair's pins only.
         let pinShownAt (t : AdaptiveToken) (pair : string * string) =
             MeshVisibility.pinShown (model.Focus.GetValue t) ((model.Sel.GetValue t).Pair) pair
+        // A COMMITTED pin's parts: in scope and not individually hidden
+        // (part 0 = the pin's own marks, 1 / 2 = its point A / B).
+        // A hidden pin takes its points with it.
+        let partOnAt (t : AdaptiveToken) (id : ScanPinId) (part : int) (pair : string * string) =
+            pinShownAt t pair
+            && (let h = model.HiddenPins.GetValue t
+                not (Set.contains (id, 0) h || Set.contains (id, part) h))
+        let pinOnAt (t : AdaptiveToken) (id : ScanPinId) (pair : string * string) = partOnAt t id 0 pair
 
         // Mesh identity colour of a marker (the palette index via MeshOrder;
         // the root reads reference gold).
@@ -285,14 +300,14 @@ module ScanPinScene =
                 let trafo =
                     AVal.custom (fun t ->
                         match pinVal.GetValue t with
-                        | Some p when pinShownAt t p.Pair ->
+                        | Some p when pinOnAt t id p.Pair ->
                             let cc = model.CommonCentroid.GetValue t
                             let s = datasetScale.GetValue t
                             let cR = ScanPin.renderCentre cc s (pinCentreWorldAt t p)
                             Trafo3d.Scale 0.07 * Trafo3d.Translation cR
                         | _ -> Trafo3d.Scale 0.0)
                 sg {
-                    Sg.Active notFullscreen
+                    Sg.Active flagsActive
                     Sg.View view
                     Sg.Proj proj
                     Sg.Trafo trafo
@@ -346,7 +361,7 @@ module ScanPinScene =
                         GlyphLines.addGlyphBox out cR 0.02 0.10 0.02 col w
                         GlyphLines.addGlyphBox out cR 0.02 0.02 0.10 col w
                     for (id, p) in HashMap.toSeq pins do
-                        if pinShownAt t p.Pair then
+                        if pinOnAt t id p.Pair then
                             addJack (ScanPin.renderCentre cc scale (pinCentreWorldAt t p))
                                     (armDim * anchorHoverDimAt t p.AnchorMesh * pinScopeDimAt t id)
                     (match model.ScanPins.Placement.GetValue t with
@@ -389,12 +404,13 @@ module ScanPinScene =
             let rR = ScanPin.renderLength scale radius
             let axis = match upNormalA.GetValue t with Some u -> u | None -> V3d.OOI
             let nN, u, v = basisFromNormal axis
-            addAreaRing out cR u v rR 1.0
+            let wt = model.PinLineWeight.GetValue t
+            addAreaRing out cR u v rR wt 1.0
             // 1 m direction indicator along the display axis — thin
             // + semitransparent (orientation, not geometry).
             let axisCol = V4d(Primitives.pinInkV3d, 0.35)
             out.Add(cR, cR + nN * ScanPin.renderLength scale 1.0, axisCol, 1.0)
-            addContactRings out (ScanPin.renderCentre cc scale) rings 1.0
+            addContactRings out (ScanPin.renderCentre cc scale) rings wt 1.0
 
         // The anchorage cue (the tiles' dashed second ring, in 3D) — geometry
         // from the pin's figure inputs alone; the isolation state gates the
@@ -408,7 +424,7 @@ module ScanPinScene =
             let axis = match upNormalA.GetValue t with Some u -> u | None -> V3d.OOI
             let _, u, v = basisFromNormal axis
             let out = ResizeArray<V3d * V3d * V4d * float>()
-            addDashedRing out cR u v (rR * 1.08) (V4d(1.0, 1.0, 1.0, 0.85)) 1.5 64
+            addDashedRing out cR u v (rR * 1.08) (V4d(1.0, 1.0, 1.0, 0.85)) (1.5 * model.PinLineWeight.GetValue t) 64
             out.ToArray()
 
         let pinRings =
@@ -421,7 +437,7 @@ module ScanPinScene =
                 let shownA =
                     AVal.custom (fun t ->
                         match geoVal.GetValue t with
-                        | Some (_, _, _, pair) -> pinShownAt t pair
+                        | Some (_, _, _, pair) -> pinOnAt t id pair
                         | None -> false)
                 let activeA = (flagsActive, shownA) ||> AVal.map2 (&&)
                 // Hover/scope fades ride the MarkDim uniform (one uniform update
@@ -448,7 +464,7 @@ module ScanPinScene =
                         flagsActive.GetValue t
                         && (match geoVal.GetValue t with
                             | Some (anchorMesh, _, _, pair) ->
-                                pinShownAt t pair && isoCueMeshAt t = Some anchorMesh
+                                pinOnAt t id pair && isoCueMeshAt t = Some anchorMesh
                             | None -> false))
                 let cueSegs =
                     AVal.custom (fun t ->
@@ -545,8 +561,8 @@ module ScanPinScene =
                     for (id, p) in HashMap.toSeq pins do
                         if pinShownAt t p.Pair then
                             let sd = pinScopeDimAt t id
-                            pt sd (fst p.Pair) p.PointA
-                            pt sd (snd p.Pair) p.PointB
+                            if partOnAt t id 1 p.Pair then pt sd (fst p.Pair) p.PointA
+                            if partOnAt t id 2 p.Pair then pt sd (snd p.Pair) p.PointB
                     (match model.ScanPins.Placement.GetValue t with
                      | PlacementActive d when pinShownAt t d.Pair ->
                         d.PointA |> Option.iter (pt 1.0 (fst d.Pair))
@@ -554,7 +570,7 @@ module ScanPinScene =
                      | _ -> ())
                     out.ToArray())
             sg {
-                Sg.Active notFullscreen
+                Sg.Active pointsActive
                 Sg.View view
                 Sg.Proj proj
                 Sg.DepthTest (AVal.constant DepthTest.None)
@@ -616,9 +632,9 @@ module ScanPinScene =
                             | None -> 0.0f)
                     let activeA =
                         AVal.custom (fun t ->
-                            notFullscreen.GetValue t
+                            pointsActive.GetValue t
                             && (match rv.GetValue t with
-                                | Some (pair, _, lines) -> lines.Length > 0 && pinShownAt t pair
+                                | Some (pair, _, lines) -> lines.Length > 0 && partOnAt t id (side + 1) pair
                                 | None -> false)
                             && dimA.GetValue t > 0.0f)
                     let segs =
@@ -680,7 +696,7 @@ module ScanPinScene =
                     match highlightPin model t with
                     | Some id ->
                         match HashMap.tryFind id (pinsVal.GetValue t) with
-                        | Some p when pinShownAt t p.Pair ->
+                        | Some p when pinOnAt t id p.Pair ->
                             let cc = model.CommonCentroid.GetValue t
                             let scale = datasetScale.GetValue t
                             let cR = ScanPin.renderCentre cc scale (pinCentreWorldAt t p)
@@ -707,7 +723,7 @@ module ScanPinScene =
                             out.ToArray()
                         | _ -> [||]
                     | None -> [||])
-            linesNodeTop notFullscreen segs
+            linesNodeTop flagsActive segs
 
         // Matrix-scope hover link: a hovered pair cell rings ITS pins gold, a
         // hovered mesh subject (tree node / strip tile) rings every pin on any
@@ -739,7 +755,7 @@ module ScanPinScene =
                                         (ScanPin.renderCentre cc scale (pinCentreWorldAt t p)) u v
                                         (ScanPin.renderLength scale p.InnerRadius)
                             out.ToArray())
-            linesNodeTop notFullscreen segs
+            linesNodeTop flagsActive segs
 
         // Brushed diagram samples in 3D: flat camera-facing DISCS — a pure
         // locator + colour channel, no 3D relief to occlude the surface they
@@ -892,7 +908,7 @@ module ScanPinScene =
                     let up = upNormalA.GetValue t
                     let out   = ResizeArray<V3d * V3d * V3d * V4d * float>()
                     for (_, p) in HashMap.toSeq pins do
-                        if pinShownAt t p.Pair then
+                        if pinOnAt t p.Id p.Pair then
                             let col = neutral
                             let w   = 2.5
                             let aN, u, v = basisFromNormal (ScanPin.axisWith up p)
@@ -936,7 +952,7 @@ module ScanPinScene =
                         let cc = model.CommonCentroid.GetValue t
                         let scale = datasetScale.GetValue t
                         match geoVal.GetValue t with
-                        | Some (anchorMesh, centreLocal, pair) when pinShownAt t pair ->
+                        | Some (anchorMesh, centreLocal, pair) when pinOnAt t id pair ->
                             let axis = match upNormalA.GetValue t with Some u -> u | None -> V3d.OOI
                             let aN = if axis.Length > 1e-9 then axis.Normalized else V3d.OOI
                             let centre = (dispWorldAt t anchorMesh).Forward.TransformPos centreLocal

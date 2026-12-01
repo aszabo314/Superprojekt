@@ -1393,20 +1393,26 @@ module GuiRail =
             railLevels
             div {
                 Class "rail-body"
-                // The level switch — rebuilt on a focus/pair change (rare; the
-                // pair workspace is freshly keyed to its pair).
+                // The level switch, value-keyed: re-mounted on a level/pair
+                // change only. The video layout pins the home stage (the pair
+                // matrix stays the one navigator at every level).
                 let selPairA = model.Sel |> AVal.map (fun s -> s.Pair)
                 let levelNode =
-                    (model.Focus, selPairA) ||> AVal.map2 (fun focus selPair ->
-                        let node =
-                            match focus, selPair with
-                            | FocusMatrix, _ -> homeStage ()
-                            | FocusPair, Some (a, b) -> cellWorkspace a b
-                            | FocusPin, Some (a, b) -> pinLevelView a b
-                            // Unreachable — the reducer keeps Focus enabled.
-                            | (FocusPair | FocusPin), None -> homeStage ()
-                        IndexList.ofList [ node ])
-                    |> AList.ofAVal
+                    (model.VideoLayout, model.Focus, selPairA)
+                    |||> AVal.map3 (fun vid focus selPair ->
+                        match vid, focus, selPair with
+                        | false, FocusPair, Some p -> HashMap.single (1, Some p) ()
+                        | false, FocusPin, Some p -> HashMap.single (2, Some p) ()
+                        | _ -> HashMap.single (0, None) ())
+                    |> AMap.ofAVal
+                    |> AMap.map (fun (level, pair) () ->
+                        match level, pair with
+                        | 1, Some (a, b) -> cellWorkspace a b
+                        | 2, Some (a, b) -> pinLevelView a b
+                        | _ -> homeStage ())
+                    |> AMap.toASet
+                    |> ASet.sortBy fst
+                    |> AList.map snd
                 levelNode
             }
         }

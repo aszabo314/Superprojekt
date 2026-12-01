@@ -69,7 +69,8 @@ type Message =
     // names after any store operation, and a loaded checkpoint's parsed data.
     | SetCheckpointName of string
     | SetCheckpoints of string list
-    | ApplyCheckpoint of name:string * dataset:string * graph:RegGraph * pins:ScanPin list
+    // path = None for checkpoints saved without one (the current path stays).
+    | ApplyCheckpoint of name:string * dataset:string * graph:RegGraph * pins:ScanPin list * path:CamKey list option
     // Crash protection: the ~1-min autosave's enable checkbox.
     | ToggleAutoCk
     // Pair-level pin list: choose the pin (enables the Pin stop).
@@ -160,6 +161,24 @@ type Message =
     | ToggleShotOrigin
     | ToggleShotBox
     | SetScaleBarTarget of float
+    | ToggleMeshHidden of string
+    | ToggleGuiHidden
+    // Camera path. Keys are addressed by list index; AddCamKey / RecaptureCamKey
+    // snapshot the current main camera + hidden set.
+    | ToggleCamPathPanel
+    | AddCamKey
+    | RecaptureCamKey of int
+    | DeleteCamKey of int
+    | SetCamKeySeconds of int * float
+    | SetCamKeyFade of int * float
+    | CycleCamKeyTurns of int
+    | ToggleCamKeyHold of int
+    | GoToCamKey of int
+    | ToggleCamPlay
+    // Pause at the current path time / resume from it (from the start when
+    // nothing is paused).
+    | ToggleCamPause
+    | CamPathTick
     // In-view near-plane slice: cut-plane fraction of the eye→centre distance (0 = off).
     | SetNearCut of float
     // The far twin (fraction of the eye→centre distance; ≥ 2.495 = off).

@@ -1,5 +1,5 @@
-//d98fbd05-e872-9717-bbad-209a77f93d3e
-//639d72d2-11ef-670a-9b6f-4144e2e41b37
+//5a443db0-6d9d-9602-0a76-7c06d2df484f
+//1f5221b3-4f51-fca5-471f-abafe5da531b
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -91,6 +91,12 @@ type AdaptiveModel(value : Model) =
     let _ShotOriginOn_ = FSharp.Data.Adaptive.cval(value.ShotOriginOn)
     let _ShotBoxOn_ = FSharp.Data.Adaptive.cval(value.ShotBoxOn)
     let _ScaleBarTargetPx_ = FSharp.Data.Adaptive.cval(value.ScaleBarTargetPx)
+    let _HiddenMeshes_ = FSharp.Data.Adaptive.cval(value.HiddenMeshes)
+    let _MeshFade_ = FSharp.Data.Adaptive.cval(value.MeshFade)
+    let _GuiHidden_ = FSharp.Data.Adaptive.cval(value.GuiHidden)
+    let _CamPath_ = FSharp.Data.Adaptive.cval(value.CamPath)
+    let _CamPathOpen_ = FSharp.Data.Adaptive.cval(value.CamPathOpen)
+    let _CamPlaying_ = FSharp.Data.Adaptive.cval(value.CamPlaying)
     let _OutlineThreshold_ = FSharp.Data.Adaptive.cval(value.OutlineThreshold)
     let _OutlineWidthPx_ = FSharp.Data.Adaptive.cval(value.OutlineWidthPx)
     let _IsolineBands_ = FSharp.Data.Adaptive.cval(value.IsolineBands)
@@ -184,6 +190,12 @@ type AdaptiveModel(value : Model) =
             _ShotOriginOn_.Value <- value.ShotOriginOn
             _ShotBoxOn_.Value <- value.ShotBoxOn
             _ScaleBarTargetPx_.Value <- value.ScaleBarTargetPx
+            _HiddenMeshes_.Value <- value.HiddenMeshes
+            _MeshFade_.Value <- value.MeshFade
+            _GuiHidden_.Value <- value.GuiHidden
+            _CamPath_.Value <- value.CamPath
+            _CamPathOpen_.Value <- value.CamPathOpen
+            _CamPlaying_.Value <- value.CamPlaying
             _OutlineThreshold_.Value <- value.OutlineThreshold
             _OutlineWidthPx_.Value <- value.OutlineWidthPx
             _IsolineBands_.Value <- value.IsolineBands
@@ -270,6 +282,12 @@ type AdaptiveModel(value : Model) =
     member __.ShotOriginOn = _ShotOriginOn_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.ShotBoxOn = _ShotBoxOn_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.ScaleBarTargetPx = _ScaleBarTargetPx_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
+    member __.HiddenMeshes = _HiddenMeshes_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Set<Microsoft.FSharp.Core.string>>
+    member __.MeshFade = _MeshFade_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.Map<Microsoft.FSharp.Core.string, Microsoft.FSharp.Core.float>>
+    member __.GuiHidden = _GuiHidden_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.CamPath = _CamPath_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Collections.list<CamKey>>
+    member __.CamPathOpen = _CamPathOpen_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.CamPlaying = _CamPlaying_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.OutlineThreshold = _OutlineThreshold_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.OutlineWidthPx = _OutlineWidthPx_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.IsolineBands = _IsolineBands_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>

@@ -551,9 +551,26 @@ body.loaded { background: #f4f6f8; }
 .tb-cam-copy { flex: none; padding: 0 5px; }
 
 /* The hidden mesh menu (reference root + per-mesh render toggles). */
-.tb-mesh-popover { width: 340px; }
+.tb-mesh-popover { width: 370px; }
 .tb-gear-popover .pmx-num { color: #e2e8f0; }
 .tb-ref-btn { white-space: nowrap; flex: none; }
+
+.tb-vis-btn { flex: none; padding: 2px 6px; }
+.tb-vis-btn.tb-vis-off { color: #64748b; }
+
+/* The camera-path editor (▷ menu). */
+.tb-path-popover { width: 500px; }
+.cp-remote { display: none; }
+.tb-path-rows { max-height: 220px; overflow-y: auto; }
+.tb-path-row { margin-bottom: 3px; }
+.tb-path-seg { display: flex; align-items: center; gap: 4px; }
+.tb-path-start { color: #94a3b8; font-size: 10px; }
+.tb-path-sec {
+    width: 46px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+    border-radius: 2px; padding: 2px 4px; font-size: 11px;
+}
+.tb-path-unit, .tb-path-hidden, .tb-path-hint { color: #94a3b8; font-size: 10px; }
+.tb-path-hidden { white-space: nowrap; }
 
 /* The near/far cut sliders: each ONE bordered group (label · slider ·
    value box) matching the tb-btn chrome, without the loose inner gaps. */
@@ -831,6 +848,19 @@ body:has(.arm-flag.on) .orient-indicator { opacity: 0.35; }
     pointer-events: auto;
     box-shadow: 0 0 0 2px #ffffff, 0 0 14px 5px rgba(26, 86, 219, 0.85);
 }
+
+/* GUI hidden (F8): every panel and overlay goes, the 3D view stays.
+   visibility, not display — the tile render controls must keep a viewport. */
+.nogui-flag { display: none; }
+body:has(.nogui-flag.on) .top-bar,
+body:has(.nogui-flag.on) .left-col,
+body:has(.nogui-flag.on) .mesh-tiles,
+body:has(.nogui-flag.on) .app-toast,
+body:has(.nogui-flag.on) .place-banner,
+body:has(.nogui-flag.on) .scale-bar,
+body:has(.nogui-flag.on) .color-legend,
+body:has(.nogui-flag.on) .orient-indicator,
+body:has(.nogui-flag.on) .pick-tip { visibility: hidden !important; pointer-events: none !important; }
 
 /* ── Screenshot mode (documentation layout) ────────────────────────────
    The View mounts .shot-flag.on (the arm-flag pattern). Layout only: the

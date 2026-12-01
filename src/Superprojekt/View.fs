@@ -57,6 +57,8 @@ module View =
         ServerActions.init env
 
         let spaceHeld       = cval false
+        // Key-repeat guard for the hidden-GUI Space (pause / resume).
+        let spaceDown       = ref false
         let hoverCoord      = cval<V3d option> None
         let viewportSize    = cval (V2i(1, 1))
         let cursorScreen    = cval<V2d option> None
@@ -95,7 +97,8 @@ module View =
                     Some other, (pfRaw |> Option.map (fun x -> if x = m then other else x))
                 | _ -> isoRaw, pfRaw
             let gs = MeshView.graphMapScopeAt model AdaptiveToken.Top
-            fun (name : string) -> MeshVisibility.shown focus sel.Pair iso hp gs pf name
+            let hidden = AVal.force model.HiddenMeshes
+            fun (name : string) -> MeshVisibility.shown hidden focus sel.Pair iso hp gs pf name
 
         body {
             OnBoot [
@@ -450,15 +453,28 @@ module View =
             Dom.OnKeyDown(fun e ->
                 match e.Key with
                 | " " ->
-                    transact (fun () -> spaceHeld.Value <- true)
+                    // With the GUI hidden Space is the recording transport
+                    // (pause / resume the camera path); otherwise the
+                    // annotation-hide hold.
+                    if AVal.force model.GuiHidden then
+                        if not spaceDown.Value then
+                            spaceDown.Value <- true
+                            env.Emit [ToggleCamPause]
+                    else
+                        transact (fun () -> spaceHeld.Value <- true)
                 // The two spring-loaded blink keys — V in the pair workspace
                 // alone, B there and over the whole graph at Matrix; the
                 // reducer refuses a press whose subject isn't resident and
                 // registered. Key repeat is absorbed by its idempotence guard.
                 | "v" | "V" -> env.Emit [SetPeekVis true]
                 | "b" | "B" -> env.Emit [SetPeekPose true]
+                // F-keys, not letters: both must stay reachable with the GUI
+                // hidden and must never fire while typing into a text input.
+                | "F8" -> env.Emit [ToggleGuiHidden]
+                | "F9" -> env.Emit [ToggleCamPlay]
                 | "Escape" ->
                     // ONE Esc: the innermost in-progress action cancels first —
+                    // camera-path playback > the hidden GUI (comes back) >
                     // the pin exit-guard popup (cancel = stay) > the blocking
                     // loop modal (cancel = discard the redundant edge) > the
                     // already-connected pre-warning (cancel = stay at the
@@ -469,7 +485,11 @@ module View =
                     // of Pin with a centred draft raises the exit-guard (the
                     // reducer's gate); rail jumps go through the same gate, so
                     // Esc and jumps stay consistent.
-                    if (AVal.force model.PinExitPending).IsSome then
+                    if AVal.force model.CamPlaying then
+                        env.Emit [ToggleCamPlay]
+                    elif AVal.force model.GuiHidden then
+                        env.Emit [ToggleGuiHidden]
+                    elif (AVal.force model.PinExitPending).IsSome then
                         env.Emit [CancelPinExit]
                     elif (AVal.force model.LoopPending).IsSome then
                         env.Emit [CancelLoopResolution]
@@ -492,7 +512,9 @@ module View =
             )
             Dom.OnKeyUp(fun e ->
                 match e.Key with
-                | " "     -> transact (fun () -> spaceHeld.Value <- false)
+                | " "     ->
+                    spaceDown.Value <- false
+                    transact (fun () -> spaceHeld.Value <- false)
                 | "v" | "V" -> env.Emit [SetPeekVis false]
                 | "b" | "B" -> env.Emit [SetPeekPose false]
                 | _ -> ()
@@ -511,6 +533,11 @@ module View =
             div {
                 Class "shot-flag"
                 Primitives.classWhen "on" model.ScreenshotMode
+            }
+
+            div {
+                Class "nogui-flag"
+                Primitives.classWhen "on" model.GuiHidden
             }
 
             GuiTopBar.topBar env model (hoverCoord :> aval<V3d option>) (GuiRail.shotLevelBar env model)

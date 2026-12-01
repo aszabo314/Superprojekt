@@ -117,6 +117,18 @@ The top-bar **▣** button switches to a layout for documentation screenshots. O
 - At Pair, the pair header, the status line, **＋ New pin**, the pin-count line and **⌖ Solve → ✓ Finish pair** move to the top bar; the rail keeps the pin list. At Pin, everything except the Edit buttons moves there.
 - The rail, the histogram and the scale bar resize by dragging their invisible right edges. The scale bar drops its box for a bold label with a white outline, snaps to round distances, and moves anywhere on the page by dragging its invisible left edge.
 
+### Recording a video
+
+- **Hide meshes**: the **▦** mesh menu has a ●/○ button per mesh that shows or hides it in the 3D view.
+- **Camera path**: the top-bar **▷** popover. Navigate to a view and press **＋ Keyframe**; each keyframe stores the camera and the currently hidden meshes. Per keyframe: the seconds the camera takes to arrive, extra full orbits on the way (**↻**, for a turn around the dataset add the same view twice and set the second to +1), **rest** (ease to a stop there, or pass through), and **fade** (meshes that are shown or hidden differently at this keyframe dissolve over these last seconds before arrival; 0 switches on arrival). **⌖** flies to a keyframe, **⟲ set** overwrites it with the current view. **▶ Play** or **F9** plays the path; **F9** or **Esc** stops it. The path is saved with checkpoints.
+- **Hide the GUI**: **F8** (or **Hide GUI** in the popover) leaves only the 3D view; **F8** or **Esc** brings everything back.
+
+- **Pause / resume**: **⏯**, or **Space** while the GUI is hidden — the path stops where it is and continues from there (the camera is free while paused; resuming snaps back onto the path). **F9** always restarts from the first keyframe. For a fixed break inside the path, add the same view twice and give the second keyframe the break's length.
+
+- **Second window**: **⧉** in the popover opens the panel in its own window (transport, keyframes, mesh visibility) — put it on another screen and keep the 3D view fullscreen. It needs the main window open in the same browser.
+
+Typical take: start a screen recorder, press **F8**, then **Space** (pause and resume with **Space** as needed).
+
 ## User-study mode
 
 `/study` loads a warm-up dataset under a "Warm-up mode" banner with a **Start User Study** button; confirming switches to the study dataset. Switching datasets from the gear menu exits.

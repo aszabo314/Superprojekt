@@ -200,7 +200,9 @@ module MeshVisibility =
     // parent-relative error stay solid — the reference root and unregistered
     // meshes drop to their outlines, since a white surface there would read as
     // "registered and fine".
-    let shown (focus : FocusLevel) (selPair : (string * string) option)
+    // `hidden` = the user's explicit per-mesh hide (▦ menu / camera-path
+    // keys): it subtracts from every scope.
+    let shown (hidden : Set<string>) (focus : FocusLevel) (selPair : (string * string) option)
               (isolate : string option) (hoverPair : (string * string) option)
               (matrixScope : Set<string> option) (pinFocus : string option) (name : string) =
         let inScope =
@@ -220,6 +222,7 @@ module MeshVisibility =
                      | None -> name = a || name = b)
                 | None -> true
         inScope && (match isolate with Some m -> name = m | None -> true)
+        && not (Set.contains name hidden)
 
     // Pin scoping mirrors mesh scoping: every pin at the Matrix survey, only
     // the selected pair's pins inside its Pair/Pin scope.
@@ -464,6 +467,19 @@ type Model =
         // Screenshot mode's scale-bar target length in CSS px (the bar snaps
         // to the nice distance nearest this length).
         ScaleBarTargetPx    : float
+        // Explicitly hidden meshes (the ▦ menu's eye; camera-path keys carry
+        // and restore the set). Reset on dataset switch.
+        HiddenMeshes        : Set<string>
+        // Opacity of the meshes the playing camera path is dissolving in or
+        // out right now (absent = fully shown or hidden per HiddenMeshes).
+        MeshFade            : Map<string, float>
+        // All DOM chrome hidden (H) — the bare 3D view for recording.
+        GuiHidden           : bool
+        // The camera path: keyframes, the editor popover, and whether the
+        // player currently owns the main camera.
+        CamPath             : CamKey list
+        CamPathOpen         : bool
+        CamPlaying          : bool
 
         // Outline edge-detect threshold (depth Laplacian) + isoline band count over
         // the scene Z range + isoline alpha. Tunable from the gear menu; see
@@ -633,6 +649,12 @@ module Model =
             ShotOriginOn        = true
             ShotBoxOn           = true
             ScaleBarTargetPx    = 100.0
+            HiddenMeshes        = Set.empty
+            MeshFade            = Map.empty
+            GuiHidden           = false
+            CamPath             = []
+            CamPathOpen         = false
+            CamPlaying          = false
             OutlineThreshold    = 0.004
             OutlineWidthPx      = 3.0
             IsolineBands        = 700.0

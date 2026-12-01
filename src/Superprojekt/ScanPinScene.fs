@@ -244,13 +244,14 @@ module ScanPinScene =
             let sel = model.Sel.GetValue t
             let gs = MeshView.graphMapScopeAt model t
             let isoC, pfC = peekSwapAt t sel.Pair (isoLockAt t) sel.Point
-            let committed = MeshVisibility.shown focus sel.Pair isoC None gs pfC mesh
+            let hidden = model.HiddenMeshes.GetValue t
+            let committed = MeshVisibility.shown hidden focus sel.Pair isoC None gs pfC mesh
             let isoF, pfF =
                 MeshVisibility.effectiveNarrowing (model.PinFocusHover.GetValue t) None
                     (model.TileIsolateHover.GetValue t) (isoLockAt t) sel.Point
             let isoF, pfF = peekSwapAt t sel.Pair isoF pfF
             let hp = model.MatrixHoverPair.GetValue t
-            if MeshVisibility.shown focus sel.Pair isoF hp gs pfF mesh then Some 1.0
+            if MeshVisibility.shown hidden focus sel.Pair isoF hp gs pfF mesh then Some 1.0
             elif committed then Some 0.15
             else None
 

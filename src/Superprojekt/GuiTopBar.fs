@@ -217,11 +217,19 @@ module GuiTopBar =
                             let idxVal = model.MeshOrder |> AMap.tryFind name |> AVal.map (Option.defaultValue 0)
                             let isRoot = model.RegGraph |> AVal.map (fun g -> g.Root = Some name)
                             let hm = model.MeshHeatmap |> AVal.map (fun m -> Map.tryFind name m |> Option.defaultValue HeatOff)
+                            let hid = model.HiddenMeshes |> AVal.map (Set.contains name)
                             div {
                                 Class "tb-gear-row tb-mesh-setup-row"
                                 idxVal |> AVal.map (fun i -> Some (Attribute("title", sprintf "mesh %d" (i + 1))))
                                 span { Class "pmx-sw"; (idxVal, isRoot) ||> AVal.map2 (fun i r -> Some (Style [Css.Background (c4bToRgbCss (meshColorRoot r i))])) }
                                 span { Class "pmx-num"; idxVal |> AVal.map (fun i -> string (i + 1)) }
+                                button {
+                                    Class "tb-gear-btn tb-vis-btn"
+                                    classWhen "tb-vis-off" hid
+                                    Attribute("title", "Show / hide this mesh in the 3D view (camera-path keyframes record the hidden set)")
+                                    Dom.OnClick(fun _ -> env.Emit [ToggleMeshHidden name])
+                                    hid |> AVal.map (fun h -> if h then "○" else "●")
+                                }
                                 button {
                                     Class "tb-gear-btn tb-ref-btn"
                                     classWhen "setup-ref-on" isRoot
@@ -273,7 +281,7 @@ module GuiTopBar =
                                 model.ScanPins.Pins.Content |> AVal.force |> HashMap.toList
                                 |> List.map snd
                                 |> List.sortBy (fun p -> p.CreatedAt, p.ShortName)
-                            let json = CheckpointStore.serialize ds (AVal.force model.RegGraph) pins
+                            let json = CheckpointStore.serialize ds (AVal.force model.RegGraph) pins (AVal.force model.CamPath)
                             let ok = try JSRuntime.Instance.Invoke<bool>("spCkSave", name, json) with _ -> false
                             env.Emit [ShowToast (if ok then sprintf "Checkpoint '%s' saved" name
                                                  else "Checkpoint could not be stored")]
@@ -289,17 +297,17 @@ module GuiTopBar =
                                 model.ScanPins.Pins.Content |> AVal.force |> HashMap.toList
                                 |> List.map snd
                                 |> List.sortBy (fun p -> p.CreatedAt, p.ShortName)
-                            let json = CheckpointStore.serialize ds (AVal.force model.RegGraph) pins
+                            let json = CheckpointStore.serialize ds (AVal.force model.RegGraph) pins (AVal.force model.CamPath)
                             try JSRuntime.Instance.Invoke<bool>("spCkSave", "autosave", json) |> ignore with _ -> ()
                     let ckLoad (name : string) =
                         let json = try JSRuntime.Instance.Invoke<string>("spCkLoad", name) with _ -> ""
                         match CheckpointStore.tryDeserialize json with
                         | None -> env.Emit [ShowToast (sprintf "Checkpoint '%s' could not be read" name)]
-                        | Some (ds, g, pins) ->
+                        | Some (ds, g, pins, path) ->
                             if AVal.force model.ActiveDataset <> Some ds then
                                 env.Emit [SetActiveDataset ds]
                                 ServerActions.loadDataset env ds
-                            env.Emit [ApplyCheckpoint(name, ds, g, pins)]
+                            env.Emit [ApplyCheckpoint(name, ds, g, pins, path)]
                     let ckDelete (name : string) =
                         (try JSRuntime.Instance.Invoke<bool>("spCkDel", name) |> ignore with _ -> ())
                         env.Emit [ShowToast (sprintf "Checkpoint '%s' deleted" name)]
@@ -605,6 +613,219 @@ module GuiTopBar =
                                 |> IndexList.ofList)
                             |> AList.ofAVal
                         div { Class "log-rows"; rows }
+                    }
+                }
+                // Camera path: keyframes of the main camera + the hidden-mesh
+                // set, played back for video capture.
+                div {
+                    Class "tb-gear-wrap"
+                    // The remote panel (wwwroot/pathremote.html, its own
+                    // window): this element publishes the path state on a
+                    // BroadcastChannel and replays the panel's commands
+                    // through the bridge input.
+                    let remoteState =
+                        let esc (s : string) = s.Replace("\\", "\\\\").Replace("\"", "\\\"")
+                        let b (v : bool) = if v then "true" else "false"
+                        AVal.custom (fun t ->
+                            let hidden = model.HiddenMeshes.GetValue t
+                            let keys =
+                                model.CamPath.GetValue t
+                                |> List.map (fun k ->
+                                    sprintf "{\"s\":%.6g,\"fade\":%.6g,\"turns\":%d,\"hold\":%s,\"hidden\":%d}"
+                                        k.Seconds k.Fade k.Turns (b k.Hold) (Set.count k.Hidden))
+                                |> String.concat ","
+                            let meshes =
+                                model.MeshNames.Content.GetValue t |> IndexList.toList
+                                |> List.map (fun n ->
+                                    sprintf "{\"n\":\"%s\",\"l\":\"%s\",\"h\":%s}"
+                                        (esc n) (esc (meshFolder n)) (b (Set.contains n hidden)))
+                                |> String.concat ","
+                            sprintf "{\"playing\":%s,\"gui\":%s,\"keys\":[%s],\"meshes\":[%s]}"
+                                (b (model.CamPlaying.GetValue t)) (b (model.GuiHidden.GetValue t)) keys meshes)
+                    div {
+                        Class "cp-remote"
+                        remoteState |> AVal.map (fun s -> Some (Attribute("data-state", s)))
+                        OnBoot [
+                            "(function(){ var el=__THIS__; if(!window.BroadcastChannel) return;"
+                            "var ch=new BroadcastChannel('sp-campath');"
+                            "function post(){ ch.postMessage({type:'state',state:el.getAttribute('data-state')||''}); }"
+                            "new MutationObserver(post).observe(el,{attributes:true,attributeFilter:['data-state']});"
+                            "ch.onmessage=function(ev){ var m=ev.data||{};"
+                            "  if(m.type==='hello') post();"
+                            "  else if(m.type==='cmd'){ var br=el.querySelector('.cp-bridge');"
+                            "    if(br){ br.value=String(m.cmd); br.dispatchEvent(new Event('input',{bubbles:true})); } } };"
+                            "post();"
+                            "})();"
+                        ]
+                        input {
+                            Class "cp-bridge"
+                            Dom.OnInput(fun e ->
+                                let p = (e.Value : string).Split('|')
+                                let withIdx (f : int -> Message) =
+                                    if p.Length > 1 then
+                                        match System.Int32.TryParse(p.[1]) with
+                                        | true, i -> env.Emit [f i]
+                                        | _ -> ()
+                                let withVal (f : int * float -> Message) =
+                                    if p.Length > 2 then
+                                        match System.Int32.TryParse(p.[1]), parseFloat p.[2] with
+                                        | (true, i), Some v -> env.Emit [f (i, v)]
+                                        | _ -> ()
+                                match p.[0] with
+                                | "play"  -> env.Emit [ToggleCamPlay]
+                                | "pause" -> env.Emit [ToggleCamPause]
+                                | "gui"   -> env.Emit [ToggleGuiHidden]
+                                | "add"   -> env.Emit [AddCamKey]
+                                | "go"    -> withIdx GoToCamKey
+                                | "set"   -> withIdx RecaptureCamKey
+                                | "del"   -> withIdx DeleteCamKey
+                                | "turns" -> withIdx CycleCamKeyTurns
+                                | "rest"  -> withIdx ToggleCamKeyHold
+                                | "sec"   -> withVal SetCamKeySeconds
+                                | "fade"  -> withVal SetCamKeyFade
+                                | "mesh"  -> if p.Length > 1 then env.Emit [ToggleMeshHidden p.[1]]
+                                | _ -> ())
+                        }
+                    }
+                    button {
+                        Class "tb-btn-tiny"
+                        classWhen "tb-btn-active" model.CamPathOpen
+                        Attribute("title", "Camera path: keyframes for video recording (F9 = play / stop, F8 = hide the GUI)")
+                        Dom.OnClick(fun _ -> env.Emit [ToggleCamPathPanel])
+                        "▷"
+                    }
+                    div {
+                        Class "tb-gear-popover tb-path-popover"
+                        showWhen model.CamPathOpen
+                        div {
+                            Class "tb-gear-row"
+                            span {
+                                Class "lp-sublabel"
+                                model.CamPath |> AVal.map (fun keys ->
+                                    sprintf "Camera path · %.1f s" (CamPath.total keys))
+                            }
+                            div {
+                                Class "tb-gear-btn-row"
+                                button {
+                                    Class "tb-gear-btn"
+                                    Attribute("title", "Append a keyframe: the current camera and the currently hidden meshes")
+                                    Dom.OnClick(fun _ -> env.Emit [AddCamKey])
+                                    "＋ Keyframe"
+                                }
+                                button {
+                                    Class "tb-gear-btn"
+                                    classWhen "active" model.CamPlaying
+                                    Attribute("title", "Play the path from its first keyframe; again (or Esc) stops. Camera input is ignored while it plays. Key: F9")
+                                    Dom.OnClick(fun _ -> env.Emit [ToggleCamPlay])
+                                    model.CamPlaying |> AVal.map (fun p -> if p then "■ Stop" else "▶ Play")
+                                }
+                                button {
+                                    Class "tb-gear-btn"
+                                    Attribute("title", "Pause at the current position / resume from it. Key: Space while the GUI is hidden")
+                                    Dom.OnClick(fun _ -> env.Emit [ToggleCamPause])
+                                    "⏯"
+                                }
+                                button {
+                                    Class "tb-gear-btn"
+                                    Attribute("title", "Hide every panel and overlay — only the 3D view remains. F8 or Esc brings them back.")
+                                    Dom.OnClick(fun _ -> env.Emit [ToggleGuiHidden])
+                                    "Hide GUI"
+                                }
+                                button {
+                                    Class "tb-gear-btn"
+                                    Attribute("title", "Open this panel in its own window — control the path and the mesh visibility from there while the 3D view runs fullscreen")
+                                    // window.open must run inside the native click (popup blockers).
+                                    OnBoot [
+                                        "__THIS__.addEventListener('click',function(){"
+                                        "  window.open(new URL('pathremote.html',document.baseURI).href,'spPathRemote','width=520,height=760'); });"
+                                    ]
+                                    "⧉"
+                                }
+                            }
+                        }
+                        let pathRows =
+                            model.CamPath
+                            |> AVal.map (fun keys ->
+                                keys |> List.mapi (fun i (k : CamKey) ->
+                                    let turnsLabel = if k.Turns > 0 then "↺ +1" elif k.Turns < 0 then "↻ −1" else "↻ 0"
+                                    let hiddenLabel = if Set.isEmpty k.Hidden then "" else sprintf "%d hidden" (Set.count k.Hidden)
+                                    let segment : DomNode =
+                                        if i = 0 then span { Class "tb-path-start"; "start" }
+                                        else
+                                            div {
+                                                Class "tb-path-seg"
+                                                input {
+                                                    Class "tb-path-sec"
+                                                    Attribute("type", "number")
+                                                    Attribute("min", "0.1")
+                                                    Attribute("step", "0.5")
+                                                    Attribute("value", sprintf "%.6g" k.Seconds)
+                                                    Attribute("title", "Seconds the camera takes to arrive at this keyframe")
+                                                    Dom.OnChange(fun e ->
+                                                        parseFloat e.Value |> Option.iter (fun s -> env.Emit [SetCamKeySeconds(i, s)]))
+                                                }
+                                                span { Class "tb-path-unit"; "s" }
+                                                input {
+                                                    Class "tb-path-sec"
+                                                    Attribute("type", "number")
+                                                    Attribute("min", "0")
+                                                    Attribute("step", "0.5")
+                                                    Attribute("value", sprintf "%.6g" k.Fade)
+                                                    Attribute("title", "Dissolve: meshes shown or hidden differently at this keyframe blend over these last seconds before arrival (0 = switch on arrival)")
+                                                    Dom.OnChange(fun e ->
+                                                        parseFloat e.Value |> Option.iter (fun s -> env.Emit [SetCamKeyFade(i, s)]))
+                                                }
+                                                span { Class "tb-path-unit"; "fade" }
+                                                button {
+                                                    Class (if k.Turns <> 0 then "tb-gear-btn active" else "tb-gear-btn")
+                                                    Attribute("title", "Extra full orbits around the centre on the way here: 0 = shortest way, +1 = one counter-clockwise turn seen from above, −1 = one clockwise")
+                                                    Dom.OnClick(fun _ -> env.Emit [CycleCamKeyTurns i])
+                                                    turnsLabel
+                                                }
+                                                button {
+                                                    Class (if k.Hold then "tb-gear-btn active" else "tb-gear-btn")
+                                                    Attribute("title", "Rest: the camera eases to a stop at this keyframe. Off = it passes through without stopping.")
+                                                    Dom.OnClick(fun _ -> env.Emit [ToggleCamKeyHold i])
+                                                    "rest"
+                                                }
+                                            }
+                                    div {
+                                        Class "tb-gear-row tb-path-row"
+                                        span { Class "pmx-num"; string (i + 1) }
+                                        button {
+                                            Class "tb-gear-btn"
+                                            Attribute("title", "Fly the camera to this keyframe and restore its hidden meshes")
+                                            Dom.OnClick(fun _ -> env.Emit [GoToCamKey i])
+                                            "⌖"
+                                        }
+                                        segment
+                                        span {
+                                            Class "tb-path-hidden"
+                                            hiddenLabel
+                                        }
+                                        div {
+                                            Class "tb-gear-btn-row"
+                                            button {
+                                                Class "tb-gear-btn"
+                                                Attribute("title", "Overwrite this keyframe with the current camera and hidden meshes")
+                                                Dom.OnClick(fun _ -> env.Emit [RecaptureCamKey i])
+                                                "⟲ set"
+                                            }
+                                            button {
+                                                Class "tb-gear-btn"
+                                                Attribute("title", "Delete this keyframe")
+                                                Dom.OnClick(fun _ -> env.Emit [DeleteCamKey i])
+                                                "✕"
+                                            }
+                                        }
+                                    })
+                                |> IndexList.ofList)
+                            |> AList.ofAVal
+                        div { Class "tb-path-rows"; pathRows }
+                        div {
+                            Class "tb-path-hint"
+                            "Navigate, then ＋ Keyframe. The path is saved with checkpoints."
+                        }
                     }
                 }
                 button {

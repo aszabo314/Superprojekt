@@ -4,8 +4,8 @@ open System
 open Aardvark.Base
 
 // Browser-localStorage checkpoints of the DATA state of one registration
-// scenario — dataset name, registration graph, pins. Deliberately excludes
-// every transient (camera, hover, selection, caches); derived pin figures
+// scenario — dataset name, registration graph, pins, camera path.
+// Deliberately excludes every transient (camera, hover, selection, caches); derived pin figures
 // (contact rings, reveals) are server-recomputed on demand and restore as
 // not-fetched. Writing is plain sprintf, reading System.Text.Json — both ends
 // invariant-culture round-trip.
@@ -17,7 +17,7 @@ module CheckpointStore =
 
     let private v3 (v : V3d) = sprintf "[%s,%s,%s]" (gf v.X) (gf v.Y) (gf v.Z)
 
-    let serialize (dataset : string) (g : RegGraph) (pins : ScanPin list) =
+    let serialize (dataset : string) (g : RegGraph) (pins : ScanPin list) (path : CamKey list) =
         let root =
             match g.Root with
             | Some r -> sprintf "\"%s\"" (esc r)
@@ -42,10 +42,17 @@ module CheckpointStore =
                     (v3 p.CentreLocal) (gf p.InnerRadius) (v3 p.PointA) (v3 p.PointB)
                     (p.CreatedAt.ToString("o", inv)))
             |> String.concat ","
-        sprintf "{\"dataset\":\"%s\",\"root\":%s,\"edges\":[%s],\"pins\":[%s]}"
-            (esc dataset) root edges pinsJ
+        let pathJ =
+            path |> List.map (fun k ->
+                sprintf "{\"c\":%s,\"phi\":%s,\"theta\":%s,\"r\":%s,\"s\":%s,\"turns\":%d,\"hold\":%s,\"fade\":%s,\"hidden\":[%s]}"
+                    (v3 k.Center) (gf k.Phi) (gf k.Theta) (gf k.Radius) (gf k.Seconds) k.Turns
+                    (if k.Hold then "true" else "false") (gf k.Fade)
+                    (k.Hidden |> Seq.map (fun m -> sprintf "\"%s\"" (esc m)) |> String.concat ","))
+            |> String.concat ","
+        sprintf "{\"dataset\":\"%s\",\"root\":%s,\"edges\":[%s],\"pins\":[%s],\"path\":[%s]}"
+            (esc dataset) root edges pinsJ pathJ
 
-    let tryDeserialize (json : string) : (string * RegGraph * ScanPin list) option =
+    let tryDeserialize (json : string) : (string * RegGraph * ScanPin list * CamKey list option) option =
         try
             use doc = System.Text.Json.JsonDocument.Parse json
             let r = doc.RootElement
@@ -86,5 +93,23 @@ module CheckpointStore =
                       RevealA = RevealNone
                       RevealB = RevealNone })
                 |> Seq.toList
-            Some (dataset, { Root = root; Edges = edges }, pins)
+            let path =
+                match r.TryGetProperty("path") with
+                | true, p ->
+                    p.EnumerateArray()
+                    |> Seq.map (fun e ->
+                        { CamKey.Center = v3of (e.GetProperty "c")
+                          Phi = e.GetProperty("phi").GetDouble()
+                          Theta = e.GetProperty("theta").GetDouble()
+                          Radius = e.GetProperty("r").GetDouble()
+                          Seconds = e.GetProperty("s").GetDouble()
+                          Turns = e.GetProperty("turns").GetInt32()
+                          Hold = e.GetProperty("hold").GetBoolean()
+                          Fade = (match e.TryGetProperty("fade") with
+                                  | true, f -> f.GetDouble()
+                                  | _ -> 1.0)
+                          Hidden = e.GetProperty("hidden").EnumerateArray() |> Seq.map (fun m -> m.GetString()) |> Set.ofSeq })
+                    |> Seq.toList |> Some
+                | _ -> None
+            Some (dataset, { Root = root; Edges = edges }, pins, path)
         with _ -> None

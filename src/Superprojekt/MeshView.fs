@@ -588,6 +588,14 @@ module MeshView =
         model.MeshNames |> AList.toAVal |> AVal.map (fun names ->
             names |> Seq.mapi (fun i n -> n, i) |> Map.ofSeq)
 
+    // The explicit-hide opacity of a mesh: the camera path's running dissolve
+    // when it has one, else 0 / 1 off HiddenMeshes.
+    let meshOpacityA (model : AdaptiveModel) (name : string) : aval<float> =
+        (model.MeshFade, model.HiddenMeshes) ||> AVal.map2 (fun f h ->
+            match Map.tryFind name f with
+            | Some o -> o
+            | None -> if Set.contains name h then 0.0 else 1.0)
+
     // Per-mesh preamble of the offscreen outline passes: the loaded mesh and its
     // displayed-pose render trafo (positions-only consumers).
     let private offscreenMesh (model : AdaptiveModel) (name : string) =
@@ -679,7 +687,7 @@ module MeshView =
                         let other = if m = a then b else a
                         Some other, (pfRaw |> Option.map (fun x -> if x = m then other else x))
                     | _ -> isoRaw, pfRaw
-                focus, sel.Pair, iso, hp, graphMapScopeAt model t, pf)
+                model.HiddenMeshes.GetValue t, focus, sel.Pair, iso, hp, graphMapScopeAt model t, pf)
         model.MeshNames |> AList.map (fun name ->
             let loaded = loadMeshAsync (fun () -> loadFinished name) name
             // The ONE shown rule: Matrix shows every mesh (tile isolate /
@@ -687,8 +695,8 @@ module MeshView =
             // narrows further to the effective focus mesh (the rest drop to
             // the ghost floor).
             let isActive =
-                shownCtx |> AVal.map (fun (focus, selPair, iso, hp, gs, pf) ->
-                    MeshVisibility.shown focus selPair iso hp gs pf name)
+                shownCtx |> AVal.map (fun (hidden, focus, selPair, iso, hp, gs, pf) ->
+                    MeshVisibility.shown hidden focus selPair iso hp gs pf name)
             let scale = scaleFor model name
             let meshT = displayedMeshT model name
             // Sensor origin = the mesh origin (the radial-scan pipeline centres
@@ -703,8 +711,11 @@ module MeshView =
             let rangeMax =
                 (rangeWorldA, scale, loaded.localMaxR) |||> AVal.map3 (fun g s lr ->
                     float32 (max 1e-6 ((if g > 0.0 then g else lr) * s)))
-            // Inactive meshes still render (as ghost); gate on load state only.
-            let renderEnabled = loaded.fvc |> AVal.map (fun n -> n > 3)
+            // Inactive meshes still render (as ghost); only the load state and
+            // the explicit hide gate the node.
+            let opacity = meshOpacityA model name
+            let renderEnabled =
+                (loaded.fvc, opacity) ||> AVal.map2 (fun n o -> n > 3 && o > 0.0)
             let meshColor =
                 (meshIndices, rootA) ||> AVal.map2 (fun m root ->
                     if root = Some name then V4f(V3f Primitives.refGoldV3d, 1.0f)
@@ -818,6 +829,7 @@ module MeshView =
                     }
                     Sg.Uniform("DiffuseColorTexture", loaded.tex)
                     Sg.Uniform("MeshActive",      isActive)
+                    Sg.Uniform("MeshFade", opacity |> AVal.map float32)
                     // The ghost FLOOR is the global GhostSilhouette toggle: on → faint
                     // context, off → hidden (α discarded). Nav scoping and pin
                     // isolation send non-emphasized meshes to this same floor.
@@ -955,9 +967,12 @@ module MeshView =
         let nodes =
             model.MeshNames |> AList.map (fun name ->
                 let loaded, trafo = offscreenMesh model name
-                // Every loaded mesh renders into the G-buffer (visibility gates the
-                // main pass only).
-                let active = loaded.fvc |> AVal.map (fun n -> n > 3)
+                // Every loaded mesh renders into the G-buffer (scope visibility
+                // gates the main pass only); an explicitly hidden mesh must not
+                // occlude the others' lines (lines switch at the dissolve's
+                // midpoint).
+                let active =
+                    (loaded.fvc, meshOpacityA model name) ||> AVal.map2 (fun n o -> n > 3 && o > 0.5)
                 let meshColor =
                     (meshIndices, model.RegGraph) ||> AVal.map2 (fun m g ->
                         if g.Root = Some name then V4f(V3f Primitives.refGoldV3d, 1.0f)
@@ -1014,10 +1029,12 @@ module MeshView =
             model.MeshNames |> AList.map (fun name ->
                 let loaded, trafo = offscreenMesh model name
                 let channel = meshIndices |> AVal.map (fun m -> Map.tryFind name m |> Option.defaultValue 0)
+                let opacity = meshOpacityA model name
                 let active =
                     AVal.custom (fun t ->
                         activeA.GetValue t
-                        && loaded.fvc.GetValue t > 3 && (channel.GetValue t) < 8)
+                        && loaded.fvc.GetValue t > 3 && (channel.GetValue t) < 8
+                        && opacity.GetValue t > 0.5)
                 sg {
                     Sg.Active active
                     Sg.Trafo trafo
@@ -1226,6 +1243,7 @@ module MeshView =
             Sg.Uniform("IsoDim", AVal.constant 0.0f)
             Sg.Uniform("DiffuseColorTexture", loaded.tex)
             Sg.Uniform("MeshActive",      AVal.constant true)
+            Sg.Uniform("MeshFade", AVal.constant 1.0f)
             Sg.Uniform("GhostOpacity",
                 (model.GhostSilhouette, model.GhostOpacity) ||> AVal.map2 (fun on o ->
                     if on then float32 o else 0.0f))

@@ -332,6 +332,7 @@ module GuiPanes =
                     match s.Pair with
                     | Some (a, b) -> name = a || name = b
                     | None -> false)
+        let shownA = (shownA, model.GuiHidden) ||> AVal.map2 (fun s h -> s && not h)
         let idxVal = model.MeshOrder |> AMap.tryFind name |> AVal.map (Option.defaultValue 0)
         let isRoot = model.RegGraph |> AVal.map (fun g -> g.Root = Some name)
         let isolated = model.TileIsolate |> AVal.map ((=) (Some name))

@@ -38,6 +38,21 @@ module OrbitState =
         let up = Vec.cross dir r     |> Vec.normalize
         { s with view = CameraView(s.sky, l, -dir, up, r) }
 
+    // Hard-set the pose (camera-path playback): targets follow, so the
+    // Rendered smoothing has nothing left to chase.
+    let withPose (center : V3d) (phi : float) (theta : float) (radius : float) (s : OrbitState) =
+        let phi    = phi % Constant.PiTimesTwo
+        let theta  = clamp s.thetaRange.X s.thetaRange.Y theta
+        let radius = clamp s.radiusRange.X s.radiusRange.Y radius
+        withView
+            { s with
+                center = center
+                phi = phi; targetPhi = phi
+                theta = theta; targetTheta = theta
+                radius = radius; targetRadius = radius
+                centerAnimation = None; locationAnimation = None
+                dragStarts = MapExt.empty }
+
     let create (center : V3d) (phi : float) (theta : float) (r : float) (rotateButton : Button) (panButton : Button) =
         let thetaRange  = V2d(-Constant.PiHalf + 0.0001, Constant.PiHalf - 0.0001)
         let radiusRange = V2d(0.1, 40000000.0)

@@ -97,6 +97,28 @@ module UpdateHelpers =
     let mutable pairOverlapReqGen = -1
     let bumpPairOverlap () = pairOverlapGen <- pairOverlapGen + 1
 
+    // Camera-path playback is driven by a timer, not by Rendered: a resting
+    // pose changes nothing adaptive, so no frame (and no tick) would follow
+    // it. The pose itself is read off the wall clock, so tick jitter never
+    // shows as speed jitter.
+    let mutable camPlayGen = 0
+    let mutable camPlayStart = 0.0
+    // Path time a pause stopped at; the next resume continues from there.
+    let mutable camPausedAt : float option = None
+    let stopCamTicker () =
+        camPlayGen <- camPlayGen + 1
+        camPausedAt <- None
+    let startCamTicker (env : Env<Message>) (from : float) =
+        camPlayGen <- camPlayGen + 1
+        camPausedAt <- None
+        let gen = camPlayGen
+        camPlayStart <- OrbitController.time().TotalSeconds - from
+        task {
+            while gen = camPlayGen do
+                do! System.Threading.Tasks.Task.Delay 10
+                if gen = camPlayGen then env.Emit [CamPathTick]
+        } |> ignore
+
     // Rings depend on pin geometry + transforms, NOT visibility (which gates
     // rendering only).
     let invalidateRings (model : Model) =

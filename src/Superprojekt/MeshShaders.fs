@@ -110,6 +110,10 @@ module MeshShader =
         // toward the armed-veil ink and keep a visible floor, so the
         // isolated mesh pops. 0 = the plain ghost look.
         member x.IsoDim           : float32 = x?IsoDim
+        // Explicit-hide dissolve, 1 = fully present. A dithered DISCARD, not
+        // alpha: survivors stay opaque, so the α-gated depth contract holds
+        // and the blend is draw-order independent.
+        member x.MeshFade         : float32 = x?MeshFade
         // Armed-centre aim: (cx,cy,cz,r) of the commit sphere in render space,
         // W <= 0 = off. The fragment stage paints the sphere∩surface
         // intersection as a white band — the live preview of the contact rings
@@ -154,6 +158,11 @@ module MeshShader =
 
     let shade (v : FragIn) =
         fragment {
+            if uniform.MeshFade < 0.999f then
+                // Interleaved gradient noise over the pixel grid.
+                let a = 0.06711056f * v.fc.X + 0.00583715f * v.fc.Y
+                let b = 52.9829189f * (a - floor a)
+                if b - floor b >= uniform.MeshFade then discard()
             let wp = v.wp.XYZ
             let cpc = uniform.ClipPlaneCount
             if cpc >= 1 then

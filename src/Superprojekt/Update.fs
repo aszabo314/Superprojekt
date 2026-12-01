@@ -181,8 +181,29 @@ module Update =
                 (max 1.0 (0.6 * max box.Size.X box.Size.Y + model.FeatherRadius)) model
         | _ -> model
 
+    let private captureCamKey (seconds : float) (turns : int) (hold : bool) (fade : float) (model : Model) : CamKey =
+        let c = model.Camera
+        { Center = c.center; Phi = c.phi; Theta = c.theta; Radius = c.radius
+          Hidden = model.HiddenMeshes; Seconds = seconds; Turns = turns; Hold = hold; Fade = fade }
+
+    let private mapCamKey (i : int) (f : CamKey -> CamKey) (model : Model) =
+        { model with CamPath = model.CamPath |> List.mapi (fun j k -> if j = i then f k else k) }
+
+    let private applyCamKey (k : CamKey, fades : Map<string, float>) (model : Model) =
+        { model with
+            Camera = OrbitState.withPose k.Center k.Phi k.Theta k.Radius model.Camera
+            HiddenMeshes = (if model.HiddenMeshes = k.Hidden then model.HiddenMeshes else k.Hidden)
+            MeshFade = (if Map.isEmpty fades && Map.isEmpty model.MeshFade then model.MeshFade else fades) }
+
+    let private stopCamPlay (model : Model) =
+        stopCamTicker ()
+        { model with CamPlaying = false }
+
     let private updateCore (env : Env<Message>) (model : Model) (msg : Message) =
         match msg with
+        | CameraMessage msg when model.CamPlaying && (match msg with OrbitMessage.Rendered -> false | _ -> true) ->
+            // The player owns the main camera: user camera input is dropped.
+            model
         | CameraMessage msg ->
             // While a pick is armed the LEFT button IS the pick — swallow left
             // rotate-begins so the main 3D holds still under a picking click
@@ -400,7 +421,7 @@ module Update =
             if model.Checkpoints = names then model else { model with Checkpoints = names }
         | ToggleAutoCk ->
             { model with AutoCkOn = not model.AutoCkOn }
-        | ApplyCheckpoint(name, ds, g, pins) ->
+        | ApplyCheckpoint(name, ds, g, pins, path) ->
             // The view pre-switches the dataset (a SetActiveDataset rides in
             // front of this message when needed), so a mismatch here means
             // that switch was rejected — never apply cross-dataset data.
@@ -410,7 +431,8 @@ module Update =
                 bumpPairSolve ()
                 ScanPinUpdate.resetFigureDebounce ()
                 let model =
-                    { jumpFocus FocusMatrix model with
+                    { jumpFocus FocusMatrix (stopCamPlay model) with
+                        CamPath = (match path with Some p -> p | None -> model.CamPath)
                         Sel = FocusSelection.empty
                         ScanPins =
                             { Pins = pins |> List.map (fun p -> p.Id, p) |> HashMap.ofList
@@ -458,7 +480,7 @@ module Update =
                     { model with
                         ArmedPick = Some target; ArmPreview = None
                         GearPopoverOpen = false; MeshMenuOpen = false
-                        ReachLogOpen = false }
+                        ReachLogOpen = false; CamPathOpen = false }
         | SetArmPreview p ->
             if model.ArmedPick.IsNone then
                 if model.ArmPreview.IsSome then { model with ArmPreview = None } else model
@@ -619,8 +641,13 @@ module Update =
                 bumpPairOverlap ()
                 resetProxState ()
                 ScanPinUpdate.resetFigureDebounce ()
+                stopCamTicker ()
                 { model with
                     ActiveDataset = Some dataset
+                    HiddenMeshes = Set.empty
+                    MeshFade = Map.empty
+                    CamPath = []
+                    CamPlaying = false
                     // A dataset SWITCH exits user-study mode (boot's first load
                     // has no previous dataset; the study-start button re-enters
                     // via the SetStudyPhase riding behind it).
@@ -689,6 +716,68 @@ module Update =
             { model with ShotBoxOn = not model.ShotBoxOn }
         | SetScaleBarTarget px ->
             { model with ScaleBarTargetPx = clamp 40.0 1200.0 px }
+        | ToggleMeshHidden name ->
+            { model with
+                HiddenMeshes =
+                    if Set.contains name model.HiddenMeshes then Set.remove name model.HiddenMeshes
+                    else Set.add name model.HiddenMeshes
+                MeshFade = Map.remove name model.MeshFade }
+        | ToggleGuiHidden ->
+            { model with GuiHidden = not model.GuiHidden }
+        | ToggleCamPathPanel ->
+            { model with CamPathOpen = not model.CamPathOpen }
+        | AddCamKey ->
+            { model with CamPath = model.CamPath @ [captureCamKey 4.0 0 true 1.0 model] }
+        | RecaptureCamKey i ->
+            mapCamKey i (fun k -> captureCamKey k.Seconds k.Turns k.Hold k.Fade model) model
+        | DeleteCamKey i ->
+            { model with CamPath = model.CamPath |> List.indexed |> List.filter (fun (j, _) -> j <> i) |> List.map snd }
+        | SetCamKeySeconds(i, s) ->
+            mapCamKey i (fun k -> { k with Seconds = clamp 0.1 600.0 s }) model
+        | SetCamKeyFade(i, s) ->
+            mapCamKey i (fun k -> { k with Fade = clamp 0.0 60.0 s }) model
+        | CycleCamKeyTurns i ->
+            mapCamKey i (fun k -> { k with Turns = (if k.Turns = 0 then 1 elif k.Turns = 1 then -1 else 0) }) model
+        | ToggleCamKeyHold i ->
+            mapCamKey i (fun k -> { k with Hold = not k.Hold }) model
+        | GoToCamKey i ->
+            (match List.tryItem i model.CamPath with
+             | Some k when not model.CamPlaying ->
+                env.Emit [CameraMessage (OrbitMessage.SetTarget(k.Center, k.Radius, k.Phi, k.Theta))]
+                { model with HiddenMeshes = k.Hidden; MeshFade = Map.empty }
+             | _ -> model)
+        | ToggleCamPlay ->
+            if model.CamPlaying then { stopCamPlay model with MeshFade = Map.empty }
+            else
+                (match model.CamPath with
+                 | first :: _ :: _ ->
+                    startCamTicker env 0.0
+                    applyCamKey (first, Map.empty) { model with CamPlaying = true }
+                 | _ -> showToast env "The camera path needs at least two keyframes" model)
+        | ToggleCamPause ->
+            if model.CamPlaying then
+                let t = OrbitController.time().TotalSeconds - camPlayStart
+                let model = stopCamPlay model
+                camPausedAt <- Some t
+                model
+            else
+                (match model.CamPath with
+                 | _ :: _ :: _ ->
+                    let from = defaultArg camPausedAt 0.0
+                    startCamTicker env from
+                    (match CamPath.eval model.CamPath from with
+                     | Some kf -> applyCamKey kf { model with CamPlaying = true }
+                     | None -> model)
+                 | _ -> showToast env "The camera path needs at least two keyframes" model)
+        | CamPathTick ->
+            if not model.CamPlaying then model
+            else
+                let t = OrbitController.time().TotalSeconds - camPlayStart
+                (match CamPath.eval model.CamPath t with
+                 | Some kf ->
+                    let model = applyCamKey kf model
+                    if t >= CamPath.total model.CamPath then stopCamPlay model else model
+                 | None -> stopCamPlay model)
         | ScanPinMsg msg ->
             let m = ScanPinUpdate.handleMsg env model msg
             // New pin → enter Pin in placement with the CENTRE pick pre-armed

@@ -137,3 +137,18 @@ module Rays =
                 adir.[i] <- float32 a
                 blk.[i] <- float32 b) |> ignore
         { Ns = ns; W = w; O = o; Adir = adir; Blk = blk }
+
+    // Direct illuminance at d = 1 of a light that is not installed, with
+    // occlusion, on the listed texels only.
+    let directOn (l : Layout) (s : SceneState) (typeKey : string) (mount : int) (yaw : int) (texels : int[]) : float[] =
+        let t = Catalog.lightType typeKey
+        let scale = Emission.scale t
+        let q = Layout.samplePositions s typeKey mount yaw
+        texels |> Array.map (fun i ->
+            let n = l.Faces.[l.FaceOf.[i]].N
+            let px, py, pz = l.Px.[i], l.Py.[i], l.Pz.[i]
+            let mutable a = 0.0
+            for qs in q do
+                let ws = sampleW t.Table scale px py pz n.X n.Y n.Z qs.X qs.Y qs.Z
+                if ws > 0.0 && not (anyOccluder l px py pz qs.X qs.Y qs.Z) then a <- a + float (float32 ws)
+            a)

@@ -111,17 +111,26 @@ Patterns to maintain:
 ```
 Types.fs             constants, V3, records of the scene state
 Catalog.fs           box kinds, light types, emission and power tables, colours, colour maps
-Emission.fs          intensity normalization and lookup, power interpolation, unit conversion
+Emission.fs          intensity normalization and lookup, power interpolation, unit conversion; Fmt
 Layout.fs            faces, texels, validity, patches, mounting points, quad geometry
-Rays.fs              slab test, ray records, Adir, Blk                      (server only)
-Bounce.fs            D, F, G, upsampling                                    (server only)
+Rays.fs              slab test, ray records, Adir, Blk, direct light of a virtual light   (server only)
+Bounce.fs            D, F, G, upsampling                                                  (server only)
 Sim.fs               GeoData, LightData, Columns, builds, cache keys, wire codec
-Fields.fs            E and power
+Fields.fs            E, gains, cause, status, cost allocation, zone and light statistics
+Region.fs            region descriptors → texels, region statistics, named regions
+Attribution.fs       shap, sole, joint, joint map                                         (server only)
+Optimizer.fs         dimming optimizer, zone costs                                        (server only)
 Edit.fs              state functions (Result<SceneState, string>) and History
+Suggest.fs           list 1 and preview (server only); list 2 and apply
+Display.fs           legends, value → colour, vertex colours (RGBA bytes, 4 per texel)
+Pick.fs              camera ray, pick, plane hits, snapping
 Json.fs              state and scenario file (Utf8JsonWriter / JsonDocument)
 Presets.fs           office, hall, unit scene U
-SelfTest.fs          the self-test runner                                   (server only)
+Panels.fs            view models: status, hover, Explain, Cost, Suggestions, Scenarios
+SelfTest.fs          T1 to T20                                                            (server only)
 ```
+
+Zones are referenced by index in memory (`Fields.Zone`, `Box.FaceZones`, `RoomPaint`) and by id in JSON. "Target met" is `Fields.met` everywhere (relative tolerance `MET_TOL`).
 
 ## Client compile order (`Superprojekt.fsproj`)
 

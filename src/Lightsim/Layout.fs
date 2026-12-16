@@ -119,6 +119,15 @@ module Layout =
         t.Offsets |> Array.map (fun (ox, oy) ->
             if yaw = 90 then V3.mk (x - oy) (y + ox) z else V3.mk (x + ox) (y + oy) z)
 
+    // Half extents (x, y) of the flat marker of a light.
+    let markerHalf (l : Light) : struct (float * float) =
+        match l.Type with
+        | "PANEL" -> struct (0.3, 0.3)
+        | "LINEAR" -> if l.Yaw = 90 then struct (0.05, 0.75) else struct (0.75, 0.05)
+        | "PENDANT" -> struct (0.15, 0.15)
+        | "HIGHBAY" -> struct (0.2, 0.2)
+        | _ -> struct (0.1, 0.1)
+
     let faceReflectance (s : SceneState) (f : Face) =
         if f.Box < 0 then
             match f.Surface with

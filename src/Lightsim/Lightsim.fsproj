@@ -17,9 +17,16 @@
     <Compile Include="Bounce.fs" />
     <Compile Include="Sim.fs" />
     <Compile Include="Fields.fs" />
+    <Compile Include="Region.fs" />
+    <Compile Include="Attribution.fs" />
+    <Compile Include="Optimizer.fs" />
     <Compile Include="Edit.fs" />
+    <Compile Include="Suggest.fs" />
+    <Compile Include="Display.fs" />
+    <Compile Include="Pick.fs" />
     <Compile Include="Json.fs" />
     <Compile Include="Presets.fs" />
+    <Compile Include="Panels.fs" />
     <Compile Include="SelfTest.fs" />
   </ItemGroup>
   <Import Project="..\..\.paket\Paket.Restore.targets" />

@@ -27,7 +27,7 @@ module Catalog =
         [| k "desk"      1.6 0.8  0.75 0.50 "#c8ad7f" true
            k "table"     2.4 1.2  0.75 0.50 "#b99a6b" true
            k "cabinet"   0.8 0.45 1.2  0.40 "#9aa0a6" true
-           k "shelf"     1.2 0.4  2.2  0.40 "#8a8f98" true
+           k "shelf"     1.2 0.4  2.1  0.40 "#8a8f98" true
            k "partition" 1.6 0.1  1.6  0.50 "#9fb3c8" true
            k "workbench" 3.0 1.0  0.9  0.40 "#7d8a70" true
            k "machine"   2.0 2.0  3.0  0.30 "#5f6b73" true

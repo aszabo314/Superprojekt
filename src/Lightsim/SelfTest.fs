@@ -27,6 +27,9 @@ module SelfTest =
     let private officeSim = lazy (Sim.buildAll officeScene.Value)
     let private hallSim = lazy (Sim.buildAll hallScene.Value)
 
+    let private officeFields = lazy (Fields.computeFull officeSim.Value officeScene.Value)
+    let private hallFields = lazy (Fields.computeFull hallSim.Value hallScene.Value)
+
     let private illum (sim : FullSim) (s : SceneState) =
         Fields.illuminance sim.Geo.Layout sim.Cols (Fields.dims s)
 
@@ -119,10 +122,7 @@ module SelfTest =
         let c = Layout.texelCenter f 18 12
         let w = float r.W.[i]
         let o = r.O.[i]
-        let count = float (Numerics.BitOperations.PopCount o)
-        let shap k = if o &&& (1UL <<< k) <> 0UL then w / count else 0.0
-        let sole k = if o = (1UL <<< k) then w else 0.0
-        let joint k = if o &&& (1UL <<< k) <> 0UL then w else 0.0
+        let att = Attribution.region l [| { Rays = r; D = [||] } |] [| 1.0 |] [| i |]
         let without (ids : string list) =
             let s' = { s with Boxes = s.Boxes |> Array.filter (fun b -> not (List.contains b.Id ids)) }
             let l' = Layout.build s'
@@ -132,12 +132,26 @@ module SelfTest =
         let ok =
             abs (c.X - 4.625) < 1e-9 && abs (c.Y - 3.125) < 1e-9
             && w > 0.0 && o = 3UL
-            && rel (shap 0) (w / 2.0) <= 1e-9 && rel (shap 1) (w / 2.0) <= 1e-9
-            && sole 0 = 0.0 && sole 1 = 0.0
-            && joint 0 = w && joint 1 = w
+            && rel att.Shap.[0] (w / 2.0) <= 1e-9 && rel att.Shap.[1] (w / 2.0) <= 1e-9
+            && att.Sole.[0] = 0.0 && att.Sole.[1] = 0.0
+            && att.Joint.[0] = w && att.Joint.[1] = w
             && noB1 = 0.0 && rel none w <= 1e-5
         check ok (sprintf "set=%d w=%.4f shap=(%.4f, %.4f) sole=(%.1f, %.1f) joint=(%.4f, %.4f) withoutB1=%.4f withoutBoth=%.4f"
-                    o w (shap 0) (shap 1) (sole 0) (sole 1) (joint 0) (joint 1) noB1 none)
+                    o w att.Shap.[0] att.Shap.[1] att.Sole.[0] att.Sole.[1] att.Joint.[0] att.Joint.[1] noB1 none)
+
+    let private t6 () =
+        let sim = officeSim.Value
+        let f = officeFields.Value
+        let l = sim.Geo.Layout
+        let att = Attribution.region l sim.Lights (Fields.dims sim.Scene) f.Targets
+        let gocc = Region.meanOf l f.Targets f.Gocc
+        let sumShap = Array.sum att.Shap
+        let mutable worst = 0.0
+        for k in 0 .. att.Boxes - 1 do
+            worst <- max worst (max (att.Sole.[k] - att.Shap.[k]) (att.Shap.[k] - att.Joint.[k]))
+        check (rel sumShap gocc <= 1e-5 && worst <= 1e-6)
+            (sprintf "targetTexels=%d sumShap=%.6f meanGocc=%.6f rel=%.2e limit=1e-5; maxOrderViolation=%.2e limit=1e-6"
+                f.Targets.Length sumShap gocc (rel sumShap gocc) worst)
 
     let private t7 () =
         let s0 = officeScene.Value
@@ -294,9 +308,312 @@ module SelfTest =
                     ida = idb && same a.Adir b.Adir && same a.Aind b.Aind && same a.Blk b.Blk) input output
             check ok (sprintf "bytes=%d N=%d lights=%d bitIdentical=%b" bytes.Length n2 output.Length ok)
 
+    let private t8 () =
+        let sim = officeSim.Value
+        let f = officeFields.Value
+        let l = sim.Geo.Layout
+        let p = f.PTotal
+        let mutable sumC = 0.0
+        for i in 0 .. l.N - 1 do
+            if l.Valid.[i] then sumC <- sumC + l.Area.[i] * f.C.[i]
+        let split = f.PNeed + f.POver + f.POff
+        let surfaces = Array.sum f.BySurface
+        check (rel sumC p <= 1e-6 && rel split p <= 1e-6 && rel surfaces p <= 1e-6)
+            (sprintf "P=%.4f W sum(a·c)=%.4f need+over+off=%.4f (%.2f + %.2f + %.2f) surfaces=%.4f maxRel=%.2e limit=1e-6"
+                p sumC split f.PNeed f.POver f.POff surfaces (List.max [ rel sumC p; rel split p; rel surfaces p ]))
+
+    let private t10 () =
+        let s = Presets.unitT10 ()
+        let sim = Sim.buildAll s
+        let l = sim.Geo.Layout
+        let f = Fields.computeFull sim s
+        let a = sim.Cols |> Array.map (fun c -> f.Targets |> Array.map (fun i -> float c.Adir.[i] + float c.Aind.[i]))
+        let tgt = f.Targets |> Array.map (fun i -> f.Tgt.[i])
+        let cost = s.Lights |> Array.map (fun x -> let t = Catalog.lightType x.Type in Emission.power t 1.0 - Emission.power t 0.0)
+        let feasible (d : float[]) =
+            let mutable ok = true
+            let mutable k = 0
+            while ok && k < tgt.Length do
+                if not (Fields.met (d.[0] * a.[0].[k] + d.[1] * a.[1].[k] + d.[2] * a.[2].[k]) tgt.[k]) then ok <- false
+                k <- k + 1
+            ok
+        let linear (d : float[]) = d.[0] * cost.[0] + d.[1] * cost.[1] + d.[2] * cost.[2]
+        let mutable best = infinity
+        let mutable bestD = [| nan; nan; nan |]
+        for i0 in 0 .. 50 do
+            for i1 in 0 .. 50 do
+                for i2 in 0 .. 50 do
+                    let d = [| float i0 * 0.02; float i1 * 0.02; float i2 * 0.02 |]
+                    let c = linear d
+                    if c < best && feasible d then
+                        best <- c
+                        bestD <- d
+        let r = Optimizer.run s l sim.Cols
+        let optCost = linear r.D
+        let optFeasible = feasible r.D
+        check (tgt.Length > 0 && best < infinity && optFeasible && optCost <= 1.05 * best)
+            (sprintf "zoneTexels=%d bruteForce cost=%.4f d=(%.2f, %.2f, %.2f); optimizer cost=%.4f d=(%.4f, %.4f, %.4f) feasible=%b ratio=%.4f limit=1.05 unreachable=%d"
+                tgt.Length best bestD.[0] bestD.[1] bestD.[2] optCost r.D.[0] r.D.[1] r.D.[2] optFeasible (optCost / best) r.Unreachable)
+
+    type private Case =
+        { RS : RegionStats; Att : AttributionData; VM : ExplainVM; List1 : Lazy<Suggestion[]> }
+
+    let private case (sim : FullSim) (f : Fields) (name : string) : Case =
+        let s = sim.Scene
+        let l = sim.Geo.Layout
+        let texels = Region.resolve s l f (Region.named name).Value
+        let rs = Region.stats s l f texels
+        let att = Attribution.region l sim.Lights (Fields.dims s) texels
+        { RS = rs; Att = att
+          VM = Panels.explain s l sim.Cols rs true (Some (Attribution.shares s att))
+          List1 = lazy (Suggest.list1 sim s f rs) }
+
+    let private officeCase = [ "P1"; "P2"; "P3"; "P4"; "P5"; "BASE" ] |> List.map (fun n -> n, lazy (case officeSim.Value officeFields.Value n)) |> Map.ofList
+    let private hallCase = lazy (case hallSim.Value hallFields.Value "H1")
+
+    let private mountDist (s : SceneState) (m : int) (c : V3) =
+        let struct (x, y) = Layout.mountPos s.Mount m
+        sqrt ((x - c.X) * (x - c.X) + (y - c.Y) * (y - c.Y))
+
+    let private t12 () =
+        let parts = Collections.Generic.List<string>()
+        let mutable ok = true
+        let fail (msg : string) =
+            ok <- false
+            parts.Add msg
+        let previewOf (sim : FullSim) (f : Fields) (c : Case) (g : Suggestion) =
+            get (Suggest.preview sim f c.RS.Texels g.Gain (Suggest.apply g))
+        // (a)
+        let p3 = officeCase.["P3"].Value
+        match p3.List1.Value |> Array.tryFind (fun g -> g.Kind = Raise) with
+        | None -> fail "(a) no RAISE suggestion"
+        | Some g ->
+            let r = previewOf officeSim.Value officeFields.Value p3 g
+            let e = rel r.Simulated r.Predicted
+            if e > 1e-4 then ok <- false
+            parts.Add (sprintf "(a) P3 RAISE %s predicted=%.4f simulated=%.4f rel=%.2e limit=1e-4" (defaultArg g.Light "") r.Predicted r.Simulated e)
+        // (b)
+        let p2 = officeCase.["P2"].Value
+        match p2.List1.Value |> Array.tryFind (fun g -> g.Kind = Add) with
+        | None -> fail "(b) no ADD suggestion"
+        | Some g ->
+            let r = previewOf officeSim.Value officeFields.Value p2 g
+            let ratio = r.Simulated / r.Predicted
+            if not (ratio >= 1.0 && ratio <= 1.6) then ok <- false
+            parts.Add (sprintf "(b) P2 ADD %s@%d predicted=%.2f simulated=%.2f ratio=%.3f range=[1.0, 1.6]" (defaultArg g.Type "") (defaultArg g.Mount -1) r.Predicted r.Simulated ratio)
+        // (c)
+        let p1 = officeCase.["P1"].Value
+        let k = officeScene.Value.Boxes |> Array.findIndex (fun b -> b.Id = "SB1")
+        let sole = p1.Att.Sole.[k]
+        let r = get (Suggest.preview officeSim.Value officeFields.Value p1.RS.Texels sole (Edit.deleteBox "SB1"))
+        if not (r.Simulated >= 0.9 * sole - 1.0) then ok <- false
+        parts.Add (sprintf "(c) P1 without SB1 sole=%.2f simulated=%.2f limit>=%.2f" sole r.Simulated (0.9 * sole - 1.0))
+        // (d)
+        let h1 = hallCase.Value
+        match h1.List1.Value |> Array.tryFind (fun g -> g.Kind = Move) with
+        | None -> fail "(d) no MOVE suggestion"
+        | Some g ->
+            let r = previewOf hallSim.Value hallFields.Value h1 g
+            if not (r.Simulated >= 0.9 * r.Predicted) then ok <- false
+            parts.Add (sprintf "(d) H1 MOVE %s→%d predicted=%.2f simulated=%.2f limit>=%.2f" (defaultArg g.Light "") (defaultArg g.Mount -1) r.Predicted r.Simulated (0.9 * r.Predicted))
+        check ok (String.Join("; ", parts))
+
+    let private suggestionText (g : Suggestion) =
+        sprintf "%s gain=%.1f coverage=%.2f +%.1f W" g.Text g.Gain g.Coverage g.AddedPower
+
+    let private t13 () =
+        let s = officeScene.Value
+        let sim = officeSim.Value
+        let f = officeFields.Value
+        let l = sim.Geo.Layout
+        let parts = Collections.Generic.List<string>()
+        let mutable ok = true
+        let row (name : string) (pass : bool) (msg : string) =
+            if not pass then ok <- false
+            parts.Add (sprintf "%s %s %s" name (if pass then "ok" else "FAILED") msg)
+        // Baseline
+        let b = officeCase.["BASE"].Value
+        let share = float (b.RS.Texels |> Array.filter (fun i -> f.E.[i] >= 500.0) |> Array.length) / float b.RS.Texels.Length
+        row "Baseline" (share >= 0.95) (sprintf "[texels>=500lx: %.1f%% (min 95%%), E_R=%.0f]" (share * 100.0) b.RS.E)
+        // P1
+        let p1 = officeCase.["P1"].Value
+        let occ = p1.VM.Occluders |> Option.defaultValue [||]
+        let topTwoShelves = occ.Length >= 2 && occ.[0].Kind = "shelf" && occ.[1].Kind = "shelf"
+        let jointOverSole = occ |> Array.exists (fun o -> o.Kind = "shelf" && o.BoxId <> "" && o.Joint > 1.5 * o.Sole)
+        row "P1" (p1.RS.Deficit > 0.0 && p1.RS.Cause = 2 && topTwoShelves && jointOverSole)
+            (sprintf "[deficit=%.1f cause=%s E=%.0f gdim=%.1f gocc=%.1f top=%s jointOver1.5sole=%b]"
+                p1.RS.Deficit p1.VM.CauseName p1.RS.E p1.RS.Gdim p1.RS.Gocc
+                (String.Join(",", occ |> Array.truncate 3 |> Array.map (fun o -> sprintf "%s(shap %.1f sole %.1f joint %.1f)" o.Label o.Shap o.Sole o.Joint)))
+                jointOverSole)
+        // P2
+        let p2 = officeCase.["P2"].Value
+        let first = p2.List1.Value |> Array.tryHead
+        let firstOk =
+            match first with
+            | Some g when (g.Kind = Add || g.Kind = Move) && g.Mount.IsSome -> mountDist s g.Mount.Value p2.RS.Centroid <= 2.5
+            | _ -> false
+        row "P2" (p2.RS.Deficit > 0.0 && p2.RS.Cause = 4 && firstOk)
+            (sprintf "[deficit=%.1f cause=%s E=%.0f gboth=%.1f first=%s dist=%s]"
+                p2.RS.Deficit p2.VM.CauseName p2.RS.E p2.RS.Gboth
+                (match first with Some g -> suggestionText g | None -> "none")
+                (match first with
+                 | Some g when g.Mount.IsSome -> sprintf "%.2f m (max 2.5)" (mountDist s g.Mount.Value p2.RS.Centroid)
+                 | _ -> "-"))
+        // P3
+        let p3 = officeCase.["P3"].Value
+        let hasRaise = p3.List1.Value |> Array.exists (fun g -> g.Kind = Raise)
+        row "P3" (p3.RS.Deficit > 0.0 && p3.RS.Cause = 1 && hasRaise)
+            (sprintf "[deficit=%.1f cause=%s E=%.0f gdim=%.1f raise=%b]" p3.RS.Deficit p3.VM.CauseName p3.RS.E p3.RS.Gdim hasRaise)
+        // P4
+        let p4 = officeCase.["P4"].Value
+        let overshoot = p4.RS.Texels |> Array.sumBy (fun i -> l.Area.[i] * f.Over.[i])
+        let opt = Optimizer.run s l sim.Cols
+        let s2 = get (Edit.setDimmings (Optimizer.levels s opt) s)
+        let f2 = Fields.compute s2 l sim.Cols (Fields.colStats l sim.Cols)
+        let nearest = [| 0 .. s.Lights.Length - 1 |] |> Array.sortBy (fun j -> mountDist s s.Lights.[j].Mount p4.RS.Centroid, j) |> Array.truncate 6
+        let dBefore = nearest |> Array.sumBy (fun j -> s.Lights.[j].D)
+        let dAfter = nearest |> Array.sumBy (fun j -> s2.Lights.[j].D)
+        row "P4" (p4.RS.Fulfilment >= 1.4 && overshoot > 0.0 && dAfter <= 0.75 * dBefore && f2.PTotal < f.PTotal && f2.Fulfilment >= f.Fulfilment)
+            (sprintf "[fulfilment=%.0f%% (min 140) overshoot=%.2f W; optimize: sumD6 %.2f→%.2f (max %.2f) P %.1f→%.1f W fulfilment %.4f→%.4f unreachable=%d]"
+                (p4.RS.Fulfilment * 100.0) overshoot dBefore dAfter (0.75 * dBefore) f.PTotal f2.PTotal f.Fulfilment f2.Fulfilment opt.Unreachable)
+        // P5
+        let p5 = officeCase.["P5"].Value
+        let shareP5 = p5.RS.Eind / p5.RS.E
+        let shareBase = b.RS.Eind / b.RS.E
+        let ceiling (i : int) = l.Faces.[l.FaceOf.[i]].Surface = 2
+        let pendants = [| for j in 0 .. s.Lights.Length - 1 do if s.Lights.[j].Type = "PENDANT" then yield j |]
+        let ceilingShares = pendants |> Array.map (fun j -> Fields.lightShareOn l sim.Cols.[j] ceiling)
+        row "P5" (shareP5 > shareBase && pendants.Length = 4 && ceilingShares |> Array.forall (fun x -> x >= 0.30))
+            (sprintf "[indirectShare K4=%.3f K3=%.3f; pendant ceiling shares=%s (min 0.30)]"
+                shareP5 shareBase (String.Join(",", ceilingShares |> Array.map (sprintf "%.3f"))))
+        check ok (String.Join("; ", parts))
+
+    let private t14 () =
+        let s = hallScene.Value
+        let sim = hallSim.Value
+        let l = sim.Geo.Layout
+        let h1 = hallCase.Value
+        let occ = h1.VM.Occluders |> Option.defaultValue [||]
+        let topTwo = occ |> Array.truncate 2 |> Array.map (fun o -> o.BoxId) |> Array.sort
+        let j = s.Lights |> Array.findIndex (fun x -> x.Id = "L-4-2")
+        let r2 = s.Boxes |> Array.findIndex (fun b -> b.Id = "R2")
+        let onR2 = Fields.lightShareOn l sim.Cols.[j] (fun i -> l.Faces.[l.FaceOf.[i]].Box = r2)
+        let first = h1.List1.Value |> Array.tryHead
+        let firstOk =
+            match first with
+            | Some g when g.Kind = Move && g.Mount.IsSome ->
+                let struct (x, _) = Layout.mountPos s.Mount g.Mount.Value
+                abs (x - 7.0) < 1e-9
+            | _ -> false
+        check (h1.RS.Deficit > 0.0 && h1.RS.Cause = 2 && topTwo = [| "R1"; "R2" |] && onR2 >= 0.40 && firstOk)
+            (sprintf "H1 deficit=%.1f cause=%s E=%.0f gdim=%.1f gocc=%.1f top=%s L-4-2 on R2=%.3f (min 0.40) first=%s"
+                h1.RS.Deficit h1.VM.CauseName h1.RS.E h1.RS.Gdim h1.RS.Gocc
+                (String.Join(",", occ |> Array.truncate 3 |> Array.map (fun o -> sprintf "%s(shap %.1f)" o.Label o.Shap)))
+                onR2
+                (match first with Some g -> suggestionText g | None -> "none"))
+
+    let private t16 () =
+        let s = officeScene.Value
+        let l = officeSim.Value.Geo.Layout
+        let aspect = 16.0 / 9.0
+        let hit1 = Pick.pick s l false None (Pick.ray s.View.Camera FOV aspect 0.0 0.0)
+        let top = { s.View.Camera with El = 89.0; Az = -90.0 }
+        let hit2 = Pick.pick s l false None (Pick.ray top FOV aspect 0.0 0.0)
+        let ok1 = hit1.FaceKey = "room:floor" || (hit1.Kind = PickBoxFace && hit1.FaceKey.EndsWith ":top")
+        let ok2 = hit2.Face >= 0 && l.Faces.[hit2.Face].N.Z = 1.0
+        check (ok1 && ok2)
+            (sprintf "default camera → %s at (%.2f, %.2f, %.2f); top view → %s at (%.2f, %.2f, %.2f)"
+                hit1.FaceKey hit1.Point.X hit1.Point.Y hit1.Point.Z hit2.FaceKey hit2.Point.X hit2.Point.Y hit2.Point.Z)
+
+    let private median3 (f : unit -> unit) : float =
+        f ()
+        let times = Array.init 3 (fun _ -> snd (timed f))
+        (Array.sort times).[1]
+
+    let private t17 () =
+        let s = officeScene.Value
+        let sim = officeSim.Value
+        let l = sim.Geo.Layout
+        let f = officeFields.Value
+        let rho = Bounce.patchRho s l
+        let stats = Fields.colStats l sim.Cols
+        let p1 = (Region.named "P1").Value
+        let s2 = get (Edit.setDimming "L-4-2" 0.6 s)
+        let display (fields : Fields) : DisplayInput =
+            { Scene = { s2 with View = { s2.View with Mode = 2 } }; Layout = l; Fields = fields
+              Light = None; JointMap = None; Reference = None; Region = [||]; Tints = [||] }
+        let tAll = median3 (fun () -> Sim.buildAll s |> ignore)
+        let tLight = median3 (fun () -> Sim.columns sim.Geo rho (Sim.buildLight sim.Geo s "PANEL" 12 0) |> ignore)
+        let tAttr =
+            median3 (fun () ->
+                let texels = Region.resolve s l f p1
+                let rs = Region.stats s l f texels
+                let att = Attribution.region l sim.Lights (Fields.dims s) texels
+                Panels.explain s l sim.Cols rs true (Some (Attribution.shares s att)) |> ignore)
+        let tOpt = median3 (fun () -> Optimizer.run s l sim.Cols |> ignore)
+        let tFields = median3 (fun () -> Display.colors (display (Fields.compute s2 l sim.Cols stats)) |> ignore)
+        let rows =
+            [ "all columns", tAll, 3000.0
+              "one light", tLight, 150.0
+              "attribution P1", tAttr, 50.0
+              "optimizer", tOpt, 2000.0
+              "fields+colors after dimming", tFields, 50.0 ]
+        let ok = rows |> List.forall (fun (_, t, budget) -> t <= 2.0 * budget)
+        check ok (String.Join("; ", rows |> List.map (fun (n, t, b) -> sprintf "%s=%.1f ms (budget %.0f)" n t b)) + "; median of 3 after one warm-up run")
+
+    let private t19 () =
+        let snapshot (id : string) (sim : FullSim) (s : SceneState) : Scenario =
+            { Id = id; Name = id; State = s; Summary = Panels.summary s (Fields.computeFull sim s) }
+        // Office
+        let s =
+            Presets.office ()
+            |> Edit.setMode 1 |> get
+            |> Edit.moveLight "L-0-0" 1 |> get
+            |> Edit.setDimming "L-4-0" 0.5 |> get
+            |> Edit.moveBox "M1" 7.75 4.0 |> get
+            |> Edit.paintDisc 0 (V3.mk 3.0 3.0 0.0) 0.5 0 |> get
+        let sim = Sim.buildAll s
+        let l = sim.Geo.Layout
+        let f = Fields.computeFull sim s
+        let texels = Region.resolve s l f (Region.named "P1").Value
+        let rs = Region.stats s l f texels
+        let att = Attribution.region l sim.Lights (Fields.dims s) texels
+        let vm = Panels.explain s l sim.Cols rs true (Some (Attribution.shares s att))
+        let sb1 = s.Boxes |> Array.findIndex (fun b -> b.Id = "SB1")
+        let preview = get (Suggest.preview sim f texels att.Sole.[sb1] (Edit.deleteBox "SB1"))
+        let opt = Optimizer.run s l sim.Cols
+        let s = get (Edit.setDimmings (Optimizer.levels s opt) s)
+        let costVm = Panels.cost s l sim.Cols (Fields.colStats l sim.Cols) (Fields.computeFull sim s) texels None
+        let sc1 = snapshot "S1" sim s
+        // Hall
+        let h = Presets.hall ()
+        let hsim = Sim.buildAll h
+        let hf = Fields.computeFull hsim h
+        let htexels = Region.resolve h hsim.Geo.Layout hf (Region.named "H1").Value
+        let hrs = Region.stats h hsim.Geo.Layout hf htexels
+        let list1 = Suggest.list1 hsim h hf hrs
+        let list2 = Suggest.list2 h hf
+        let rows = Panels.suggestions h (Some hrs) (Some list1) list2
+        if list1.Length = 0 then Fail "no suggestion for H1"
+        else
+            let h2 = get (Suggest.apply list1.[0] h)
+            let hsim2 = Sim.buildAll h2
+            let sc2 = snapshot "S2" hsim2 h2
+            let colors =
+                Display.colors { Scene = h2; Layout = hsim2.Geo.Layout; Fields = Fields.computeFull hsim2 h2
+                                 Light = None; JointMap = None; Reference = None; Region = htexels; Tints = vm.Tints }
+            let text = Json.fileToJson { Current = h2; Scenarios = [| sc1; sc2 |]; Reference = None }
+            let file = get (Json.fileOfJson text)
+            let scenVm = Panels.scenarios h2.View.Unit file.Scenarios file.Reference sc2.Summary
+            check (file.Scenarios.Length = 2 && file.Current = h2)
+                (sprintf "scenarios=%d; office: P1 cause=%s previewWithoutSB1 simulated=%.1f lx, optimize P %.0f→%.0f W, cost rows=%d; hall: applied \"%s\", suggestion rows=%d+%d, colours=%d bytes, file=%d chars, scatter dots=%d"
+                    file.Scenarios.Length vm.CauseName preview.Simulated opt.PowerBefore opt.PowerAfter costVm.Lights.Length
+                    list1.[0].Text rows.List1.Length rows.List2.Length colors.Length text.Length scenVm.Dots.Length)
+
     let private tests : Map<int, unit -> Outcome> =
         Map.ofList [
-            1, t1; 2, t2; 3, t3; 4, t4; 5, t5; 7, t7; 9, t9; 11, t11; 15, t15; 18, t18; 20, t20 ]
+            1, t1; 2, t2; 3, t3; 4, t4; 5, t5; 6, t6; 7, t7; 8, t8; 9, t9; 10, t10
+            11, t11; 12, t12; 13, t13; 14, t14; 15, t15; 16, t16; 17, t17; 18, t18; 19, t19; 20, t20 ]
 
     let runTo (out : IO.TextWriter) : int =
         let mutable passed = 0

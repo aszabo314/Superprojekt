@@ -34,6 +34,10 @@ module Constants =
     let FOV = 45.0
     [<Literal>]
     let UNREACHABLE_KEEP = 0.9
+    // Relative tolerance of "E reaches the target": the feasibility tolerance
+    // of the optimizer's repair step, applied wherever E is compared with Tgt.
+    [<Literal>]
+    let MET_TOL = 1e-6
 
 [<Struct>]
 type V3 =

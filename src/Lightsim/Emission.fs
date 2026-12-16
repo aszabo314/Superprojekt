@@ -57,3 +57,18 @@ module Emission =
         | Watt -> "W"
         | KwhYear -> "kWh/a"
         | EurYear -> "EUR/a"
+
+module Fmt =
+
+    let num (x : float) =
+        let a = abs x
+        if a >= 100.0 then sprintf "%.0f" x
+        elif a >= 10.0 then sprintf "%.1f" x
+        else sprintf "%.2f" x
+
+    let power (unit : PowerUnit) (watt : float) =
+        sprintf "%s %s" (num (Emission.convert unit watt)) (Emission.unitLabel unit)
+
+    let lx (x : float) = sprintf "%.0f lx" x
+
+    let pct (share : float) = sprintf "%.0f %%" (share * 100.0)

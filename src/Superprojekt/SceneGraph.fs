@@ -40,8 +40,6 @@ module SceneGraph =
     let private yColor = V4d(0.10, 0.72, 0.10, 1.0)
     let private zColor = V4d(0.15, 0.35, 0.90, 1.0)
 
-    // Origin cross + tick segments, anchored at `center` (render space — the first
-    // mesh's sensor position).
     let private originIndicator (view : aval<Trafo3d>) (proj : aval<Trafo3d>) (active : aval<bool>) (center : aval<V3d>) =
         let tickSegs (o : V3d) (color : V4d) (dir : V3d) (perpA : V3d) =
             let n = int (axisLength / tickSpacing)
@@ -132,33 +130,15 @@ module SceneGraph =
         (proj : aval<Trafo3d>)
         (model : AdaptiveModel) =
 
-        let loadFinished (name : string) =
-            env.Emit [ LoadFinished name ]
-
         // Sg.DepthMask is intentionally NEVER set: it is buggy in this
         // Aardvark/WebGL build and silently breaks the depth pipeline. Every node
         // writes depth from its shader; ordering is steered via Sg.DepthTest +
         // Sg.Pass alone. Cross + labels run in passOne (DepthTest.None) on top.
 
-        let meshScene  = MeshView.buildScene loadFinished model
-        // ONE coverage MRT render, shared by the footprint composite and the
-        // mesh shader's screen-space overlap gate.
-        let cov0, cov1, covTexel = OutlineView.coverageOffscreen info model view proj
-        let outlineScene = OutlineView.build info model view proj (cov0, cov1, covTexel)
-
-        // The cross + axis labels sit at the first mesh's origin (render space):
-        // its centroid-file world coordinate; empty → the render origin.
-        let crossCenter =
-            AVal.custom (fun t ->
-                match model.MeshNames.Content.GetValue t |> IndexList.toList with
-                | first :: _ ->
-                    let cc = model.CommonCentroid.GetValue t
-                    let world = Map.tryFind first (model.DatasetCentroids.GetValue t) |> Option.defaultValue cc
-                    RenderSpace.ofWorld cc (DatasetScale.forMesh (model.DatasetScales.GetValue t) first) world
-                | [] -> V3d.Zero)
-        let crossActive   = AVal.constant true
-        let cross         = originIndicator view proj crossActive crossCenter
-        let labels        = originLabels    view proj crossActive crossCenter
+        let crossCenter = AVal.constant V3d.Zero
+        let crossActive = AVal.constant true
+        let cross       = originIndicator view proj crossActive crossCenter
+        let labels      = originLabels    view proj crossActive crossCenter
 
         // Orbit-centre cue: a small ring+cross at the rotation centre, shown
         // only while the camera is MOVING (orbit drag, pan, zoom easing, fly-to).
@@ -210,10 +190,6 @@ module SceneGraph =
                 Sg.DepthTest (AVal.constant DepthTest.LessOrEqual)
                 Sg.BlendMode (AVal.constant BlendMode.Blend)
                 Sg.Uniform("ViewportSize", info.ViewportSize)
-                Sg.Uniform("Coverage0", cov0)
-                Sg.Uniform("Coverage1", cov1)
-                meshScene
-                outlineScene
                 cross
                 orbitCue
                 labels

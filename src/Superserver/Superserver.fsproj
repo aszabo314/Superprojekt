@@ -6,13 +6,12 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="paket.references" />
-    <Compile Include="MeshLoader.fs" />
-    <Compile Include="MeshCache.fs" />
     <Compile Include="QueryHandlers.fs" />
     <Compile Include="Handlers.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Lightsim\Lightsim.fsproj" />
     <ProjectReference Include="..\Superprojekt\Superprojekt.fsproj" />
   </ItemGroup>
   <PropertyGroup Condition="'$(Bundle)' == 'true'">

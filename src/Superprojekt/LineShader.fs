@@ -3,6 +3,14 @@ namespace Superprojekt
 open Aardvark.Base
 open Aardvark.Rendering
 
+module RenderPass =
+    let passMinusOne = RenderPass.main
+    let passZero = RenderPass.after "zero" RenderPassOrder.Arbitrary passMinusOne
+    let passOne = RenderPass.after "one" RenderPassOrder.Arbitrary passZero
+    // Deterministic layer above passOne (ordering within one pass is arbitrary):
+    // a core that must sit over its own passOne outline copies.
+    let passTwo = RenderPass.after "two" RenderPassOrder.Arbitrary passOne
+
 module Shader =
     open FShade
 
@@ -222,9 +230,8 @@ module Discs =
         member x.DiscUp    : V3f     = x?DiscUp
         member x.DiscMinR  : float32 = x?DiscMinR
         member x.DiscMaxR  : float32 = x?DiscMaxR
-        // Per-mesh-slot alpha (slot = display index, the OutlineMask
-        // convention; alpha in .X): hover/visibility fades move 32 floats
-        // instead of re-uploading every disc's vertices.
+        // Per-slot alpha (in .X): fades move 32 floats instead of
+        // re-uploading every disc's vertices.
         member x.DiscAlpha : Arr<N<32>, V4f> = x?DiscAlpha
 
     type Vertex = {
@@ -293,7 +300,7 @@ module Discs =
         buffers |> AVal.map (fun (_,_,_,_,a,_) -> ArrayBuffer a :> IBuffer),
         buffers |> AVal.map (fun (_,_,_,_,_,n) -> if n = 0 then 0 else n * segs * 3)
 
-    // dots = (centre in render space, colour, mesh display-index slot);
+    // dots = (centre in render space, colour, alpha slot);
     // minR/maxR clamp the screen-constant radius (render space); alphas =
     // per-slot visibility (missing slots read 1.0).
     let render (view : aval<Trafo3d>) (minR : aval<float>) (maxR : aval<float>)

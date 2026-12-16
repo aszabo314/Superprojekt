@@ -1,0 +1,8 @@
+{
+  "name": "lightdemo-tools",
+  "private": true,
+  "description": "Browser smoke test of the Light demonstrator",
+  "dependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

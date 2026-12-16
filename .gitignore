@@ -27,3 +27,6 @@ obj/
 **publish**
 !tools/publish-bundle.sh
 /tmp
+
+out/
+node_modules/

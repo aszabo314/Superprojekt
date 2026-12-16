@@ -1,41 +1,8 @@
 namespace Superprojekt
 
+open Aardworx.WebAssembly
 open Aardvark.Dom
 open Superprojekt
-
-module ServerActions =
-
-    let loadDataset (env : Env<Message>) (dataset : string) =
-        task {
-            try
-                let! cs = MeshData.fetchCentroids ApiConfig.apiBase.Value dataset
-                env.Emit [CentroidsLoaded cs]
-            with _ -> ()
-            try
-                // After CentroidsLoaded — its reset must not wipe these.
-                let! ss = MeshData.fetchSensors ApiConfig.apiBase.Value dataset
-                if ss.Length > 0 then env.Emit [SensorsLoaded ss]
-            with _ -> ()
-            try
-                let! bboxes = MeshData.fetchBboxes ApiConfig.apiBase.Value dataset
-                env.Emit [SceneBoundsLoaded bboxes]
-            with _ -> ()
-        } |> ignore
-
-    let init (env : Env<Message>) =
-        task {
-            try
-                let! datasets = MeshData.fetchDatasets ApiConfig.apiBase.Value
-                env.Emit [DatasetsLoaded datasets]
-                let! autoLoad =
-                    match ApiConfig.urlDataset.Value |> Option.filter (fun d -> datasets |> Array.contains d) with
-                    | Some d -> async { return d }
-                    | None -> MeshData.fetchDefaultDataset ApiConfig.apiBase.Value
-                if not (System.String.IsNullOrEmpty autoLoad) && datasets |> Array.contains autoLoad then
-                    env.Emit [SetActiveDataset autoLoad]
-                    loadDataset env autoLoad
-            with _ -> ()
-        } |> ignore
 
 // Debounce/generation state lives at module level, never in the model.
 module UpdateHelpers =
@@ -55,3 +22,16 @@ module UpdateHelpers =
             with _ -> ()
         } |> ignore
         { model with Toast = Some text }
+
+    let mutable private loadingDone = false
+
+    // The hidden marker the smoke and shader-precompile scripts wait for.
+    let markLoadingDone () =
+        if not loadingDone then
+            loadingDone <- true
+            let d = Window.Document.CreateElement("div")
+            d.Id <- "loading-done"
+            d.Style.Visibility <- "hidden"
+            d.Style.Position <- "fixed"
+            d.Style.PointerEvents <- "none"
+            Window.Document.Body.AppendChild(d) |> ignore

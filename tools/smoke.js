@@ -1,0 +1,115 @@
+// Browser smoke test. Usage: node tools/smoke.js [baseUrl] [caseName ...]
+// The server must be running. Screenshots go to out/smoke-<name>.png.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const cases = [
+  { name: 'shell', params: '' },
+];
+
+function findBrowser() {
+  if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
+  const cache = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome');
+  if (fs.existsSync(cache)) {
+    const builds = fs.readdirSync(cache).sort().reverse();
+    for (const b of builds) {
+      const candidates = [
+        path.join(cache, b, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+        path.join(cache, b, 'chrome-mac-x64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+        path.join(cache, b, 'chrome-linux64', 'chrome'),
+        path.join(cache, b, 'chrome-win64', 'chrome.exe'),
+      ];
+      for (const c of candidates) if (fs.existsSync(c)) return c;
+    }
+  }
+  const system = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  ];
+  for (const c of system) if (fs.existsSync(c)) return c;
+  return null;
+}
+
+function loadPuppeteer() {
+  try { return require('puppeteer-core'); } catch (e) { /* fall through */ }
+  try { return require('puppeteer'); } catch (e) { /* fall through */ }
+  return null;
+}
+
+async function runCase(browser, baseUrl, c, outDir) {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
+  const problems = [];
+  page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
+  page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+  page.on('requestfailed', r => problems.push('requestfailed: ' + r.url() + ' ' + (r.failure() ? r.failure().errorText : '')));
+  page.on('response', r => { if (r.status() >= 400) problems.push('http ' + r.status() + ': ' + r.url()); });
+  let detail = '';
+  try {
+    const url = baseUrl.replace(/\/$/, '') + '/' + (c.params ? '?' + c.params : '');
+    await page.goto(url, { waitUntil: 'load', timeout: 180000 });
+    await page.waitForFunction(() => document.querySelector('#loading-done') !== null, { timeout: 180000 });
+    // #status-busy does not exist in the bare shell; once it exists it must be empty.
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#status-busy');
+      return b === null || b.textContent.trim() === '';
+    }, { timeout: 180000 });
+    if (c.waitFor) await page.waitForFunction(c.waitFor, { timeout: 180000 });
+    await new Promise(r => setTimeout(r, c.settle || 1500));
+    if (/(^|&)bench=1/.test(c.params)) {
+      await page.waitForFunction(() => {
+        const b = document.querySelector('#bench');
+        return b !== null && b.textContent.trim() !== '';
+      }, { timeout: 180000 });
+      const ms = parseFloat(await page.$eval('#bench', e => e.textContent));
+      detail = 'bench=' + ms + 'ms';
+      if (!(ms <= 100)) problems.push('bench ' + ms + ' ms exceeds 100 ms');
+    }
+    if (c.read) {
+      for (const sel of c.read) {
+        const t = await page.$eval(sel, e => e.textContent.trim()).catch(() => '<missing>');
+        detail += (detail ? ' ' : '') + sel + '="' + t + '"';
+        if (t === '<missing>') problems.push('element missing: ' + sel);
+      }
+    }
+    await page.screenshot({ path: path.join(outDir, 'smoke-' + c.name + '.png') });
+  } catch (e) {
+    problems.push('exception: ' + e.message);
+    try { await page.screenshot({ path: path.join(outDir, 'smoke-' + c.name + '.png') }); } catch (e2) { /* ignore */ }
+  }
+  await page.close();
+  return { problems, detail };
+}
+
+(async () => {
+  const args = process.argv.slice(2);
+  const baseUrl = args.length > 0 && /^https?:/.test(args[0]) ? args.shift() : 'http://localhost:8002';
+  const selected = args.length > 0 ? cases.filter(c => args.includes(c.name)) : cases;
+  const outDir = path.join(__dirname, '..', 'out');
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const puppeteer = loadPuppeteer();
+  const exe = findBrowser();
+  if (!puppeteer || !exe) {
+    console.log('SMOKE NOT RUN: ' + (!puppeteer ? 'puppeteer-core is not installed (run `npm install` in tools/)' : 'no Chrome executable found'));
+    process.exit(2);
+  }
+  const browser = await puppeteer.launch({
+    executablePath: exe,
+    headless: true,
+    args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=default', '--window-size=1600,900'],
+  });
+  let passed = 0, failed = 0;
+  for (const c of selected) {
+    const r = await runCase(browser, baseUrl, c, outDir);
+    if (r.problems.length === 0) { passed++; console.log(c.name + ' PASS ' + r.detail); }
+    else { failed++; console.log(c.name + ' FAIL ' + r.detail + ' | ' + r.problems.slice(0, 6).join(' | ')); }
+  }
+  await browser.close();
+  console.log('SUMMARY passed=' + passed + ' failed=' + failed);
+  process.exit(failed === 0 ? 0 : 1);
+})();

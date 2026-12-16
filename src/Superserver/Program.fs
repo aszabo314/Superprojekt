@@ -19,7 +19,8 @@ let private openBrowser (url : string) =
 
 [<EntryPoint>]
 let main args =
-    Aardvark.Base.Aardvark.Init()
+    if args |> Array.contains "--selftest" then
+        exit (if Lightsim.SelfTest.run () = 0 then 0 else 1)
 #if BUNDLE
     // Content root = the single-file self-extraction dir (where wwwroot/ and
     // data/ land), never the launch cwd — a double-click cwd is arbitrary.

@@ -38,28 +38,16 @@ module GuiOverlays =
             model.Toast |> AVal.map (Option.defaultValue "")
         }
 
-    // Shown once the dataset list has landed empty.
-    let emptyHint (model : AdaptiveModel) =
-        div {
-            Class "empty-hint"
-            Primitives.showWhen ((model.DatasetsFetched, model.Datasets) ||> AVal.map2 (fun f ds -> f && List.isEmpty ds))
-            div { Class "eh-title"; "No datasets on the server" }
-            div { Class "eh-body"; "Add a dataset folder under src/Superserver/data/ and reload — README.md describes the layout." }
-        }
-
-    let scaleBar (model : AdaptiveModel) (viewportSize : aval<V2i>) =
+    let scaleBar (model : AdaptiveModel) (viewportSize : aval<V2i>) (fovYDeg : float) =
         let targetPx = 100.0
         let barInfo =
             AVal.custom (fun t ->
                 let radius = model.Camera.radius.GetValue t
                 let vp = viewportSize.GetValue t
-                let scale = DatasetScale.active (model.ActiveDataset.GetValue t) (model.DatasetScales.GetValue t)
                 let h = max 1 vp.Y
-                let verticalFov = 90.0 * Constant.RadiansPerDegree
-                let renderPerPixel = 2.0 * tan (verticalFov * 0.5) * radius / float h
-                let realAt100 = targetPx * renderPerPixel / scale
-                let nice = niceRoundDistance realAt100
-                let px = nice * scale / renderPerPixel
+                let metersPerPixel = 2.0 * tan (fovYDeg * 0.5 * Constant.RadiansPerDegree) * radius / float h
+                let nice = niceRoundDistance (targetPx * metersPerPixel)
+                let px = nice / metersPerPixel
                 let px = if System.Double.IsNaN px || System.Double.IsInfinity px then targetPx else max 10.0 (min (max 400.0 (2.0 * targetPx)) px)
                 px, formatMeters nice)
         let barPx = barInfo |> AVal.map fst
@@ -76,57 +64,15 @@ module GuiOverlays =
             div { Class "sb-label"; barLabel }
         }
 
-    // Bottom-centre colour legend of the Range heatmap, shown while any mesh
-    // paints it. The bar renderer takes any ramp: title, value range, 24
-    // colour stops, nice-step ticks.
-    let colorLegend (model : AdaptiveModel) =
-        let fmt (span : float) (v : float) =
-            if span < 0.095 then sprintf "%.0f mm" (v * 1000.0)
-            elif span < 0.95 then sprintf "%.0f cm" (v * 100.0)
-            elif span < 10.0 then sprintf "%.2f m" v
-            else sprintf "%.0f m" v
-        let heatRangeMaxA = MeshView.rangeMaxWorld model
-        let anyRangeOn =
-            model.MeshHeatmap |> AVal.map (Map.exists (fun _ h -> h = HeatRange))
-        let legendJsonCore =
-            AVal.custom (fun t ->
-                let m = max 1e-6 (heatRangeMaxA.GetValue t)
-                let title, vLo, vHi = "Range", 0.0, m
-                let colorAt (v : float) =
-                    let tt = clamp 0.0 1.0 (v / m)
-                    V3d(0.13, 0.40, 0.85) * (1.0 - tt) + V3d(0.86, 0.20, 0.15) * tt
-                let span = vHi - vLo
-                let hexAt (v : float) =
-                    let c = colorAt v
-                    let b (x : float) = byte (clamp 0.0 255.0 (x * 255.0))
-                    Primitives.c4bToHex (C4b(b c.X, b c.Y, b c.Z))
-                let stops =
-                    [ for i in 0 .. 23 -> sprintf "\"%s\"" (hexAt (vLo + span * float i / 23.0)) ]
-                    |> String.concat ","
-                // Nice-step ticks; ends carry the exact range values, so ticks that
-                // would collide with them (outer 12%) are dropped; the zero tick
-                // renders one line lower so it never overlaps an edge label.
-                let step = niceRoundDistance (span / 4.0)
-                let ticks =
-                    if step <= 0.0 || span <= 0.0 then []
-                    else
-                        [ for k in int (ceil (vLo / step)) .. int (floor (vHi / step)) do
-                            let v = float k * step
-                            let p = (v - vLo) / span
-                            if p > 0.12 && p < 0.88 then
-                                yield sprintf "{\"p\":%.4f,\"l\":\"%s\",\"z\":%d}" p (fmt span v) (if k = 0 then 1 else 0) ]
-                    |> String.concat ","
-                sprintf "{\"title\":\"%s\",\"min\":\"%s\",\"max\":\"%s\",\"stops\":[%s],\"ticks\":[%s]}"
-                    title (fmt span vLo) (fmt span vHi) stops ticks)
-        // Hidden legend ⇒ zero compute (showWhen only hides via CSS; the bind
-        // genuinely drops the data dependencies).
-        let legendJson = anyRangeOn |> AVal.bind (fun v -> if v then legendJsonCore else AVal.constant "{}")
+    // Colour legend bar. `json` = { title, min, max, stops: [colour], ticks: [{p,l,z}] };
+    // callers gate the json on `visible` (showWhen only hides via CSS).
+    let colorLegend (visible : aval<bool>) (json : aval<string>) =
         div {
             Class "color-legend"
-            Primitives.showWhen anyRangeOn
+            Primitives.showWhen visible
             div {
                 Class "cl-body"
-                legendJson |> AVal.map (fun json -> Some (Attribute("data-legend", json)))
+                json |> AVal.map (fun json -> Some (Attribute("data-legend", json)))
                 Primitives.observedRender "data-legend" "{}" [
                     "  if(!d.stops) return;"
                     "  var W = 240, BH = 12, H = 44, PAD = 6;"

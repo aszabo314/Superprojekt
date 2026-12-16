@@ -66,59 +66,6 @@ body.loaded { background: #f4f6f8; }
 
 .hidden { display: none !important; }
 
-/* ── Mesh identity: swatch · number · folder name ───────────────────── */
-
-.mesh-sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-.mesh-num { font-size: 10px; font-weight: 600; color: #334155; }
-/* The full server folder name — wraps, never truncates. */
-.mesh-name {
-    font-weight: 600; color: #0f172a; min-width: 0;
-    white-space: normal; word-break: break-word;
-}
-
-/* ── Tile strip: one top-down view per mesh down the right edge ─────── */
-
-/* --tilesw is written on <html> by the strip's resize handle. */
-.mesh-tiles {
-    position: fixed;
-    top: 32px; right: 0; bottom: 0;
-    width: var(--tilesw, 320px);
-    max-width: calc(100vw - 500px);
-    display: flex; flex-direction: column; gap: 2px;
-    padding-left: 6px;
-    overflow-y: auto;
-    background: #d7dce4;
-    border-left: 1px solid #d7dce4;
-    z-index: 900;
-}
-/* min-height 0: the flex automatic minimum would read the canvas's intrinsic
-   size (its width/height attributes, rewritten every rendered frame) and feed
-   the tile's height back into the next frame's attribute write — an unbounded
-   +1px/frame growth loop on fractional-dpr displays (Windows 125%/150%). */
-.mesh-tile { position: relative; flex: none; aspect-ratio: 3 / 2; min-width: 0; min-height: 0; cursor: pointer; }
-.mesh-tile.tile-iso { outline: 2px solid #1a56db; outline-offset: -2px; }
-.pane-chip {
-    position: absolute; top: 8px; left: 8px; z-index: 2;
-    display: flex; align-items: center; gap: 5px;
-    background: rgba(255, 255, 255, 0.92); border: 1px solid #d7dce4;
-    border-radius: 4px; padding: 3px 8px; font-size: 12px; font-weight: 600;
-    pointer-events: none;
-}
-.mesh-tile .pane-chip { max-width: calc(100% - 16px); }
-.tiles-head {
-    flex: none; display: flex; align-items: center; gap: 4px;
-    padding: 4px 4px 2px 4px;
-}
-.tiles-handle {
-    position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
-    cursor: ew-resize; z-index: 3; touch-action: none;
-}
-.tiles-handle:hover { background: rgba(26, 86, 219, 0.35); }
-.tile-rc { width: 100%; height: 100%; display: block; background: rgb(244, 246, 248); }
-/* The framework-inserted canvas is display:inline by default — the baseline
-   gap under it is the growth loop's increment (see .mesh-tile). */
-.tile-rc canvas { display: block; }
-
 /* ── Top bar ────────────────────────────────────────────────────────── */
 
 .top-bar {
@@ -133,6 +80,11 @@ body.loaded { background: #f4f6f8; }
     border-bottom: 1px solid #d7dce4;
     z-index: 1000;
     font-size: 12px;
+}
+
+.tb-title {
+    align-self: center; padding: 0 8px;
+    font-size: 13px; font-weight: 700; color: #0f172a; white-space: nowrap;
 }
 
 .tb-btn {
@@ -160,30 +112,11 @@ body.loaded { background: #f4f6f8; }
 .tb-btn-tiny:disabled { opacity: 0.45; cursor: default; }
 .tb-btn-tiny:disabled:hover { background: transparent; color: #475569; }
 
-/* One bordered group per cut slider (label · slider · value box), matching
-   the tb-btn chrome. */
-.tb-cut {
-    display: inline-flex; align-items: center;
-    border: 1px solid #c5cdd8; border-radius: 3px;
-    background: #ffffff; padding: 0 5px; margin-right: 4px;
-}
-.tb-cut .is { gap: 4px; padding: 0; }
-.tb-cut .is-label { min-width: 0; }
-.tb-cut .is-range { width: 90px; }
-.tb-cut .is-value { width: 34px; }
-
 .tb-right {
     margin-left: auto;
     display: flex; align-items: center; gap: 6px;
 }
 
-.tb-coord {
-    font-family: 'SF Mono', 'Monaco', monospace;
-    font-size: 12px; color: #334155;
-    white-space: nowrap;
-    align-self: center;
-}
-.tb-coord-w { color: #475569; }
 .tb-gear-wrap { position: relative; display: flex; }
 .tb-gear-popover {
     position: absolute; right: 0; top: 28px;
@@ -209,37 +142,11 @@ body.loaded { background: #f4f6f8; }
 .tb-gear-popover .ct:hover { background: #1e293b; }
 .tb-gear-popover .is-label,
 .tb-gear-popover .is-value-ro { color: #cbd5e1; }
-.tb-gear-popover .mesh-num,
-.tb-gear-popover .mesh-name { color: #e2e8f0; }
 .tb-sublabel { color: #94a3b8; white-space: nowrap; }
 .tb-gear-val {
     font-family: 'SF Mono', 'Monaco', monospace;
     font-size: 10px; color: #cbd5e1;
 }
-.tb-gear-mesh-info {
-    border-top: 1px solid #334155; padding: 4px 0; margin-bottom: 4px;
-    max-height: 120px; overflow-y: auto;
-}
-.tb-gear-mesh-row {
-    display: flex; gap: 8px; font-family: 'SF Mono', 'Monaco', monospace;
-    font-size: 10px; color: #cbd5e1; padding: 1px 0;
-}
-.tb-gear-mesh-name { flex: 0 0 140px; color: #60a5fa; }
-.tb-gear-mesh-coord { color: #cbd5e1; }
-.tb-cam-row { margin-bottom: 2px; }
-.tb-cam-lab {
-    flex: 0 0 auto; max-width: 150px; color: #60a5fa; font-size: 10px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tb-cam-val { flex: 1 1 auto; user-select: text; white-space: nowrap; }
-.tb-cam-copy { flex: none; padding: 0 5px; }
-
-.tb-mesh-popover { width: 370px; }
-.tb-vis-btn { flex: none; padding: 2px 6px; }
-.tb-vis-btn.tb-vis-off { color: #64748b; }
-.tb-mesh-modes { margin-left: auto; flex-shrink: 0; }
-.tb-mesh-modes .cbb-btn { padding: 1px 5px; font-size: 10px; line-height: 13px; }
-
 /* ── Toast ─────────────────────────────────────────────────────────── */
 
 .app-toast {
@@ -251,19 +158,6 @@ body.loaded { background: #f4f6f8; }
     pointer-events: none;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
 }
-
-/* ── Empty state ───────────────────────────────────────────────────── */
-
-.empty-hint {
-    position: fixed; left: 50%; top: 50%;
-    transform: translate(-50%, -50%);
-    max-width: 420px; padding: 16px 20px;
-    background: #ffffff; border: 1px solid #c5cdd8; border-radius: 6px;
-    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.15);
-    z-index: 200; text-align: center;
-}
-.eh-title { font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
-.eh-body { font-size: 12px; color: #475569; line-height: 1.5; }
 
 /* ── Primitives: CompactToggle ─────────────────────────────────────── */
 
@@ -377,10 +271,9 @@ body.loaded { background: #f4f6f8; }
 
 /* ── Orientation indicator ────────────────────────────────────────── */
 
-/* Sits left of the tile strip. */
 .orient-indicator {
     position: fixed;
-    right: calc(var(--tilesw, 320px) + 16px); bottom: 10px;
+    right: 16px; bottom: 10px;
     width: 60px; height: 60px;
     pointer-events: none; z-index: 100;
 }
@@ -400,11 +293,4 @@ body.loaded { background: #f4f6f8; }
     font-family: 'SF Mono', 'Monaco', monospace;
     font-size: 10px; color: #0f172a;
     text-align: center; margin-bottom: 1px;
-}
-
-/* ── Mobile ───────────────────────────────────────────────────────── */
-
-@media (max-width: 600px) {
-    .tb-gear-popover { width: calc(100vw - 16px); }
-    .tb-coord { font-size: 10px; }
 }

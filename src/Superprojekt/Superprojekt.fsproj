@@ -15,7 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="paket.references" />
-    <Compile Include="MeshData.fs" />
+    <Compile Include="Api.fs" />
     <Compile Include="Query.fs" />
     <Compile Include="CameraModel.fs" />
     <Compile Include="CameraModel.g.fs" />
@@ -27,11 +27,7 @@
     <Compile Include="Messages.fs" />
     <Compile Include="UpdateHelpers.fs" />
     <Compile Include="Update.fs" />
-    <Compile Include="MeshShaders.fs" />
-    <Compile Include="MeshView.fs" />
-    <Compile Include="OutlineView.fs" />
     <Compile Include="SceneGraph.fs" />
-    <Compile Include="GuiPanes.fs" />
     <Compile Include="GuiTopBar.fs" />
     <Compile Include="GuiOverlays.fs" />
     <Compile Include="View.fs" />
@@ -40,6 +36,10 @@
   </ItemGroup>
   
   
+  <ItemGroup>
+    <ProjectReference Include="..\Lightsim\Lightsim.fsproj" />
+  </ItemGroup>
+
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
     <Exec Command="dotnet fshadeaot &quot;$(ProjectDir)bin/$(ConfigurationName)/net8.0/Superprojekt.dll&quot; --verbose" />
   </Target>

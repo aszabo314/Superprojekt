@@ -125,63 +125,11 @@ module SceneGraph =
             @ labelNodes yColor V3d.OIO V3d.IOO textTrafoY
             @ labelNodes zColor V3d.OOI V3d.IOO textTrafoZ)
 
-    // Bbox edge outline of ONE mesh at its committed displayed pose — the gold
-    // root marker's builder (the root is never a peek's MOV).
-    let private bboxOutline (view : aval<Trafo3d>) (proj : aval<Trafo3d>) (active : aval<bool>)
-                            (model : AdaptiveModel)
-                            (nameAt : AdaptiveToken -> string option) (col : V4d) (width : float) =
-        let segs =
-            AVal.custom (fun t ->
-                match nameAt t with
-                | None -> [||]
-                | Some name ->
-                    match Map.tryFind name (model.MeshBounds.GetValue t) with
-                    | None -> [||]
-                    | Some box ->
-                        let cc = model.CommonCentroid.GetValue t
-                        let scale = DatasetScale.forMesh (model.DatasetScales.GetValue t) name
-                        let tr =
-                            match Map.tryFind name (model.ComposedPoses.GetValue t) with
-                            | Some s -> s
-                            | None -> Map.tryFind name (model.LoadTransforms.GetValue t) |> Option.defaultValue Trafo3d.Identity
-                        let corner (ix : int) (iy : int) (iz : int) =
-                            let w =
-                                V3d((if ix = 0 then box.Min.X else box.Max.X),
-                                    (if iy = 0 then box.Min.Y else box.Max.Y),
-                                    (if iz = 0 then box.Min.Z else box.Max.Z))
-                            tr.Forward.TransformPos (ScanPin.renderCentre cc scale w)
-                        let edges =
-                            [|
-                                (0,0,0),(1,0,0); (0,1,0),(1,1,0); (0,0,1),(1,0,1); (0,1,1),(1,1,1)
-                                (0,0,0),(0,1,0); (1,0,0),(1,1,0); (0,0,1),(0,1,1); (1,0,1),(1,1,1)
-                                (0,0,0),(0,0,1); (1,0,0),(1,0,1); (0,1,0),(0,1,1); (1,1,0),(1,1,1)
-                            |]
-                        edges |> Array.map (fun ((ax, ay, az), (bx, by, bz)) ->
-                            corner ax ay az, corner bx by bz, col, width))
-        sg {
-            Sg.Active active
-            Sg.View view
-            Sg.Proj proj
-            Sg.DepthTest (AVal.constant DepthTest.LessOrEqual)
-            Sg.BlendMode (AVal.constant BlendMode.Blend)
-            Sg.NoEvents
-            Lines.render segs
-        }
-
-    // Prominent reference-mesh marker: its bbox edges in gold (matching the
-    // survey tile ★), thick + bright so the reference is unmistakable in 3D.
-    let private referenceOutline view proj active (model : AdaptiveModel) =
-        bboxOutline view proj active model
-            (fun t -> (model.RegGraph.GetValue t).Root)
-            (V4d(Primitives.refGoldV3d, 0.95)) 2.5
-
     let build
         (env : Env<Message>)
         (info : Aardvark.Dom.RenderControlInfo)
         (view : aval<Trafo3d>)
         (proj : aval<Trafo3d>)
-        (fullscreenActive : aval<bool>)
-        (clipUniforms : aval<int * V4f * V4f>)
         (model : AdaptiveModel) =
 
         let loadFinished (name : string) =
@@ -192,38 +140,29 @@ module SceneGraph =
         // writes depth from its shader; ordering is steered via Sg.DepthTest +
         // Sg.Pass alone. Cross + labels run in passOne (DepthTest.None) on top.
 
-        let meshScene  = MeshView.buildScene loadFinished clipUniforms model
+        let meshScene  = MeshView.buildScene loadFinished model
         // ONE coverage MRT render, shared by the footprint composite and the
-        // mesh shader's matrix-hover overlap preview.
-        let cov0, cov1, covTexel = OutlineView.coverageOffscreen info model (AVal.constant true) view proj
+        // mesh shader's screen-space overlap gate.
+        let cov0, cov1, covTexel = OutlineView.coverageOffscreen info model view proj
         let outlineScene = OutlineView.build info model view proj (cov0, cov1, covTexel)
-        let ovOn, ovSelA0, ovSelA1, ovSelB0, ovSelB1 = MeshView.overlapPreviewUniforms model
-        let pinScene   = ScanPinScene.build env view proj fullscreenActive model
 
-        let notFullscreen = AVal.map not fullscreenActive
-        // The cross + axis labels sit at the first mesh's sensor position (render
-        // space): its origin = its centroid-file world coordinate; empty → origin.
+        // The cross + axis labels sit at the first mesh's origin (render space):
+        // its centroid-file world coordinate; empty → the render origin.
         let crossCenter =
             AVal.custom (fun t ->
                 match model.MeshNames.Content.GetValue t |> IndexList.toList with
                 | first :: _ ->
                     let cc = model.CommonCentroid.GetValue t
                     let world = Map.tryFind first (model.DatasetCentroids.GetValue t) |> Option.defaultValue cc
-                    ScanPin.renderCentre cc (DatasetScale.forMesh (model.DatasetScales.GetValue t) first) world
+                    RenderSpace.ofWorld cc (DatasetScale.forMesh (model.DatasetScales.GetValue t) first) world
                 | [] -> V3d.Zero)
-        let shotGated (flag : aval<bool>) =
-            (notFullscreen, model.ScreenshotMode, flag)
-            |||> AVal.map3 (fun nf shot on -> nf && (not shot || on))
-        let crossActive   = shotGated model.ShotOriginOn
+        let crossActive   = AVal.constant true
         let cross         = originIndicator view proj crossActive crossCenter
         let labels        = originLabels    view proj crossActive crossCenter
-        let refOutline    = referenceOutline view proj (shotGated model.ShotBoxOn) model
 
         // Orbit-centre cue: a small ring+cross at the rotation centre, shown
-        // whenever the camera is MOVING — an orbiting drag (easing target
-        // leads the pose), a held pan, a zoom easing, or a fly-to animation —
-        // and hidden the moment it is still. Screen-constant: eye distance =
-        // the orbit radius, so size ∝ radius reads constant.
+        // only while the camera is MOVING (orbit drag, pan, zoom easing, fly-to).
+        // Screen-constant: eye distance = the orbit radius, so size ∝ radius.
         let orbitCue =
             let active =
                 AVal.custom (fun t ->
@@ -256,7 +195,7 @@ module SceneGraph =
                         out.Add(c - V3d.OOI * (s * 1.5), c + V3d.OOI * (s * 1.5), col, w)) 0.9 1.6
                     out.ToArray())
             sg {
-                Sg.Active ((notFullscreen, active) ||> AVal.map2 (&&))
+                Sg.Active active
                 Sg.Pass RenderPass.passOne
                 Sg.DepthTest (AVal.constant DepthTest.None)
                 Sg.BlendMode (AVal.constant BlendMode.Blend)
@@ -273,16 +212,9 @@ module SceneGraph =
                 Sg.Uniform("ViewportSize", info.ViewportSize)
                 Sg.Uniform("Coverage0", cov0)
                 Sg.Uniform("Coverage1", cov1)
-                Sg.Uniform("OverlapPreview", ovOn)
-                Sg.Uniform("OverlapSelA0", ovSelA0)
-                Sg.Uniform("OverlapSelA1", ovSelA1)
-                Sg.Uniform("OverlapSelB0", ovSelB0)
-                Sg.Uniform("OverlapSelB1", ovSelB1)
                 meshScene
                 outlineScene
                 cross
-                pinScene
-                refOutline
                 orbitCue
                 labels
             }

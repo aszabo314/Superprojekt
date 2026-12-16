@@ -58,15 +58,6 @@ body.loaded { background: #f4f6f8; }
 
 /* ── Render canvas ──────────────────────────────────────────────────── */
 
-/* Gold = the reference root — ONE token family for every root marker so the
-   hue can't fork again. #E69F00 = the Okabe-Ito orange, excluded from the
-   mesh palette (Primitives.refGold is the F# mirror). */
-:root {
-    --ref-gold: #e69f00;
-    --ref-gold-dark: #a16207;
-    --ref-gold-pale: #f9e4bb;
-}
-
 .render-control {
     width: 100%;
     height: 100%;
@@ -75,11 +66,23 @@ body.loaded { background: #f4f6f8; }
 
 .hidden { display: none !important; }
 
-/* ── The mesh tile strip: right edge, persistent at every level ────── */
+/* ── Mesh identity: swatch · number · folder name ───────────────────── */
+
+.mesh-sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.mesh-num { font-size: 10px; font-weight: 600; color: #334155; }
+/* The full server folder name — wraps, never truncates. */
+.mesh-name {
+    font-weight: 600; color: #0f172a; min-width: 0;
+    white-space: normal; word-break: break-word;
+}
+
+/* ── Tile strip: one top-down view per mesh down the right edge ─────── */
+
+/* --tilesw is written on <html> by the strip's resize handle. */
 .mesh-tiles {
     position: fixed;
     top: 32px; right: 0; bottom: 0;
-    width: 600px;
+    width: var(--tilesw, 320px);
     max-width: calc(100vw - 500px);
     display: flex; flex-direction: column; gap: 2px;
     padding-left: 6px;
@@ -93,28 +96,7 @@ body.loaded { background: #f4f6f8; }
    the tile's height back into the next frame's attribute write — an unbounded
    +1px/frame growth loop on fractional-dpr displays (Windows 125%/150%). */
 .mesh-tile { position: relative; flex: none; aspect-ratio: 3 / 2; min-width: 0; min-height: 0; cursor: pointer; }
-/* Off-scope tiles leave the flow but keep their size: visibility, NOT
-   display — a collapsed render control loses its viewport. */
-.mesh-tile.tile-off {
-    position: absolute; left: 6px; right: 0; top: 0;
-    visibility: hidden; pointer-events: none;
-}
-/* The isolate lock. */
 .mesh-tile.tile-iso { outline: 2px solid #1a56db; outline-offset: -2px; }
-/* Armed correspondence pick: the pick is valid in exactly ONE tile — the
-   other is veiled AND inert (the A9 scrim scoped to the strip; veil weaker
-   than A9's .5 so the exempt sibling mark reads through). */
-.mesh-tile.tile-pick-off { pointer-events: none; }
-.mesh-tile.tile-pick-off::after {
-    content: ''; position: absolute; inset: 0;
-    background: rgba(15, 23, 42, 0.45); z-index: 5;
-}
-.mesh-tile.tile-pick-on {
-    outline: 2px solid #ffffff; outline-offset: -2px;
-    box-shadow: 0 0 10px 3px rgba(26, 86, 219, 0.8);
-}
-/* An armed pick turns every view into a pick surface. */
-.mesh-tile.tile-armed { cursor: crosshair; }
 .pane-chip {
     position: absolute; top: 8px; left: 8px; z-index: 2;
     display: flex; align-items: center; gap: 5px;
@@ -122,33 +104,16 @@ body.loaded { background: #f4f6f8; }
     border-radius: 4px; padding: 3px 8px; font-size: 12px; font-weight: 600;
     pointer-events: none;
 }
-/* The FULL server folder name — wraps, never truncates. */
-.pmx-name {
-    font-weight: 600; color: #0f172a; min-width: 0;
-    white-space: normal; word-break: break-word;
-}
-/* The strip's orientation controls (align-to-view / north-up reset). */
+.mesh-tile .pane-chip { max-width: calc(100% - 16px); }
 .tiles-head {
     flex: none; display: flex; align-items: center; gap: 4px;
     padding: 4px 4px 2px 4px;
 }
-
-/* Pick-value tooltip (the hovered sample's exact value) riding its 3D point. */
-.pick-tip {
-    position: fixed; z-index: 940;
-    transform: translate(10px, -50%);
-    background: rgba(15, 23, 42, 0.92); color: #ffffff;
-    padding: 2px 7px; border-radius: 3px;
-    font-size: 11px; font-family: 'SF Mono', Monaco, monospace;
-    pointer-events: none; white-space: nowrap;
-}
-
 .tiles-handle {
     position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
     cursor: ew-resize; z-index: 3; touch-action: none;
 }
 .tiles-handle:hover { background: rgba(26, 86, 219, 0.35); }
-.mesh-tile .pane-chip { max-width: calc(100% - 16px); }
 .tile-rc { width: 100%; height: 100%; display: block; background: rgb(244, 246, 248); }
 /* The framework-inserted canvas is display:inline by default — the baseline
    gap under it is the growth loop's increment (see .mesh-tile). */
@@ -185,9 +150,6 @@ body.loaded { background: #f4f6f8; }
 }
 .tb-btn-active:hover { background: #1447ba; }
 
-.tb-ct { display: flex; }
-.tb-ct .ct { white-space: nowrap; padding: 2px 6px; font-weight: 600; }
-
 .tb-btn-tiny {
     height: 24px; width: 24px; padding: 0;
     background: transparent; border: 1px solid #c5cdd8;
@@ -198,180 +160,85 @@ body.loaded { background: #f4f6f8; }
 .tb-btn-tiny:disabled { opacity: 0.45; cursor: default; }
 .tb-btn-tiny:disabled:hover { background: transparent; color: #475569; }
 
-/* ── Left column: the navigator rail + the floating inspection panel.
-   ONE right-edge handle resizes the whole column (--leftw; the home level
-   keeps its own width in --lefthomew) — the left-side mirror of the tile
-   strip's handle. ── */
-.left-col {
-    position: fixed;
-    top: 32px; left: 0;
-    width: var(--leftw, 256px);
-    max-height: calc(100vh - 44px);
-    display: flex; flex-direction: column; gap: 8px;
-    z-index: 998;
-    pointer-events: none;
+/* One bordered group per cut slider (label · slider · value box), matching
+   the tb-btn chrome. */
+.tb-cut {
+    display: inline-flex; align-items: center;
+    border: 1px solid #c5cdd8; border-radius: 3px;
+    background: #ffffff; padding: 0 5px; margin-right: 4px;
 }
-.left-col > * { pointer-events: auto; }
-.left-handle {
-    position: absolute; right: 0; top: 0; bottom: 0; width: 6px;
-    cursor: ew-resize; z-index: 3; touch-action: none;
-}
-.left-handle:hover { background: rgba(26, 86, 219, 0.35); }
-/* Visible grip: the resize bars must read as draggable at first glance. */
-.left-handle::after, .tiles-handle::after {
-    content: ''; position: absolute; top: 50%; left: 50%;
-    width: 4px; height: 44px; transform: translate(-50%, -50%);
-    border-radius: 2px; background: #94a3b8;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
-}
-.left-handle:hover::after, .tiles-handle:hover::after { background: #1a56db; }
-.workflow-rail {
-    position: relative;
-    width: 100%;
-    max-height: calc(100vh - 260px);
-    flex: none;
-    display: flex; flex-direction: column;
-    background: #ffffff;
-    border-right: 1px solid #d7dce4;
-    border-bottom: 1px solid #d7dce4;
-    box-shadow: 2px 2px 8px rgba(0,0,0,0.06);
-    overflow-y: auto;
-    font-size: 12px;
-}
-/* The docked inspection toolbox (Pair + Pin): below the rail, collapsible
-   to its thin header edge. Width rides the column (the shared left handle);
-   the handle keeps --charth on the dock (chart grows aspect-true, clamps at
-   the viewport bottom). */
-.inspect-dock {
-    position: relative;
-    width: 100%;
-    flex: none;
-    background: #ffffff;
-    border-right: 1px solid #d7dce4;
-    border-bottom: 1px solid #d7dce4;
-    box-shadow: 2px 2px 8px rgba(0,0,0,0.06);
-    font-size: 12px;
-    display: flex; flex-direction: column;
-    min-height: 0;
-}
-.inspect-dock-head {
+.tb-cut .is { gap: 4px; padding: 0; }
+.tb-cut .is-label { min-width: 0; }
+.tb-cut .is-range { width: 90px; }
+.tb-cut .is-value { width: 34px; }
+
+.tb-right {
+    margin-left: auto;
     display: flex; align-items: center; gap: 6px;
-    padding: 4px 8px;
-    background: #f8fafc;
-    border-bottom: 1px solid #e6eaf0;
-    cursor: pointer; user-select: none;
-    flex: none;
 }
-.inspect-dock-head:hover { background: #eef2f6; }
-.inspect-dock-caret { color: #64748b; font-size: 10px; width: 10px; }
-.inspect-dock-body { padding: 8px 10px; overflow-y: auto; min-height: 0; }
-/* The reaching-behaviour session log — a top-right popover beside the
-   debug menu (dark tb-gear-popover chrome). */
-.tb-log-popover { width: 360px; }
-.log-head { display: flex; align-items: center; gap: 6px; width: 100%; }
-.log-export { flex: none; margin-left: auto; }
-.log-rows {
-    padding: 4px 8px 8px;
-    display: flex; flex-direction: column; gap: 1px;
-    max-height: 320px; overflow-y: auto;
-    font-size: 11px;
-}
-.log-row { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.log-time { font-family: 'SF Mono', Monaco, monospace; color: #94a3b8; flex: none; }
-.log-src { font-weight: 700; color: #cbd5e1; flex: none; width: 42px; }
-.log-act { color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The guided-placement step alert — fixed top-centre, accent-filled so it
-   reads as THE instruction; sits above the armed veil and is deliberately
-   not dimmed by it. */
-.place-banner {
-    position: fixed; top: 40px; left: 50%; transform: translateX(-50%);
-    z-index: 1200;
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
-    background: #1a56db; border-radius: 6px;
-    padding: 8px 18px;
-    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.4);
-    pointer-events: none;
+.tb-coord {
+    font-family: 'SF Mono', 'Monaco', monospace;
+    font-size: 12px; color: #334155;
+    white-space: nowrap;
+    align-self: center;
 }
-.pb-title { font-size: 14px; font-weight: 700; color: #ffffff; }
-.pb-hint { font-size: 11px; color: #dbe6fb; }
-.rail-body { padding: 8px 10px; border-bottom: 1px solid #e6eaf0; background: #fff; }
+.tb-coord-w { color: #475569; }
+.tb-gear-wrap { position: relative; display: flex; }
+.tb-gear-popover {
+    position: absolute; right: 0; top: 28px;
+    width: 400px; max-height: 320px; overflow-y: auto;
+    background: #0f172a; color: #e2e8f0;
+    border: 1px solid #334155; border-radius: 3px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    padding: 8px; font-size: 11px;
+    z-index: 1001;
+}
+.tb-gear-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.tb-gear-btn-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.tb-gear-btn {
+    background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+    border-radius: 2px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+}
+.tb-gear-btn:hover { background: #334155; }
+.tb-gear-btn.active { background: #1a56db; color: #ffffff; border-color: #1a56db; }
+.tb-gear-row .cbb-btn { background: #1e293b; color: #cbd5e1; border-color: #334155; }
+.tb-gear-row .cbb-btn:hover { background: #334155; }
+.tb-gear-row .cbb-btn-active { background: #1a56db !important; color: #ffffff !important; }
+.tb-gear-popover .ct { white-space: nowrap; }
+.tb-gear-popover .ct:hover { background: #1e293b; }
+.tb-gear-popover .is-label,
+.tb-gear-popover .is-value-ro { color: #cbd5e1; }
+.tb-gear-popover .mesh-num,
+.tb-gear-popover .mesh-name { color: #e2e8f0; }
+.tb-sublabel { color: #94a3b8; white-space: nowrap; }
+.tb-gear-val {
+    font-family: 'SF Mono', 'Monaco', monospace;
+    font-size: 10px; color: #cbd5e1;
+}
+.tb-gear-mesh-info {
+    border-top: 1px solid #334155; padding: 4px 0; margin-bottom: 4px;
+    max-height: 120px; overflow-y: auto;
+}
+.tb-gear-mesh-row {
+    display: flex; gap: 8px; font-family: 'SF Mono', 'Monaco', monospace;
+    font-size: 10px; color: #cbd5e1; padding: 1px 0;
+}
+.tb-gear-mesh-name { flex: 0 0 140px; color: #60a5fa; }
+.tb-gear-mesh-coord { color: #cbd5e1; }
+.tb-cam-row { margin-bottom: 2px; }
+.tb-cam-lab {
+    flex: 0 0 auto; max-width: 150px; color: #60a5fa; font-size: 10px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tb-cam-val { flex: 1 1 auto; user-select: text; white-space: nowrap; }
+.tb-cam-copy { flex: none; padding: 0 5px; }
 
-/* ── The home stage: matrix ‖ tree, co-equal navigators (equal flex,
-   identical chrome — parity is the experiment, keep neither dominant). ── */
-.left-col.left-col-home { width: var(--lefthomew, 380px); max-width: calc(100vw - 500px); }
-.home-stage { display: flex; gap: 8px; align-items: stretch; }
-.home-nav {
-    flex: 1 1 0; min-width: 0;
-    display: flex; flex-direction: column;
-    /* One shared, clearly visible frame — the tree and the matrix must read
-       as equal peer controls (neither dominates). */
-    border: 2px solid #94a3b8; border-radius: 4px; background: #ffffff;
-}
-.home-nav-head { padding: 3px 8px; background: #f8fafc; border-bottom: 1px solid #e6eaf0; flex: none; }
-.home-nav-body { padding: 4px; overflow: auto; min-height: 0; }
-.tree-canvas { overflow: auto; }
-.tree-bridge { display: none; }
-.ck-auto-bridge { display: none; }
-/* The finished ribbon — a mark ON the tree, derived from the spanned state
-   (disconnecting clears it by itself). */
-.tree-ribbon {
-    display: flex; align-items: center; gap: 8px;
-    background: #ecfdf5; border: 1px solid #15803d; border-radius: 4px;
-    padding: 4px 8px; margin-bottom: 4px;
-}
-.tree-ribbon-text { font-size: 11px; font-weight: 700; color: #15803d; }
-.tree-ribbon-btn { background: #1a56db; border-color: #1a56db; color: #ffffff; }
-.tree-ribbon-btn:hover { background: #1447ba; }
-/* The loop modal's specifics: the named pair, the embedded tree preview. */
-.lm-meshes { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.loop-tree {
-    background: #f8fafc; border: 1px solid #e6eaf0; border-radius: 4px;
-    padding: 4px; max-height: 220px; overflow: auto;
-}
-.lm-treehint { font-size: 9px; color: #64748b; text-align: center; }
-/* Per-mesh intrinsic error-viz switches (the top-bar mesh menu) — compact, right-aligned. */
-.rail-mesh-modes { margin-left: auto; flex-shrink: 0; }
-.rail-mesh-modes .cbb-btn { padding: 1px 5px; font-size: 10px; line-height: 13px; }
-.rail-btn {
-    padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 4px;
-    background: #f1f5f9; color: #0f172a; cursor: pointer; font-size: 12px;
-}
-.rail-btn:hover { background: #e2e8f0; }
-.rail-btn:disabled { opacity: 0.5; cursor: default; }
-.rail-btn-active { background: #1a56db; border-color: #1a56db; color: #fff; }
-.rail-isolate { margin-left: 8px; border-radius: 3px; }
-
-/* The four-stop focus rail: Setup · Matrix · Pair · Pin. */
-.rail-levels {
-    display: flex; flex: none;
-    border-bottom: 1px solid #d7dce4;
-    background: #f8fafc;
-}
-.rail-stop {
-    flex: 1 1 0; padding: 6px 0;
-    border: none; border-right: 1px solid #e6eaf0; border-radius: 0;
-    background: transparent; color: #334155;
-    font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.rail-stop:last-child { border-right: none; }
-.rail-stop:hover:not(:disabled):not(.rail-btn-active) { background: #e2e8f0; }
-.rail-stop:disabled { color: #b6c0cd; cursor: default; }
-.rail-stop.rail-btn-active { background: #1a56db; color: #fff; }
-
-.lp-sublabel { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
-
-
-/* ── Mini button ───────────────────────────────────────────────────── */
-
-.mb {
-    background: transparent; border: none;
-    width: 20px; height: 18px; padding: 0;
-    font-size: 11px; cursor: pointer;
-    color: #94a3b8; border-radius: 2px;
-    flex-shrink: 0;
-}
-.mb:hover { background: #e2e8f0; color: #0f172a; }
+.tb-mesh-popover { width: 370px; }
+.tb-vis-btn { flex: none; padding: 2px 6px; }
+.tb-vis-btn.tb-vis-off { color: #64748b; }
+.tb-mesh-modes { margin-left: auto; flex-shrink: 0; }
+.tb-mesh-modes .cbb-btn { padding: 1px 5px; font-size: 10px; line-height: 13px; }
 
 /* ── Toast ─────────────────────────────────────────────────────────── */
 
@@ -384,6 +251,19 @@ body.loaded { background: #f4f6f8; }
     pointer-events: none;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
 }
+
+/* ── Empty state ───────────────────────────────────────────────────── */
+
+.empty-hint {
+    position: fixed; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    max-width: 420px; padding: 16px 20px;
+    background: #ffffff; border: 1px solid #c5cdd8; border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.15);
+    z-index: 200; text-align: center;
+}
+.eh-title { font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
+.eh-body { font-size: 12px; color: #475569; line-height: 1.5; }
 
 /* ── Primitives: CompactToggle ─────────────────────────────────────── */
 
@@ -407,6 +287,7 @@ body.loaded { background: #f4f6f8; }
     color: #ffffff; font-size: 11px; font-weight: 700; line-height: 1;
 }
 .ct-on .ct-box { background: #1a56db; border-color: #1a56db; }
+
 /* ── Primitives: InlineSlider ──────────────────────────────────────── */
 
 .is {
@@ -467,140 +348,6 @@ body.loaded { background: #f4f6f8; }
     box-shadow: inset 0 1px 2px rgba(0,0,0,0.15);
 }
 
-/* ── Top bar: right-side cluster, coord, gear flyout ─────────────── */
-
-.tb-right {
-    margin-left: auto;
-    display: flex; align-items: center; gap: 6px;
-}
-/* User-study mode (/study): loud phase banner; the debug buttons fade to
-   ghost chrome — still clickable, a gear-menu dataset switch is the exit. */
-.tb-study {
-    display: flex; align-items: center; gap: 8px;
-    height: 26px; padding: 0 10px;
-    background: #e8effc; border: 1px solid #1a56db; border-radius: 4px;
-}
-.tb-study-text { color: #123c98; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.tb-study-start { background: #1a56db; border-color: #1447ba; color: #ffffff; }
-.tb-study-start:hover { background: #1447ba; }
-.tb-right.study-on .tb-btn-tiny { color: #cdd3da; border-color: #eceef2; background: #ffffff; }
-.tb-right.study-on .tb-btn-tiny:hover { background: #f6f7f9; color: #aab2bc; }
-
-.tb-coord {
-    font-family: 'SF Mono', 'Monaco', monospace;
-    font-size: 12px; color: #334155;
-    white-space: nowrap;
-    align-self: center;
-}
-.tb-coord-w { color: #475569; }
-.tb-gear-wrap { position: relative; display: flex; }
-.tb-gear-popover {
-    position: absolute; right: 0; top: 28px;
-    width: 400px; max-height: 320px; overflow-y: auto;
-    background: #0f172a; color: #e2e8f0;
-    border: 1px solid #334155; border-radius: 3px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-    padding: 8px; font-size: 11px;
-    z-index: 1001;
-}
-.tb-gear-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.tb-gear-btn-row { display: flex; gap: 6px; margin-left: auto; }
-.tb-gear-btn {
-    background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
-    border-radius: 2px; padding: 2px 8px; font-size: 11px; cursor: pointer;
-}
-.tb-gear-btn:hover { background: #334155; }
-.tb-gear-btn.active { background: #1a56db; color: #ffffff; border-color: #1a56db; }
-.tb-gear-row .cbb-btn { background: #1e293b; color: #cbd5e1; border-color: #334155; }
-.tb-gear-row .cbb-btn:hover { background: #334155; }
-.tb-gear-row .cbb-btn-active { background: #1a56db !important; color: #ffffff !important; }
-.tb-gear-row .lp-sublabel { color: #94a3b8; }
-.tb-gear-val {
-    font-family: 'SF Mono', 'Monaco', monospace;
-    font-size: 10px; color: #cbd5e1;
-}
-/* Data-state checkpoints (the ⚙ menu). */
-.tb-ck-input {
-    flex: 1 1 auto; min-width: 0;
-    background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
-    border-radius: 2px; padding: 2px 6px; font-size: 11px;
-}
-.tb-ck-row { margin-bottom: 2px; }
-.tb-ck-name {
-    flex: 1 1 auto; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tb-gear-mesh-info {
-    border-top: 1px solid #334155; padding: 4px 0; margin-bottom: 4px;
-    max-height: 120px; overflow-y: auto;
-}
-.tb-gear-mesh-row {
-    display: flex; gap: 8px; font-family: 'SF Mono', 'Monaco', monospace;
-    font-size: 10px; color: #cbd5e1; padding: 1px 0;
-}
-.tb-gear-mesh-name { flex: 0 0 140px; color: #60a5fa; }
-.tb-gear-mesh-coord { color: #cbd5e1; }
-
-/* The camera readout (⚙ menu, sensor-centre reconstruction). */
-.tb-cam-row { margin-bottom: 2px; }
-.tb-cam-lab {
-    flex: 0 0 auto; max-width: 150px; color: #60a5fa; font-size: 10px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tb-cam-val { flex: 1 1 auto; user-select: text; white-space: nowrap; }
-.tb-cam-copy { flex: none; padding: 0 5px; }
-
-/* The hidden mesh menu (reference root + per-mesh render toggles). */
-.tb-mesh-popover { width: 370px; }
-.tb-gear-popover .pmx-num { color: #e2e8f0; }
-.tb-ref-btn { white-space: nowrap; flex: none; }
-
-.tb-vis-btn { flex: none; padding: 2px 6px; }
-.tb-vis-btn.tb-vis-off { color: #64748b; }
-
-/* The camera-path editor (▷ menu). */
-.tb-path-popover { width: 500px; }
-.cp-remote { display: none; }
-.tb-path-rows { max-height: 220px; overflow-y: auto; }
-.tb-path-row { margin-bottom: 3px; }
-.tb-path-seg { display: flex; align-items: center; gap: 4px; }
-.tb-path-start { color: #94a3b8; font-size: 10px; }
-.tb-path-sec {
-    width: 46px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
-    border-radius: 2px; padding: 2px 4px; font-size: 11px;
-}
-.tb-path-unit, .tb-path-hidden, .tb-path-hint { color: #94a3b8; font-size: 10px; }
-.tb-path-hidden { white-space: nowrap; }
-
-/* The near/far cut sliders: each ONE bordered group (label · slider ·
-   value box) matching the tb-btn chrome, without the loose inner gaps. */
-.tb-cut {
-    display: inline-flex; align-items: center;
-    border: 1px solid #c5cdd8; border-radius: 3px;
-    background: #ffffff; padding: 0 5px; margin-right: 4px;
-}
-.tb-cut .is { gap: 4px; padding: 0; }
-.tb-cut .is-label { min-width: 0; }
-.tb-cut .is-range { width: 90px; }
-.tb-cut .is-value { width: 34px; }
-/* The hold-to-peek button pair. */
-.tb-peeks { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
-.tb-peek { position: relative; user-select: none; -webkit-user-select: none; touch-action: none; }
-/* Held feedback: highlight ring + a "peeking" chip below the button — the
-   chip is out of layout so the hold never shifts the bar. */
-.tb-peek.tb-btn-active {
-    box-shadow: inset 0 1px 2px rgba(0,0,0,0.15), 0 0 0 2px #8ab0f8;
-}
-.tb-peek.tb-btn-active::after {
-    content: "peeking";
-    position: absolute; top: calc(100% + 6px); left: 50%;
-    transform: translateX(-50%);
-    background: #1a56db; color: #ffffff;
-    font-size: 10px; font-weight: 600; line-height: 1;
-    padding: 3px 7px; border-radius: 3px;
-    white-space: nowrap; pointer-events: none; z-index: 1500;
-}
-
 /* ── Scale bar ────────────────────────────────────────────────────── */
 
 .scale-bar {
@@ -630,14 +377,15 @@ body.loaded { background: #f4f6f8; }
 
 /* ── Orientation indicator ────────────────────────────────────────── */
 
+/* Sits left of the tile strip. */
 .orient-indicator {
     position: fixed;
-    right: 10px; bottom: 10px;
+    right: calc(var(--tilesw, 320px) + 16px); bottom: 10px;
     width: 60px; height: 60px;
     pointer-events: none; z-index: 100;
 }
 
-/* ── Colormap legend (Inspect) ────────────────────────────────────── */
+/* ── Colour legend ────────────────────────────────────────────────── */
 
 .color-legend {
     position: fixed;
@@ -659,363 +407,4 @@ body.loaded { background: #f4f6f8; }
 @media (max-width: 600px) {
     .tb-gear-popover { width: calc(100vw - 16px); }
     .tb-coord { font-size: 10px; }
-}
-/* fit-content: the boot fit-zoom measures the natural width (a block flex
-   column would report the panel width instead). */
-.pmx { display: flex; flex-direction: column; gap: 3px; padding: 4px 2px; width: fit-content; }
-.pmx-row { display: flex; gap: 3px; align-items: center; }
-.pmx-rowhead { width: 36px; display: flex; align-items: center; gap: 3px; flex: none; }
-.pmx-colhead { width: 22px; display: flex; align-items: center; justify-content: center; gap: 2px; flex: none; }
-.pmx-sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-.pmx-num { font-size: 10px; font-weight: 600; color: #334155; }
-.pmx-cell { width: 22px; height: 22px; border-radius: 3px; flex: none; box-sizing: border-box; }
-.pmx-void { visibility: hidden; }
-/* Diagonal = cosmetic self-pair placeholders: inert disabled cells with a slash. */
-.pmx-diag {
-    background: #f4f6f8;
-    border: 1px dashed #cbd5e1;
-    background-image: linear-gradient(45deg, transparent 46%, #cbd5e1 46%, #cbd5e1 54%, transparent 54%);
-}
-.pmx-imp { background: #eef1f4; }
-.pmx-pos { background: #ffffff; border: 1.5px solid #94a3b8; cursor: pointer; }
-/* Tree-redundant possible cell: the tree already connects both meshes — a
-   borderless faint hint, so the tree-COMPLETING cells stand out. */
-.pmx-redundant { border: none; background: #f2f5f8; opacity: 0.55; }
-.pmx-reg { border: 1px solid #0f172a; cursor: pointer; }
-.pmx-imp:hover, .pmx-pos:hover, .pmx-reg:hover { outline: 2px solid #1a56db; outline-offset: -1px; }
-/* The remembered pair selection — persists while surveying other levels. */
-.pmx-sel { outline: 2px solid #1a56db; outline-offset: -1px; box-shadow: 0 0 0 2px rgba(26, 86, 219, 0.35); }
-/* Gold = the reference root, readable straight off the matrix heads. */
-.pmx-head-root { background: var(--ref-gold-pale); box-shadow: inset 0 0 0 1px var(--ref-gold-dark); border-radius: 3px; }
-.pmx-head-hover { outline: 2px solid #1a56db; outline-offset: -1px; border-radius: 3px; }
-.pmx-cell.pmx-cellhover { outline: 2px solid #60a5fa; outline-offset: -1px; }
-.setup-ref-on { background: var(--ref-gold-pale); border-color: var(--ref-gold-dark); color: var(--ref-gold-dark); font-weight: 600; }
-.setup-ref-on:hover { background: var(--ref-gold-pale); }
-.pmx-root-star { color: var(--ref-gold-dark); font-size: 12px; width: 14px; text-align: center; }
-
-/* ── Cell-workspace (one pair): persistent A↔B header + per-pair toolkit. */
-.cw { display: flex; flex-direction: column; gap: 6px; }
-.cw-head { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
-.cw-chip { display: flex; align-items: center; gap: 4px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; background: #ffffff; min-width: 0; }
-.cw-link { color: #64748b; font-weight: 700; flex: none; }
-.cw-state { font-size: 10px; color: #64748b; padding: 0 2px; }
-.cw-tools { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.cw-draft { display: flex; align-items: center; gap: 6px; padding: 3px 0; flex-wrap: wrap; }
-.cw-cue { font-size: 10px; color: #64748b; font-family: 'SF Mono', Monaco, monospace; }
-.cw-commit:not([disabled]) { border-color: #15803d; color: #15803d; }
-.cw-abort { color: #b91c1c; }
-/* The pair panel reads as its sequence: New pin → list → remaining → steps. */
-.cw-newpin {
-    background: #1a56db; border: 1px solid #1a56db; color: #ffffff;
-    font-weight: 700; padding: 6px 10px;
-    box-shadow: 0 2px 6px rgba(26, 86, 219, 0.3);
-}
-.cw-newpin:hover { background: #1447ba; }
-.cw-pins { display: flex; flex-direction: column; gap: 3px; padding-top: 4px; }
-/* Bordered rows; the BODY is inert (hover highlights the pin in 3D and the
-   histogram) — only the three buttons act. */
-.cw-pin-row {
-    display: flex; align-items: center; gap: 6px; padding: 3px 6px;
-    border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;
-}
-.cw-pin-row:hover { background: #eef2f6; border-color: #94a3b8; }
-/* The chosen pin (enables the Pin stop; remembered on re-entry). */
-.cw-pin-sel { background: #e8effc; box-shadow: inset 2px 0 0 #1a56db; }
-.cw-pin-sel:hover { background: #e0eafa; }
-.cw-pin-name { font-size: 11px; font-weight: 700; color: #292524; flex: 1; }
-.cw-pin-btn { border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; padding: 1px 6px; }
-.cw-pin-btn:hover { background: #e8effc; border-color: #1a56db; }
-.cw-pin-row .mb {
-    display: inline-flex; align-items: center; justify-content: center;
-    box-sizing: border-box; width: 24px; height: 22px; padding: 0; font-size: 15px; line-height: 1;
-}
-.cw-edit { font-size: 10px; }
-.cw-del { border: 1px solid #fca5a5; border-radius: 4px; background: #fef2f2; color: #b91c1c; padding: 1px 6px; }
-.cw-del:hover { background: #fee2e2; border-color: #b91c1c; }
-/* The open-at-Pin-level button: the blue clickable scheme (the row's
-   primary navigation), last in the row. */
-.cw-goto { border-color: #1a56db; background: #e8effc; color: #1a56db; font-weight: 700; }
-.cw-goto:hover { background: #1a56db; border-color: #1447ba; color: #ffffff; }
-/* The workflow line of its own + the linked Solve→Finish two-step: the lit
-   step is the next one to take. */
-.cw-remaining { font-size: 11px; color: #475569; padding: 2px 2px; }
-.cw-steps { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #e2e8f0; }
-.cw-step-arrow { color: #94a3b8; font-weight: 700; flex: none; }
-.cw-step-lit {
-    background: #1a56db !important; border-color: #1a56db !important; color: #ffffff !important;
-    box-shadow: 0 2px 6px rgba(26, 86, 219, 0.35);
-}
-/* Pin-level arm buttons: identity chips ride inside the buttons; the symbol
-   sits in a fixed box so glyphs of unequal ink size share one column. */
-.pin-arm-btn {
-    display: inline-flex; align-items: center; gap: 4px;
-    padding: 3px 8px; font-size: 11px;
-}
-.pin-arm-sym {
-    flex: none; width: 14px; height: 14px;
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 13px; line-height: 1;
-}
-.pin-arm-sym-lg { font-size: 18px; }
-/* The Pin control panel: the Edit verbs alone (points, centre, radius). */
-.pin-panel {
-    display: grid; grid-template-columns: 1fr 1fr;
-    gap: 4px 10px; align-items: stretch; padding: 4px 0;
-}
-.pin-panel-head {
-    grid-column: 1 / -1;
-    font-size: 10px; color: #64748b;
-    text-transform: uppercase; letter-spacing: 0.04em;
-    padding-bottom: 2px; border-bottom: 1px solid #e6eaf0;
-}
-/* The workflow-exit footer (Pair: Finish pair · Pin: Cancel/Finish pin) —
-   bottom-right, the finish reads as the high-impact confirmation. */
-.cw-finish {
-    display: flex; justify-content: flex-end; align-items: center; gap: 8px;
-    padding-top: 10px; margin-top: 4px; border-top: 1px solid #e2e8f0;
-}
-.cw-finish-btn {
-    background: #1a56db; border: 1px solid #1a56db; color: #ffffff;
-    border-radius: 5px; padding: 6px 16px;
-    font-size: 12px; font-weight: 700; cursor: pointer;
-    box-shadow: 0 2px 6px rgba(26, 86, 219, 0.3);
-}
-.cw-finish-btn:hover:not([disabled]) { background: #1447ba; }
-.cw-finish-btn[disabled] {
-    background: #eef1f4; border-color: #cbd5e1; color: #94a3b8;
-    cursor: default; box-shadow: none;
-}
-.pin-panel-name { margin-left: 6px; font-size: 11px; font-weight: 700; color: #292524; text-transform: none; letter-spacing: 0; }
-.pin-cancel-btn { color: #b91c1c; }
-.pin-cancel-btn[disabled] { color: #94a3b8; }
-
-.cw-inspect { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid #e2e8f0; }
-/* The chart's peer row: the spatial-view toggle + brush clear ride directly
-   above the canvas — map and histogram are complementary, both stay live. */
-.cw-chart-tools { display: flex; align-items: center; gap: 10px; }
-/* Clear-brush (the ex-probe slot): amber like the brush readouts it clears. */
-.cw-clearbrush:not([disabled]) { border-color: #d97706; color: #b45309; }
-.cw-clearbrush:not([disabled]):hover { background: #fef3c7; }
-.cw-clearbrush[disabled] { color: #94a3b8; cursor: default; }
-.cw-readout { display: flex; gap: 10px; font-size: 10px; font-family: 'SF Mono', Monaco, monospace; color: #334155; min-height: 13px; }
-.cw-readout-hover { color: #0891b2; }
-.cw-chart { width: 100%; height: var(--charth, 160px); cursor: crosshair; touch-action: none; }
-.cw-brush-bridge { display: none; }
-
-/* ── Forced loop-resolution modal (blocking; the whole interaction). */
-.modal-scrim { position: fixed; inset: 0; z-index: 300; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; }
-.loop-modal { background: #ffffff; border-radius: 8px; box-shadow: 0 12px 40px rgba(15, 23, 42, 0.35); padding: 16px 18px; width: 340px; display: flex; flex-direction: column; gap: 8px; }
-.lm-title { font-size: 14px; font-weight: 700; color: #0f172a; }
-.lm-residual { font-size: 12px; color: #b91c1c; font-weight: 600; }
-.lm-hint { font-size: 11px; color: #64748b; }
-.lm-rows { display: flex; flex-direction: column; gap: 3px; }
-.lm-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 5px; cursor: pointer; }
-.lm-row:hover { background: #eef2f6; }
-.lm-row-sel { border-color: #1a56db; background: #eff4ff; box-shadow: inset 0 0 0 1px #1a56db; }
-.lm-edge { font-size: 12px; color: #0f172a; font-weight: 600; }
-.lm-q { font-size: 11px; color: #64748b; font-family: 'SF Mono', Monaco, monospace; }
-.lm-buttons { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
-.lm-confirm { border-color: #15803d; color: #15803d; font-weight: 600; }
-.lm-danger { border-color: #b91c1c; color: #b91c1c; font-weight: 600; }
-
-/* ── Armed-pick quasi-mode: scrim + lit cancel button ──────────────── */
-/* While a pick is armed the View mounts .arm-flag.on (the body's own
-   class list is boot-managed, so the flag rides a child; descendant
-   :has — Aardvark wraps mounted nodes). Everything except the pick
-   surfaces (main 3D + pair tiles) and the arming button is veiled AND
-   inert. */
-.arm-flag { display: none; }
-body:has(.arm-flag.on) .top-bar,
-body:has(.arm-flag.on) .left-col > *,
-body:has(.arm-flag.on) .tiles-handle { pointer-events: none; }
-/* The veils sit on the non-scrolling containers (the rail scrolls
-   internally — a veil on it would scroll away with the content). */
-body:has(.arm-flag.on) .top-bar::after,
-body:has(.arm-flag.on) .left-col::after {
-    content: ""; position: absolute; inset: 0;
-    background: rgba(15, 23, 42, 0.5); z-index: 500;
-}
-/* Passive furniture (never interactive) stands down without dark boxes. */
-body:has(.arm-flag.on) .app-toast,
-body:has(.arm-flag.on) .scale-bar,
-body:has(.arm-flag.on) .color-legend,
-body:has(.arm-flag.on) .orient-indicator { opacity: 0.35; }
-/* The control that armed the pick doubles as its cancel: lit above the
-   scrim (z 501 > the veils' 500, same .left-col stacking context) and
-   the one element that keeps pointer events. */
-.arm-lit {
-    position: relative; z-index: 501;
-    pointer-events: auto;
-    box-shadow: 0 0 0 2px #ffffff, 0 0 14px 5px rgba(26, 86, 219, 0.85);
-}
-
-/* GUI hidden (F8): every panel and overlay goes, the 3D view stays.
-   visibility, not display — the tile render controls must keep a viewport. */
-.nogui-flag { display: none; }
-body:has(.nogui-flag.on) .top-bar,
-body:has(.nogui-flag.on) .left-col,
-body:has(.nogui-flag.on) .mesh-tiles,
-body:has(.nogui-flag.on) .app-toast,
-body:has(.nogui-flag.on) .place-banner,
-body:has(.nogui-flag.on) .scale-bar,
-body:has(.nogui-flag.on) .color-legend,
-body:has(.nogui-flag.on) .orient-indicator,
-body:has(.nogui-flag.on) .pick-tip { visibility: hidden !important; pointer-events: none !important; }
-
-/* ── Screenshot mode (documentation layout) ────────────────────────────
-   The View mounts .shot-flag.on (the arm-flag pattern). Layout only: the
-   registration tree and the tile strip hide, the left column becomes a row
-   (rail, then the histogram panel), the inspection + level chrome sit in a
-   wrapping top bar, and the scale bar swaps its box for a white outline. */
-.shot-flag { display: none; }
-/* What screenshot mode re-seats in the top bar; display:contents keeps the
-   rail's own layout untouched outside the mode. */
-.shot-moved { display: contents; }
-.shot-handle, .shot-move, .shot-size, .cl-move, .cl-size, .sb-handle, .sb-move, .sb-bridge { display: none; }
-.tb-shot, .tb-shot-level { display: flex; align-items: center; gap: 8px; }
-.tb-shot { margin-right: 6px; }
-.tb-shot-seat { display: contents; }
-.top-bar .rail-btn, .top-bar .cw-finish-btn {
-    height: 24px; padding: 0 10px; white-space: nowrap; box-shadow: none;
-}
-.tb-shot-level .cw-head { padding: 0; }
-.tb-shot-level .cw-state, .tb-shot-level .cw-remaining, .tb-shot-level .cw-cue {
-    white-space: nowrap; font-size: 11px; padding: 0;
-}
-.tb-shot-level .cw-steps, .tb-shot-level .cw-finish, .tb-shot-level .cw-draft {
-    border: none; padding: 0; margin: 0;
-}
-.tb-shot-level .cw-pin-name { flex: none; font-size: 12px; }
-
-body:has(.shot-flag.on) .top-bar {
-    height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 2px; zoom: 1.3;
-}
-body:has(.shot-flag.on) .top-bar > *, .tb-shot-level { min-height: 24px; }
-body:has(.shot-flag.on) .place-banner { top: calc(var(--tbh, 28px) + 12px); }
-body:has(.shot-flag.on) .mesh-tiles { visibility: hidden; pointer-events: none; }
-body:has(.shot-flag.on) .tb-cut,
-body:has(.shot-flag.on) .orient-indicator,
-body:has(.shot-flag.on) .home-nav-tree,
-body:has(.shot-flag.on) .left-handle,
-body:has(.shot-flag.on) .workflow-rail .shot-moved,
-body:has(.shot-flag.on) .inspect-dock-head,
-body:has(.shot-flag.on) .inspect-dock .cw-readout,
-body:has(.shot-flag.on) .inspect-dock .cw-chart-tools { display: none; }
-body:has(.shot-flag.on) .left-col,
-body:has(.shot-flag.on) .left-col.left-col-home {
-    top: calc(var(--tbh, 28px) + 4px);
-    width: auto; max-width: calc(100vw - 12px);
-    max-height: calc(100vh - var(--tbh, 28px) - 16px);
-    flex-direction: row; align-items: flex-start; gap: 0;
-}
-body:has(.shot-flag.on) .workflow-rail {
-    width: var(--shotrailw, 240px);
-    max-height: calc(100vh - var(--tbh, 28px) - 16px);
-}
-/* Pair/Pin: the rail keeps its 240px design width and zooms to the dragged
-   one, so type scales with it (the matrix has its own fit-zoom). */
-body:has(.shot-flag.on) .left-col:not(.left-col-home) .workflow-rail {
-    width: 240px; zoom: var(--shotrailz, 1);
-    max-height: calc((100vh - var(--tbh, 28px) - 16px) / var(--shotrailz, 1));
-}
-/* Histogram panel docking — .left-col[data-shotdock]: right (default, the
-   row), below (the column stacks) or free (fixed at --shotfx/--shotfy).
-   Docked sizes are written by the panel's observers. */
-body:has(.shot-flag.on) .inspect-dock { width: var(--shotdockw, 360px); }
-body:has(.shot-flag.on) .left-col[data-shotdock="below"] { flex-direction: column; }
-body:has(.shot-flag.on) .left-col[data-shotdock="free"] .inspect-dock {
-    position: fixed; left: var(--shotfx, 0px); top: var(--shotfy, 0px);
-}
-body:has(.shot-flag.on) .left-col[data-shotsnap="below"] .workflow-rail { box-shadow: 0 4px 0 0 #1a56db; }
-body:has(.shot-flag.on) .left-col[data-shotsnap="right"] .workflow-rail { box-shadow: 4px 0 0 0 #1a56db; }
-body:has(.shot-flag.on) .inspect-dock .cw-inspect { padding-top: 0; border-top: none; }
-body:has(.shot-flag.on) .inspect-dock .cw-chart { height: var(--shotcharth, 230px); }
-/* Invisible handles: the rail's right edge (width), the histogram panel's
-   top strip (move / dock) and, while free, its right edge (size). */
-body:has(.shot-flag.on) .shot-handle {
-    display: block; flex: none; align-self: stretch;
-    width: 8px; min-height: 24px; cursor: ew-resize; touch-action: none;
-}
-body:has(.shot-flag.on) .left-col[data-shotdock="below"] .shot-handle {
-    position: absolute; left: var(--shotrailw, 240px); top: 0; bottom: 0;
-}
-body:has(.shot-flag.on) .shot-move,
-body:has(.shot-flag.on) .left-col[data-shotdock="free"] .shot-size {
-    display: block; position: absolute; z-index: 2; touch-action: none;
-}
-body:has(.shot-flag.on) .shot-move { left: 0; right: 8px; top: 0; height: 10px; cursor: move; }
-body:has(.shot-flag.on) .shot-size { right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
-body:has(.shot-flag.on) .home-nav-head { display: none; }
-body:has(.shot-flag.on) .left-col-home .rail-levels { zoom: var(--shotrailz, 1); }
-/* Faint grips mark the handles: a pill = size, dots = move. */
-body:has(.shot-flag.on) .shot-handle { position: relative; }
-body:has(.shot-flag.on) .shot-handle::after, .shot-move::after, .shot-size::after,
-.cl-move::after, .cl-size::after {
-    content: ''; position: absolute; left: 50%; top: 50%;
-    transform: translate(-50%, -50%);
-    width: 3px; height: 24px; max-height: 60%; border-radius: 2px;
-    background: #64748b; opacity: 0.35;
-}
-.shot-move::after, .cl-move::after {
-    background: radial-gradient(#64748b 1px, transparent 1.3px) 0 0 / 4px 4px;
-    border-radius: 0;
-}
-.shot-move::after { width: 28px; height: 8px; max-height: none; }
-.cl-move::after { width: 8px; }
-body:has(.shot-flag.on) .shot-handle:hover::after, .shot-move:hover::after, .shot-size:hover::after,
-.cl-move:hover::after, .cl-size:hover::after { opacity: 0.9; }
-
-/* Legend: free placement + zoom, handles as on the scale bar. */
-body:has(.shot-flag.on) .color-legend {
-    left: var(--clx, 50%); bottom: var(--cly, 10px);
-    transform: translateX(var(--cltx, -50%));
-}
-body:has(.shot-flag.on) .color-legend .cl-body { zoom: var(--clz, 1.6); }
-body:has(.shot-flag.on) .color-legend .cl-move,
-body:has(.shot-flag.on) .color-legend .cl-size {
-    display: block; position: absolute; top: 0; bottom: 0; width: 12px;
-    pointer-events: auto; touch-action: none;
-}
-body:has(.shot-flag.on) .color-legend .cl-move { left: 0; cursor: move; }
-body:has(.shot-flag.on) .color-legend .cl-size { right: 0; cursor: ew-resize; }
-
-/* Matrix: the reference reads from its gold swatch alone, and the self-pair
-   slash runs bottom-left → top-right. */
-body:has(.shot-flag.on) .pmx-head-root { background: none; box-shadow: none; }
-body:has(.shot-flag.on) .pmx-diag {
-    background-image: linear-gradient(135deg, transparent 46%, #cbd5e1 46%, #cbd5e1 54%, transparent 54%);
-}
-
-/* Scale bar: no box — heavy ink with a thick white outline (the chained
-   drop-shadows dilate bar and label alike), bold label, and an invisible
-   right-edge handle that sets the target length and a left-edge one that
-   moves the bar. */
-body:has(.shot-flag.on) .scale-bar {
-    left: var(--sbx, 12px); bottom: var(--sby, 10px);
-    background: none; padding: 4px 12px;
-    filter: drop-shadow(3px 0 0 #fff) drop-shadow(-3px 0 0 #fff)
-            drop-shadow(0 3px 0 #fff) drop-shadow(0 -3px 0 #fff);
-}
-body:has(.shot-flag.on) .scale-bar .sb-bar { height: 14px; }
-body:has(.shot-flag.on) .scale-bar .sb-line { height: 4px; }
-body:has(.shot-flag.on) .scale-bar .sb-cap { width: 4px; height: 14px; }
-body:has(.shot-flag.on) .scale-bar .sb-label {
-    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-    font-size: 16px; font-weight: 800; line-height: 1.2; margin-top: 3px;
-}
-body:has(.shot-flag.on) .scale-bar .sb-handle,
-body:has(.shot-flag.on) .scale-bar .sb-move {
-    display: block; position: absolute; top: 0; bottom: 0; width: 14px;
-    pointer-events: auto; touch-action: none;
-}
-body:has(.shot-flag.on) .scale-bar .sb-handle { right: 0; cursor: ew-resize; }
-body:has(.shot-flag.on) .scale-bar .sb-move { left: 0; cursor: move; }
-/* Armed veil: the row's box spans empty space beside its shorter panel, so
-   the veil rides the two panels instead (the rail never scrolls at Pin in
-   this layout). */
-body:has(.shot-flag.on):has(.arm-flag.on) .left-col::after { content: none; }
-body:has(.shot-flag.on):has(.arm-flag.on) .workflow-rail::after,
-body:has(.shot-flag.on):has(.arm-flag.on) .inspect-dock::after {
-    content: ""; position: absolute; inset: 0;
-    background: rgba(15, 23, 42, 0.5); z-index: 500;
 }

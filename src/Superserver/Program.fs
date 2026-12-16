@@ -30,8 +30,8 @@ let main args =
     let builder = WebApplication.CreateBuilder(args)
 #endif
 #if BUNDLE
-    // Fixed port: checkpoints/autosave live in origin-scoped localStorage, so a
-    // stable port is what keeps them across relaunches. Ephemeral fallback if taken.
+    // Fixed port: localStorage (the client's shader cache) is origin-scoped, so a
+    // stable port is what keeps it across relaunches. Ephemeral fallback if taken.
     let port =
         try
             let l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 5055)

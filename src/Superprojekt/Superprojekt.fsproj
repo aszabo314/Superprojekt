@@ -12,7 +12,6 @@
     <WasmBuildNative>true</WasmBuildNative>
     <ScanForPInvokes>true</ScanForPInvokes>
     <LocalAdaptify>true</LocalAdaptify>
-<!--    <PostBuildEvent>dotnet fshadeaot $(MSBuildThisFileDirectory)/bin/$(Configuration)/$(TargetFramework)/Superprojekt.dll</PostBuildEvent>-->
   </PropertyGroup>
   <ItemGroup>
     <None Include="paket.references" />
@@ -21,28 +20,20 @@
     <Compile Include="CameraModel.fs" />
     <Compile Include="CameraModel.g.fs" />
     <Compile Include="OrbitController.fs" />
-    <Compile Include="RegistrationModel.fs" />
-    <Compile Include="ScanPinModel.fs" />
-    <Compile Include="ScanPinModel.g.fs" />
-    <Compile Include="CheckpointStore.fs" />
-    <Compile Include="PinGeometry.fs" />
     <Compile Include="Model.fs" />
     <Compile Include="Model.g.fs" />
     <Compile Include="LineShader.fs" />
     <Compile Include="Primitives.fs" />
     <Compile Include="Messages.fs" />
-    <Compile Include="ScanPinUpdate.fs" />
     <Compile Include="UpdateHelpers.fs" />
     <Compile Include="Update.fs" />
     <Compile Include="MeshShaders.fs" />
     <Compile Include="MeshView.fs" />
     <Compile Include="OutlineView.fs" />
-    <Compile Include="ScanPinScene.fs" />
     <Compile Include="SceneGraph.fs" />
     <Compile Include="GuiPanes.fs" />
     <Compile Include="GuiTopBar.fs" />
     <Compile Include="GuiOverlays.fs" />
-    <Compile Include="GuiRail.fs" />
     <Compile Include="View.fs" />
     <Compile Include="ShaderCache.fs" />
     <Compile Include="Program.fs" />
@@ -50,7 +41,7 @@
   
   
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <Exec Command="dotnet fshadeaot $(ProjectDir)/bin/$(ConfigurationName)/net8.0/Superprojekt.dll --verbose" />
+    <Exec Command="dotnet fshadeaot &quot;$(ProjectDir)bin/$(ConfigurationName)/net8.0/Superprojekt.dll&quot; --verbose" />
   </Target>
   
   <Import Project="..\..\.paket\Paket.Restore.targets" />

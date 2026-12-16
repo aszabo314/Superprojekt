@@ -1,7 +1,0 @@
-.venv/
-cache/
-out/
-__pycache__/
-*.so
-*.dylib
-.DS_Store

@@ -19,7 +19,7 @@ let defaultDatasetHandler : HttpHandler =
         return! json (MeshLoader.defaultDataset ()) next ctx
     }
 
-// { meshName: [x,y,z] } marshalling for the centroids endpoint.
+// { meshName: [x,y,z] } marshalling shared by the centroids and sensors endpoints.
 let private pointMapHandler (label : string) (dataset : string) (pairs : unit -> (string * V3d) seq) : HttpHandler =
     fun next ctx -> task {
         let log    = ctx.GetLogger "Superserver"
@@ -117,13 +117,4 @@ let webApp : HttpHandler =
         routef "/api/datasets/%s/mesh/%s/%i"                    (fun (d,n,i) -> meshHandler(d,n,i))
         route  "/api/query/ray"                                 >=> rayHandler
         route  "/api/query/closest"                             >=> closestHandler
-        route  "/api/query/contact-rings"                       >=> contactRingsHandler
-        route  "/api/query/point-reveal"                        >=> pointRevealHandler
-        route  "/api/query/lsq-pairs"                           >=> lsqPairsHandler
-        route  "/api/query/pair-error"                          >=> pairErrorHandler
-        route  "/api/query/pair-error-at"                       >=> pairErrorAtHandler
-        route  "/api/query/pair-overlap"                        >=> pairOverlapHandler
-        route  "/api/query/region-distance"                     >=> regionDistanceHandler
-        route  "/api/query/pair-proximity"                      >=> pairProximityHandler
-        route  "/api/query/roi-fit"                             >=> roiFitHandler
     ]

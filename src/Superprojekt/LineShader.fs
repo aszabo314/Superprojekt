@@ -27,8 +27,8 @@ module Lines =
         [<VertexId>]              id    : int
     }
 
-    // Whole-node alpha multiplier (default 1): per-pin hover/scope dims ride
-    // this uniform instead of the vertex colours, so a hover transient costs
+    // Whole-node alpha multiplier (default 1): hover/scope dims ride this
+    // uniform instead of the vertex colours, so a hover transient costs
     // one uniform update instead of a full buffer re-tessellation.
     type UniformScope with
         member x.MarkDim : float32 = x?MarkDim
@@ -199,8 +199,7 @@ module Lines =
     let render (segments : aval<(V3d * V3d * V4d * float)[]>) =
         renderWith (AVal.constant 1.0f) segments
 
-// Flat camera-facing discs (the brushed-sample locators): a pure locator +
-// colour channel, no 3D body. Billboarding AND the screen-constant sizing run
+// Flat camera-facing discs: a pure locator + colour channel, no 3D body. Billboarding AND the screen-constant sizing run
 // in the VERTEX shader, so the buffers hold plain unit-circle offsets and
 // rebuild only when the dot SET changes — a camera move costs three uniform
 // updates instead of re-uploading every disc.
@@ -223,7 +222,7 @@ module Discs =
         member x.DiscUp    : V3f     = x?DiscUp
         member x.DiscMinR  : float32 = x?DiscMinR
         member x.DiscMaxR  : float32 = x?DiscMaxR
-        // Per-mesh-slot alpha (slot = display index, the OutlineMask/Blobs
+        // Per-mesh-slot alpha (slot = display index, the OutlineMask
         // convention; alpha in .X): hover/visibility fades move 32 floats
         // instead of re-uploading every disc's vertices.
         member x.DiscAlpha : Arr<N<32>, V4f> = x?DiscAlpha
@@ -246,7 +245,7 @@ module Discs =
 
     // Flat fill + a thin ink rim (the offsets are unit-circle, so the rim is a
     // fixed proportion of the disc) — a near-white dot must still read on the
-    // whitened surface. #292524 = Primitives.pinInk (defined later in compile order).
+    // whitened surface. #292524 = Primitives.markInk (defined later in compile order).
     let fragment (v : Vertex) =
         fragment {
             let a = uniform.DiscAlpha.[int v.slot].X
@@ -323,11 +322,11 @@ module Discs =
             Sg.Render count
         }
 
-// Screen-constant line GLYPHS (pin jacks, correspondence crosshairs, flags):
+// Screen-constant line GLYPHS (jacks, crosshairs, flags):
 // the eye-distance sizing runs in the VERTEX shader (the Discs pattern), so
 // the buffers hold a glyph centre + UNIT offsets and rebuild only when the
 // glyph SET changes — a camera move costs uniform updates instead of
-// re-tessellating every pin's glyph on every frame.
+// re-tessellating every glyph on every frame.
 // h = clamp(GlyphMinR, GlyphMaxR, GlyphFrac × eyeDist(centre)) × GlyphScale;
 // endpoint = centre + off × h. Two offset frames: WORLD axes (jacks, flags —
 // per-glyph axes baked into the offsets) and the CAMERA plane (crosshairs —
@@ -720,7 +719,7 @@ module GlyphLines =
         }
 
     // CPU-side glyph-seg builder: an axis-aligned box outline in UNIT space
-    // (offsets ×h at the vertex stage) — the pin jack's element.
+    // (offsets ×h at the vertex stage).
     let addGlyphBox (out : ResizeArray<V3d * V3d * V3d * V4d * float>)
                     (c : V3d) (hx : float) (hy : float) (hz : float) (col : V4d) (width : float) =
         let v = [|
@@ -729,21 +728,20 @@ module GlyphLines =
         let e = [| 0,1; 1,2; 2,3; 3,0; 4,5; 5,6; 6,7; 7,4; 0,4; 1,5; 2,6; 3,7 |]
         for (a, b) in e do out.Add(c, v.[a], v.[b], col, width)
 
-// Shared line-glyph builders for the 3D + focus overlays — segments appended as
-// (a, b, colour, width) for Lines.render. ONE home so the conventions
-// (dash phase, ring segment counts, arrowhead shape) cannot fork
-// between the main scene and the focus views.
+// Shared line-glyph builders — segments appended as (a, b, colour, width) for
+// Lines.render. ONE home so the conventions (dash phase, ring segment counts,
+// arrowhead shape) cannot fork between views.
 module LineGlyphs =
 
-    // High-contrast committed-mark convention: a WHITE core over a dark pin-ink
-    // under-stroke, readable on light and dark texture alike. `draw` renders one
+    // High-contrast mark convention: a WHITE core over a dark ink under-stroke,
+    // readable on light and dark texture alike. `draw` renders one
     // stroke as (colour, width); the dark pass must complete before the white
     // one so segment joints never stamp over the core (same-depth LessOrEqual —
-    // the later primitive wins). The armed/uncommitted aim ghost deliberately
-    // stays single-stroke pure white (thinner, no under-stroke) so committed vs
-    // armed remain separable.
+    // the later primitive wins). A preview mark stays single-stroke
+    // pure white (thinner, no under-stroke) so committed vs preview remain
+    // separable.
     let duplex (draw : V4d -> float -> unit) (alpha : float) (coreWidth : float) =
-        // #292524 = Primitives.pinInk (defined later in compile order).
+        // #292524 = Primitives.markInk (defined later in compile order).
         draw (V4d(41.0 / 255.0, 37.0 / 255.0, 36.0 / 255.0, alpha)) (coreWidth + 2.4)
         draw (V4d(1.0, 1.0, 1.0, alpha)) coreWidth
 
@@ -784,7 +782,7 @@ module LineGlyphs =
         out.Add(c - V3d.OIO * r, c + V3d.OIO * r, col, width)
         out.Add(c - V3d.OOI * r, c + V3d.OOI * r, col, width)
 
-    // XY-only cross — the focus Top glyph.
+    // XY-only cross.
     let addBoxOutline (out : ResizeArray<V3d * V3d * V4d * float>)
                       (c : V3d) (hx : float) (hy : float) (hz : float) (col : V4d) (width : float) =
         let v = [|

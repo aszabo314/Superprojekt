@@ -1,0 +1,10 @@
+.git
+.idea
+.vscode
+.claude
+**/bin
+**/obj
+**/Aardvark.log*
+paket-files
+publish
+tmp

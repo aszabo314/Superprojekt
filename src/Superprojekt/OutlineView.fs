@@ -63,64 +63,15 @@ module OutlineView =
         output.GetOutputTexture DefaultSemantic.Colors, output.GetOutputTexture target1, texel
 
     // The footprint coverage MRT, rendered ONCE per frame and shared: the
-    // coverage-edge composite outlines it, and the main mesh pass samples it
-    // for the matrix-hover overlap preview. `active` gates the pass (per-tile
-    // MRTs render only while their overlap gate reads them).
+    // coverage-edge composite outlines it, and the mesh pass can sample it for
+    // the screen-space overlap gate.
     let coverageOffscreen
         (info : Aardvark.Dom.RenderControlInfo)
         (model : AdaptiveModel)
-        (active : aval<bool>)
         (view : aval<Trafo3d>)
         (proj : aval<Trafo3d>) =
-        let c0, c1, texel = renderOffscreen info coverage1 false (MeshView.buildCoverageNode model active view proj)
+        let c0, c1, texel = renderOffscreen info coverage1 false (MeshView.buildCoverageNode model view proj)
         c0 :> aval<IBackendTexture>, c1 :> aval<IBackendTexture>, texel
-
-    // Per-tile ROOT footprint MRT (channel 0 only, from the tile's camera) —
-    // the source of the strips' gold reference overlay.
-    let rootCoverageOffscreen
-        (info : Aardvark.Dom.RenderControlInfo)
-        (model : AdaptiveModel)
-        (active : aval<bool>)
-        (view : aval<Trafo3d>)
-        (proj : aval<Trafo3d>) =
-        let c0, c1, texel =
-            renderOffscreen info coverage1 false (MeshView.buildRootCoverageNode model active view proj)
-        c0 :> aval<IBackendTexture>, c1 :> aval<IBackendTexture>, texel
-
-    // The gold on-top composite of the root coverage: channel 0's covered↔
-    // uncovered transition in the reference gold, DepthTest.None in passOne —
-    // unobscured by whatever the tile renders beneath.
-    let buildRootOutline
-        (active : aval<bool>)
-        (widthA : aval<float32>)
-        (cov0 : aval<IBackendTexture>)
-        (cov1 : aval<IBackendTexture>)
-        (texel : aval<V2f>) : ISceneNode =
-        let mask = AVal.constant (Array.init 32 (fun i -> if i = 0 then V4f.IOOO else V4f.Zero))
-        let colors =
-            AVal.constant (Array.init 8 (fun i ->
-                if i = 0 then V4f(V3f Primitives.refGoldV3d, 1.0f) else V4f.Zero))
-        sg {
-            Sg.Active active
-            // NoEvents is load-bearing — see the main composite below.
-            Sg.NoEvents
-            Sg.Pass RenderPass.passOne
-            Sg.DepthTest (AVal.constant DepthTest.None)
-            Sg.BlendMode (AVal.constant BlendMode.Blend)
-            Sg.Shader {
-                OutlineEdge.vertex
-                OutlineCoverageEdge.fragment
-            }
-            Sg.Uniform("Coverage0", cov0)
-            Sg.Uniform("Coverage1", cov1)
-            Sg.Uniform("OutlineTexel", texel)
-            Sg.Uniform("OutlineWidthPx", widthA)
-            Sg.Uniform("OutlineMask", mask)
-            Sg.Uniform("CoverageColors", colors)
-            Sg.VertexAttributes quadAttrs
-            Sg.Index quadIdxView
-            Sg.Render (AVal.constant quadIdx.Length)
-        }
 
     // Occlusion-free per-mesh footprint contours: an additive
     // coverage MRT (one channel per mesh, no depth) + a fullscreen composite that
@@ -161,7 +112,7 @@ module OutlineView =
     // Offscreen G-buffer + fullscreen edge-detect composite for an arbitrary outline
     // node (already carrying its own View/Proj/Trafo). The composite is
     // DepthTest.None → it draws on top of whatever preceded it in the framebuffer.
-    // `mask` = the per-mesh line gate, indexed by the G-buffer mesh id (MeshView.outlineMask).
+    // `mask` = the per-mesh line gate, indexed by the G-buffer mesh id (MeshView.lineMaskAll).
     let buildFromNode
         (info : Aardvark.Dom.RenderControlInfo)
         (thresholdA : aval<float32>)
@@ -206,17 +157,13 @@ module OutlineView =
         (view : aval<Trafo3d>)
         (proj : aval<Trafo3d>)
         (cov0 : aval<IBackendTexture>, cov1 : aval<IBackendTexture>, covTexel : aval<V2f>) : aset<ISceneNode> =
-        let mask = MeshView.outlineMask model
+        let mask = AVal.constant MeshView.lineMaskAll
         let widthA = model.OutlineWidthPx |> AVal.map float32
-        // Error-map isolation: silhouettes drop to luminance grey.
-        let greyA =
-            AVal.custom (fun t -> if MeshView.mapIsolationAt model t then 1.0f else 0.0f)
         let combined =
             buildFromNode info (model.OutlineThreshold |> AVal.map float32)
                 widthA
                 (model.IsolineOpacity |> AVal.map float32)
-                mask greyA (MeshView.buildOutlineNode model view proj)
+                mask (AVal.constant 0.0f) (MeshView.buildOutlineNode model view proj)
         let footprints =
-            buildCoverage widthA (MeshView.footprintMask model) (MeshView.coverageColorsA model)
-                cov0 cov1 covTexel
+            buildCoverage widthA mask (AVal.constant MeshView.coverageColors) cov0 cov1 covTexel
         ASet.union combined footprints

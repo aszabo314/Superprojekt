@@ -16,25 +16,14 @@ obj/
 **/Aardvark.log*
 **/*.csproj.user
 **/*_generator.cs
-/src/Aardvark.log
-**/teststore*
-/test.pts
-/src/packages
-/src/pointcloud/Aardvark.log
 /.paket/Paket.Restore.targets
-/src/Apps/points/*.user
 /.paket
-/src/Apps/HeraViewer/HeraViewer.fsproj.user
 **/.DS_STORE
 .ionide
 .boss
 **/.claude/settings.local.json
 **/.idea/**
 *.user
-/out
 **publish**
 !tools/publish-bundle.sh
-# study-mode runtime data (sessions, tokens, scores) — never committed
-src/Superserver/studies/*/data/
-src/Superserver/studies/*/tokens.jsonl
-src/Superserver/studies/server-secret.txt
+/tmp

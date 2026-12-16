@@ -12,12 +12,12 @@ module RenderPass =
     // passOne dark outline copies (ordering within one pass is arbitrary).
     let passTwo = RenderPass.after "two" RenderPassOrder.Arbitrary passOne
 
-// Per-fragment ghosting rules are documented in CLAUDE.md ("Render pipeline").
+// The per-fragment contracts are documented in CLAUDE.md ("Render pipeline").
 [<ReflectedDefinition>]
 module MeshShader =
 
     [<Literal>]
-    let MaxBlobs = 32
+    let MaxRegions = 32
 
     [<Literal>]
     let opaqueThreshold = 0.99f
@@ -31,11 +31,11 @@ module MeshShader =
         member x.ShadingStrength : float32 = x?ShadingStrength
         // sin(threshold angle) for SlopeColor.
         member x.SlopeThreshold  : float32 = x?SlopeThreshold
-        // Blobs = (cx,cy,cz,innerR) in render space. AnchorGhost = 0 disables the
-        // blob alpha filter but the array stays uploaded.
-        member x.BlobCount       : int     = x?BlobCount
-        member x.Blobs           : Arr<N<32>, V4f> = x?Blobs
-        member x.AnchorGhost     : int     = x?AnchorGhost
+        // Sphere region mask: Regions = (cx,cy,cz,r) in render space;
+        // RegionMask <> 0 → only fragments inside a sphere stay solid.
+        member x.RegionCount     : int     = x?RegionCount
+        member x.Regions         : Arr<N<32>, V4f> = x?Regions
+        member x.RegionMask      : int     = x?RegionMask
         // Render-space plane equations V4f(nx,ny,nz,-dot(n,renderOrigin));
         // dot(n,wp)+w > 0 is the removed (camera-side) half.
         member x.ClipPlaneCount : int = x?ClipPlaneCount
@@ -43,7 +43,7 @@ module MeshShader =
         member x.ClipPlane1     : V4f = x?ClipPlane1
         // In-view near-plane cut: fragments nearer the camera than CutDist
         // (render units along CutFwd from CameraLocation) discard, and the
-        // CutBand-wide sliver just behind the plane paints as the flat data-ink
+        // CutBand-wide sliver just behind the plane paints as the flat ink
         // intersection line. CutDist 0 = off.
         member x.CutFwd  : V3f     = x?CutFwd
         member x.CutDist : float32 = x?CutDist
@@ -53,21 +53,20 @@ module MeshShader =
         // FarCutDist 0 = off.
         member x.FarCutDist : float32 = x?FarCutDist
         member x.FarCutBand : float32 = x?FarCutBand
-        // Per-vertex SurfaceDist painter (above-ghost only): 0 = none;
-        // 1 = signed difference, diverging blue↔grey↔red (moving meshes, Inspect).
-        // DistScale saturates the positive end, DistLoNeg the |negative| end —
-        // both come from the ONE pin-derived Inspect range (ScanPin.inspectRange),
-        // so every map shares a scale. SurfaceDist = 1e30 → keep base colour.
+        // Per-vertex signed scalar map (the SurfaceDist attribute, above-ghost
+        // only): 0 = none, 1 = diverging blue↔white↔red. DistScale saturates
+        // the positive end, DistLoNeg the |negative| end. Sentinels: 1e30 = no
+        // data (pale grey), 3e30 = keep the base colour.
         member x.DistanceEncoding : int     = x?DistanceEncoding
         member x.DistScale        : float32 = x?DistScale
         member x.DistLoNeg        : float32 = x?DistLoNeg
-        // Value step (m) of the difference isolines (enc 1 only); 0 disables.
+        // Value step of the map's isolines; 0 disables.
         member x.DiffIsoStep      : float32 = x?DiffIsoStep
         // 0 = off, 1 = incidence, 2 = range, 3 = shape.
         member x.HeatmapMode      : int     = x?HeatmapMode
         member x.SensorOrigin     : V3f     = x?SensorOrigin
         member x.RangeMax         : float32 = x?RangeMax
-        // Shp cutoff: fragments below this quality are discarded (transparent).
+        // Fragments below this shape quality are discarded.
         member x.ShapeThreshold   : float32 = x?ShapeThreshold
         // Render-space Z step between global-Z-locked elevation isolines; 0 disables.
         // Read by the outline G-buffer pass (band parity → edge-detect), not by the
@@ -77,48 +76,36 @@ module MeshShader =
         // exact in the Rgba8 target) written to target0.y, so the edge composite
         // can gate lines per mesh; 0 = background.
         member x.MeshId           : float32 = x?MeshId
-        // Outline G-buffer pass only: small window-depth push applied to
-        // silhouette-only context meshes, so co-located inspected surfaces win the
-        // depth contest deterministically (no per-pixel ID/colour alternation
-        // where epochs differ by only noise).
-        // Inspect de-clutter: 1 → the base surface is a plain near-white
-        // (no photo texture / palette / slope), so the false-colour painters above
-        // it are the only filled signal. Shading still applies.
-        member x.InspectPlain     : float32 = x?InspectPlain
-        // Brush colour-isolation: 1 → NOTHING on this mesh carries colour (the
-        // ghost silhouette whitens with the surface, the intrinsic heatmaps are
-        // suppressed), so the brushed dots are the only coloured signal left.
+        // 1 → the base surface is a plain near-white (no texture / palette /
+        // slope), so a false-colour painter above it is the only filled
+        // signal. Shading still applies.
+        member x.PlainBase        : float32 = x?PlainBase
+        // 1 → NOTHING on this mesh carries colour (the ghost whitens with the
+        // surface, the intrinsic heatmaps stand down), so overlaid marks are
+        // the only coloured signal left.
         member x.ColorIsolate     : float32 = x?ColorIsolate
-        // Matrix-hover overlap preview — the IN-FLIGHT FALLBACK while the
-        // hovered pair's proximity buffers load (PlacementGate overrides it
-        // on landing): 1 → a fragment is solid only where the footprint
-        // coverage MRT covers its pixel in BOTH hovered-pair channels
-        // (screen-space test along the camera ray); everything else drops to
-        // the ghost floor. The Sel vectors dot-select each pair mesh's channel
-        // out of the two coverage targets.
-        member x.OverlapPreview   : int = x?OverlapPreview
-        // The feathered overlap gate — ONE demand rule for every scope
-        // (placement/edit interactions in the workspace, the hovered pair at
-        // Matrix): a fragment is solid only where the OTHER pair mesh has
-        // surface within FeatherRadius (the PairProx vertex attribute,
-        // metric m) — the world-space feathered generalization of the strict
-        // footprint overlap. 0 until the proximity buffers have landed.
-        member x.PlacementGate    : int = x?PlacementGate
-        member x.FeatherRadius    : float32 = x?FeatherRadius
-        // Tile-isolation scrim strength: > 0 while an explicit isolation
-        // (lock or preview) is in effect — ghost-level fragments darken
-        // toward the armed-veil ink and keep a visible floor, so the
-        // isolated mesh pops. 0 = the plain ghost look.
+        // Screen-space overlap gate: 1 → a fragment is solid only where the
+        // footprint coverage MRT covers its pixel in BOTH selected channels;
+        // everything else drops to the ghost floor. The Sel vectors dot-select
+        // each of the two meshes' channel out of the two coverage targets.
+        member x.OverlapGate      : int = x?OverlapGate
+        // Per-vertex gate (wins over OverlapGate): 1 → a fragment is solid
+        // only where its GateDist attribute is <= GateRadius — a live uniform
+        // compare against a precomputed per-vertex distance.
+        member x.VertexGate       : int = x?VertexGate
+        member x.GateRadius       : float32 = x?GateRadius
+        // Isolation scrim strength: > 0 → inactive meshes darken toward ink
+        // and keep a visible floor, so the active mesh pops. 0 = the plain
+        // ghost look.
         member x.IsoDim           : float32 = x?IsoDim
-        // Explicit-hide dissolve, 1 = fully present. A dithered DISCARD, not
-        // alpha: survivors stay opaque, so the α-gated depth contract holds
-        // and the blend is draw-order independent.
+        // Dissolve, 1 = fully present. A dithered DISCARD, not alpha:
+        // survivors stay opaque, so the α-gated depth contract holds and the
+        // blend is draw-order independent.
         member x.MeshFade         : float32 = x?MeshFade
-        // Armed-centre aim: (cx,cy,cz,r) of the commit sphere in render space,
-        // W <= 0 = off. The fragment stage paints the sphere∩surface
-        // intersection as a white band — the live preview of the contact rings
-        // a landing would trace, with no geometry and no server round-trip.
-        member x.ArmSphere        : V4f = x?ArmSphere
+        // (cx,cy,cz,r) in render space, W <= 0 = off: the fragment stage
+        // paints the sphere∩surface intersection as a white band — no
+        // geometry, no server round-trip.
+        member x.SphereBand       : V4f = x?SphereBand
         member x.OverlapSelA0     : V4f = x?OverlapSelA0
         member x.OverlapSelA1     : V4f = x?OverlapSelA1
         member x.OverlapSelB0     : V4f = x?OverlapSelB0
@@ -147,7 +134,7 @@ module MeshShader =
         [<Semantic("WorldPosition")>]          wp : V4f
         [<Semantic("SurfaceDist")>]            sd : float32
         [<Semantic("ShapeQ")>]                 shq : float32
-        [<Semantic("PairProx")>]               px : float32
+        [<Semantic("GateDist")>]               gd : float32
         [<FragCoord>]                          fc : V4f
     }
 
@@ -186,37 +173,29 @@ module MeshShader =
                 let dAlong = Vec.dot (wp - uniform.CameraLocation) uniform.CutFwd
                 if dAlong > uniform.FarCutDist then discard()
                 elif dAlong > uniform.FarCutDist - uniform.FarCutBand then cutLine <- true
-            let mutable inAnyBlob = false
-            let bc = uniform.BlobCount
-            let blobsActive = bc > 0 && uniform.AnchorGhost <> 0
-            // The distance loop only matters while pin isolation consumes it —
-            // skip it entirely in the (common) non-Register modes.
-            if blobsActive then
-                for i in 0 .. MaxBlobs - 1 do
+            let mutable inRegion = false
+            let bc = uniform.RegionCount
+            let regionsActive = bc > 0 && uniform.RegionMask <> 0
+            if regionsActive then
+                for i in 0 .. MaxRegions - 1 do
                     if i < bc then
-                        let b      = uniform.Blobs.[i]
+                        let b      = uniform.Regions.[i]
                         let inner  = b.W
                         let dx = wp.X - b.X
                         let dy = wp.Y - b.Y
                         let dz = wp.Z - b.Z
                         let d  = sqrt (dx*dx + dy*dy + dz*dz)
-                        if d <= inner then inAnyBlob <- true
-            let blobComponent =
-                if blobsActive then
-                    if inAnyBlob then 1.0f else 0.0f
+                        if d <= inner then inRegion <- true
+            let regionComponent =
+                if regionsActive then
+                    if inRegion then 1.0f else 0.0f
                 else 1.0f
-            // The feathered overlap gate: the fragment's own surface point
-            // must have the OTHER pair mesh within the feather radius
-            // (world-space, per vertex) — the feathered generalization of
-            // "both meshes present here"; it wins over the preview below, so
-            // the settled area is the same everywhere. Matrix-hover overlap
-            // preview (the in-flight fallback): both hovered-pair coverage
-            // channels must cover this pixel (0.12 = the coverage composites'
-            // threshold — one additive 0.25 layer clears it).
+            // 0.12 = the coverage composites' threshold — one additive 0.25
+            // layer clears it.
             let mutable overlapFull = true
-            if uniform.PlacementGate <> 0 then
-                overlapFull <- v.px <= uniform.FeatherRadius
-            elif uniform.OverlapPreview <> 0 then
+            if uniform.VertexGate <> 0 then
+                overlapFull <- v.gd <= uniform.GateRadius
+            elif uniform.OverlapGate <> 0 then
                 let vs = uniform.ViewportSize
                 let uv = V2f(v.fc.X / float32 vs.X, v.fc.Y / float32 vs.Y)
                 let ca = cov0Tex.Sample(uv)
@@ -225,7 +204,7 @@ module MeshShader =
                 let covB = Vec.dot ca uniform.OverlapSelB0 + Vec.dot cb uniform.OverlapSelB1
                 overlapFull <- covA > 0.12f && covB > 0.12f
             let overlapComponent = if overlapFull then 1.0f else 0.0f
-            let maskFactor = blobComponent * overlapComponent
+            let maskFactor = regionComponent * overlapComponent
             let ghost = uniform.GhostOpacity
             let mutable alpha = 0.0f
             if uniform.MeshActive then
@@ -242,8 +221,8 @@ module MeshShader =
             if alpha < 1e-4f then discard()
             // α-gated depth: clamp ghost/outside fragments below opaqueThreshold
             // so only fully-solid surface writes natural depth (below).
-            let blobFull  = (not blobsActive) || inAnyBlob
-            let fullySolid = blobFull && overlapFull
+            let regionFull = (not regionsActive) || inRegion
+            let fullySolid = regionFull && overlapFull
             if uniform.MeshActive && not fullySolid then
                 alpha <- min alpha (opaqueThreshold - 0.01f)
             let n = v.n |> Vec.normalize
@@ -277,22 +256,20 @@ module MeshShader =
                     // stays ghosted, it just stops carrying identity colour.
                     if uniform.ColorIsolate > 0.5f then V3f(0.957f, 0.969f, 0.980f)
                     else uniform.MeshColor.XYZ
-                elif uniform.InspectPlain > 0.5f then V3f(0.957f, 0.969f, 0.980f)
+                elif uniform.PlainBase > 0.5f then V3f(0.957f, 0.969f, 0.980f)
                 elif uniform.RenderingMode = 1 then uniform.MeshColor.XYZ
                 elif uniform.RenderingMode = 2 then slopeCol
                 else v.c.XYZ
-            // Difference map (soloed moving mesh, Inspect): signed distance on the
-            // Coolwarm diverging map (CET-D01) — zero = near-white centre
-            // (welded to 0), + through salmon to red, − through lavender to blue,
-            // each sign normalized by its own end, near-zero t^0.6 boost. Mirrors
-            // Primitives.Diff. On top: constant-value
-            // isolines every DiffIsoStep metres (derivative-antialiased darkening),
+            // Signed scalar map on the Coolwarm diverging ramp (CET-D01) — zero =
+            // near-white centre (welded to 0), + through salmon to red, − through
+            // lavender to blue, each sign normalized by its own end, near-zero
+            // t^0.6 boost. Mirrors Primitives.Diff. On top: constant-value
+            // isolines every DiffIsoStep (derivative-antialiased darkening),
             // suppressed beyond the range where the colour clamps.
             if uniform.DistanceEncoding = 1 && aboveGhost then
                 let d = v.sd
-                // Two sentinels: 1e30 (server no-Z-overlap) = pale grey — the
-                // no-data colour, near-white stays "difference ≈ 0"; 3e30
-                // (out of the pin-local map's ROI) keeps the base colour.
+                // Two sentinels: 1e30 = pale grey, the no-data colour (near-white
+                // stays "≈ 0"); 3e30 keeps the base colour.
                 if d < 2.0e30f && abs d >= 1e20f then
                     baseRgb <- V3f(0.816f, 0.839f, 0.859f)
                 if abs d < 1e20f then
@@ -361,15 +338,12 @@ module MeshShader =
             // opaque data ink over every painter (opaque ⇒ natural depth below,
             // so the line is pickable surface like any solid fragment).
             let mutable outRgb = baseRgb * shade
-            // The isolation scrim: darken the ghost colour toward the armed
-            // veil's ink (the same darkening vocabulary as the GUI scrim).
+            // The isolation scrim: darken the ghost colour toward slate ink.
             if isoVeil then
                 outRgb <- outRgb * (1.0f - uniform.IsoDim) + V3f(0.059f, 0.090f, 0.165f) * uniform.IsoDim
-            // Armed-centre sphere∩surface band: derivative-antialiased (~2 px
-            // screen-constant), white per the uncommitted convention, solid
-            // fragments only — so it never paints on ghosts and vanishes with
-            // the surface outside the overlap gate.
-            let hs = uniform.ArmSphere
+            // Sphere∩surface band: derivative-antialiased (~2 px screen-constant),
+            // solid fragments only — it never paints on ghosts.
+            let hs = uniform.SphereBand
             if hs.W > 0.0f && aboveGhost then
                 let dx = wp.X - hs.X
                 let dy = wp.Y - hs.Y
@@ -491,11 +465,11 @@ module OutlineEdge =
         // Alpha of the grey elevation isolines (gear slider; silhouettes stay opaque).
         member x.IsolineOpacity : float32 = x?IsolineOpacity
         // Per-mesh line gate, indexed by the G-buffer mesh id (target0.y):
-        // .X = 1 → silhouette + isolines, 0.5 → silhouette only (Inspect pair
-        // view context), 0 → no lines (the mesh still occludes in the G-buffer).
+        // .X = 1 → silhouette + isolines, 0.5 → silhouette only, 0 → no lines
+        // (the mesh still occludes in the G-buffer).
         member x.OutlineMask : Arr<N<32>, V4f> = x?OutlineMask
-        // 1 → silhouettes drop their palette colour to luminance grey (the
-        // error-map isolation: the map owns every colour on screen).
+        // 1 → silhouettes drop their palette colour to luminance grey (for when
+        // a false-colour map owns every colour on screen).
         member x.OutlineGrey : float32 = x?OutlineGrey
 
     let private gNormal =
@@ -560,8 +534,8 @@ module OutlineEdge =
             //   space across any planar primitive, so |l + r - 2c| is ~0 on a smooth
             //   slope at any view angle/distance and spikes only at a genuine break
             //   (silhouette/cliff/occlusion) — at a clean step it equals the full
-            //   jump. The old first difference only measured screen-space depth slope,
-            //   so it lit up every grazing/near surface as false banded lines.
+            //   jump. A first difference only measures screen-space depth slope,
+            //   so it lights up every grazing/near surface as false banded lines.
             //   iEdge stays a first difference — parity is a step function, so any
             //   flip is already a real band boundary.
             let dEdge =
@@ -593,7 +567,7 @@ module OutlineEdge =
                     else
                         return V4f(colP.X, colP.Y, colP.Z, 1.0f)
                 elif depthHalo && flag > 0.25f then
-                    // The pinInk rim of the duplex under-stroke.
+                    // The ink rim of the duplex under-stroke.
                     return V4f(0.161f, 0.145f, 0.141f, 1.0f)
                 elif isoEdge && flag > 0.75f then
                     return V4f(0.55f, 0.57f, 0.60f, uniform.IsolineOpacity)

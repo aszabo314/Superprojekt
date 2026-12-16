@@ -6,13 +6,11 @@ open Aardvark.Dom
 
 module Primitives =
 
-    // Mesh identity — the Okabe-Ito colour-blind-safe palette: blue · bluish
-    // green · vermillion · reddish purple · sky blue · yellow. The first six
-    // slots are FIXED; slots past 6 extend with distinct off-palette hues.
-    // Okabe-Ito orange #E69F00 is deliberately EXCLUDED — it is the reference
-    // gold (refGold below). The hues stay clear of the diverging difference
-    // map's ends (#2151DB blue / #C00206 red) and its near-white centre.
-    // Identity rides on thin marks only.
+    // Mesh identity — Okabe-Ito colour-blind-safe hues (blue · bluish green ·
+    // vermillion · reddish purple · sky blue · yellow), then distinct
+    // off-palette extensions. They stay clear of the diverging map's ends
+    // (#2151DB blue / #C00206 red) and its near-white centre, and ride on thin
+    // marks only — gradients fill areas.
     let meshPalette =
         [| C4b(  0uy,114uy,178uy); C4b(  0uy,158uy,115uy); C4b(213uy, 94uy,  0uy)
            C4b(204uy,121uy,167uy); C4b( 86uy,180uy,233uy); C4b(240uy,228uy, 66uy)
@@ -27,56 +25,20 @@ module Primitives =
 
     let meshColor (idx : int) = meshPalette.[((idx % meshPalette.Length) + meshPalette.Length) % meshPalette.Length]
 
-    // Reference gold #E69F00 (the Okabe-Ito orange, excluded from the palette):
-    // the --ref-gold CSS token's F# mirror — every render-side root marker
-    // reads THIS, never a re-derived gold.
-    let refGold = C4b(230uy, 159uy, 0uy)
-
-    // Gold is DYNAMIC: the mesh currently root renders in refGold INSTEAD of
-    // its slot colour (its slot returns on re-root) — every identity-colour
-    // resolution goes through this.
-    let meshColorRoot (isRoot : bool) (idx : int) = if isRoot then refGold else meshColor idx
-
-    // Pin identity is NAME-ONLY: no pin colours, no glyphs. Every pin
-    // mark and label uses this ONE near-black dark warm grey — deliberately not
-    // pure #000 (the slice cells' data ink) and warmer than the slate UI text,
-    // so pin marks stay recognisable without owning a hue family.
-    let pinInk    = C4b(41uy, 37uy, 36uy)          // #292524
-    let pinInkV3d = V3d(41.0 / 255.0, 37.0 / 255.0, 36.0 / 255.0)
-    let refGoldV3d = c4bToV3d refGold
-    // Pronounceable 2-char pin code = consonant + vowel, collision-checked against
-    // names already taken (other pins' short names + the mesh numbers). Seeded by the
-    // pin's guid hash, so it is effectively random yet deterministic per pin.
-    module PinIdentity =
-        let private consonants = "BDFGHJKLMNPRSTVWZ"
-        let private vowels = "AEIOU"
-        let shortName (taken : Set<string>) (seed : int) =
-            let total = consonants.Length * vowels.Length
-            let pick k =
-                let k = ((k % total) + total) % total
-                sprintf "%c%c" consonants.[k % consonants.Length] vowels.[k / consonants.Length]
-            let start = (abs seed) % total
-            let rec go i =
-                if i >= total then pick start
-                else
-                    let cand = pick (start + i)
-                    if Set.contains cand taken then go (i + 1) else cand
-            go 0
+    // The near-black warm grey of every 3D mark's dark outline — deliberately
+    // not pure #000 and warmer than the slate UI text.
+    let markInk    = C4b(41uy, 37uy, 36uy)          // #292524
+    let markInkV3d = c4bToV3d markInk
 
     let c4bToHex (c : C4b) = sprintf "#%02x%02x%02x" c.R c.G c.B
 
-    // Linear-diverging difference colourmap (Coolwarm, Colorcet CET-D01 as
-    // shipped by Maple): blue (neg) → near-white → red (pos). A near-zero perceptual
-    // boost (|t|^0.6) keeps small deviations visible (no central flat-spot).
-    // The SAME constants + shape are mirrored in the FShade difference painters
-    // (FocusShaders / MeshShaders).
+    // The diverging colourmap of signed scalar fields (Coolwarm, Colorcet
+    // CET-D01): blue (neg) → near-white → red (pos), with a near-zero
+    // perceptual boost (|t|^0.6) so small deviations stay visible. Mirrored in
+    // MeshShaders (DistanceEncoding) — keep the two in sync.
     module Diff =
-        // Coolwarm anchors sampled from CET-D01 at 0 / ¼ / ½ / ¾ / 1: zero = the
-        // ramp's near-white centre, each sign runs through its mid hue to a saturated
-        // end. `neutral` is reserved for NO SIGNAL (within the LoD gate / no data —
-        // the shader painters' gate colour), so grey always means "nothing
-        // detectable", never "0".
-        // Mirrored in MeshShaders (enc 1) + FocusShaders (mode 1) — keep in sync.
+        // Anchors at 0 / ¼ / ½ / ¾ / 1 of the ramp. `neutral` is reserved for
+        // NO DATA, so grey never reads as "0".
         let neutral = V3d(0.62, 0.63, 0.66)
         let zero    = V3d(0.930, 0.907, 0.917)
         let private posMid = V3d(0.906, 0.549, 0.464)
@@ -95,7 +57,7 @@ module Primitives =
                 if v >= 0.0 then clamp 0.0 1.0 (v / max 1.0e-6 hi)
                 else clamp 0.0 1.0 (v / min -1.0e-6 lo)
             ramp v (t ** 0.6)
-        // Value step (m) of the difference isolines: nice 1/2/5 step giving ~8 bands
+        // Value step of the map's isolines: a nice 1/2/5 step giving ~8 bands
         // over the signed span, so contour k sits at exactly k·step (0 included).
         let isoStep (lo : float) (hi : float) =
             let span = max 1.0e-6 (hi - lo)
@@ -104,9 +66,8 @@ module Primitives =
             let n = raw / mag
             (if n < 1.5 then 1.0 elif n < 3.5 then 2.0 elif n < 7.5 then 5.0 else 10.0) * mag
 
-    // Mesh display name = the server FOLDER name (the internal id drops only
-    // the dataset prefix). Never shortened — abbreviations cost the reader
-    // more than they save (study finding).
+    // Mesh display name = the server folder name (the id minus the dataset
+    // prefix).
     let meshFolder (name : string) =
         let s = name.IndexOf('/')
         if s >= 0 then name.[s + 1 ..] else name
@@ -136,6 +97,18 @@ module Primitives =
             labelText
         }
 
+    // A range input sanitises its value against min/max/step at the moment it
+    // is assigned, and the framework applies attributes in no fixed order — a
+    // value landing before its step sticks at a wrong thumb position. The
+    // value therefore rides data-v and is re-applied after every attribute
+    // change.
+    let private rangeSyncJs = [
+        "(function(){ var el=__THIS__;"
+        "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
+        "new MutationObserver(sync).observe(el,{attributes:true}); sync();"
+        "})();"
+    ]
+
     let inlineSlider
             (labelText : string)
             (minV : float) (maxV : float) (stepV : float)
@@ -151,7 +124,8 @@ module Primitives =
                 Attribute("min",  sprintf "%.6g" minV)
                 Attribute("max",  sprintf "%.6g" maxV)
                 Attribute("step", sprintf "%.6g" stepV)
-                value |> AVal.map (fun v -> Some (Attribute("value", sprintf "%.6g" v)))
+                value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.6g" v)))
+                OnBoot rangeSyncJs
                 Dom.OnInput(fun e -> parseFloat e.Value |> Option.iter onChange)
             }
             input {
@@ -202,7 +176,8 @@ module Primitives =
                 Attribute("min", "0")
                 Attribute("max", "1000")
                 Attribute("step", "1")
-                value |> AVal.map (fun v -> Some (Attribute("value", sprintf "%.1f" (toSlider v))))
+                value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.0f" (toSlider v))))
+                OnBoot rangeSyncJs
                 Dom.OnInput(fun e -> parseFloat e.Value |> Option.iter (fun s -> onChange (fromSlider s)))
             }
             span { Class "is-value-ro"; value |> AVal.map format }

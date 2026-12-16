@@ -138,7 +138,7 @@ let parseMesh (dataset : string) (name : string) (index : int) : ParsedMesh =
                             | _ ->
                                 let i = outPos.Count
                                 outPos.Add(V3f positions.[pi])
-                                outUv.Add(if uvi < texCoords.Length then texCoords.[uvi] else V2f.Zero)
+                                outUv.Add(if uvi >= 0 && uvi < texCoords.Length then texCoords.[uvi] else V2f.Zero)
                                 vertexMap.[key] <- i
                                 i
                         outIdx.Add idx

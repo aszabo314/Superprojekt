@@ -1,6 +1,7 @@
 #!/bin/sh
-# Single-file distributable: self-contained Superserver + WASM client + the
-# study/warm-up datasets in one self-extracting executable per platform.
+# Single-file distributable: self-contained Superserver + WASM client + every
+# dataset under src/Superserver/data in one self-extracting executable per
+# platform.
 set -e
 cd "$(dirname "$0")/.."
 

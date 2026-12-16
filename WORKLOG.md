@@ -1,24 +1,24 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-16 23:33
+- Updated: 2026-12-16 23:45
 - Run status: RUNNING
-- Prompt: P1 Core A: simulation
+- Prompt: P2 Core B: analysis
 - Task: 1, not started
-- Last completed: P0 (all 10 tasks)
+- Last completed: P1 (all 12 tasks)
 - Build: server OK, client OK
-- Self-test: SUMMARY passed=0 failed=0 notrun=0 (no tests yet)
-- Smoke: 1 passed, 0 failed (`shell`)
-- Last commit: see Log, "P0: Shell and plumbing"
+- Self-test: SUMMARY passed=11 failed=0 notrun=9
+- Smoke: 1 passed, 0 failed (`shell`, run in P0; P1 has no UI change)
+- Last commit: see Log, "P1: Core A"
 - Open problems: 0
-- Next step: read docs/prompts/P1.md and start its first task
+- Next step: read docs/prompts/P2.md and start its first task
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` (Types.fs constants, SelfTest.fs empty runner), `src/Superserver` (QueryHandlers.tryQuery, empty routing, `--selftest` switch), `src/Superprojekt` (shell: orbit camera, coordinate cross, top bar title, toast, scale bar, orientation indicator). `scaffold-reference/` holds the removed mesh pipeline (not compiled, deleted in P9).
+- Projects and modules that exist: `src/Lightsim` with Types, Catalog, Emission, Layout, Rays, Bounce, Sim, Fields (E and power only), Edit (+ History), Json, Presets, SelfTest. `src/Superserver` (tryQuery, empty routing, `--selftest`). `src/Superprojekt` (shell). `scaffold-reference/` (not compiled, deleted in P9).
 - Endpoints that exist: none (`/api/*` answers 404)
 - UI features that are reachable: orbit / pan / zoom, title
-- Tests: implemented, passing, failing: none implemented
-- Verified in a browser / not verified: smoke case `shell` (headless Chrome, WebGL2): top bar with title, coordinate cross, no errors
+- Tests: implemented T1, T2, T3, T4, T5, T7, T9, T11, T15, T18, T20, all PASS. T6, T8, T10, T12, T13, T14, T16, T17, T19 NOT RUN (later prompts).
+- Verified in a browser / not verified: smoke case `shell` only
 - Reductions in effect: none
 
 ## Status
@@ -34,6 +34,20 @@
 - [x] 9 Smoke script
 - [x] 10 Documentation
 
+### P1 Core A: DONE
+- [x] 1 Types.fs
+- [x] 2 Catalog.fs
+- [x] 3 Emission.fs
+- [x] 4 Layout.fs
+- [x] 5 Rays.fs
+- [x] 6 Bounce.fs
+- [x] 7 Sim.fs
+- [x] 8 Fields.fs, first part
+- [x] 9 Edit.fs
+- [x] 10 Json.fs
+- [x] 11 Presets.fs
+- [x] 12 SelfTest.fs
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -45,6 +59,16 @@
 | A6 | P0.5 | `MeshData.fs` keeps only `Http.client` and `ApiConfig`. | Renamed to `Api.fs`; `ApiConfig.urlParam name` reads any URL parameter. | Keep the old file name. | `git mv` back. |
 | A7 | P0.6 | The server no longer uses Embree or any Aardvark type. | `Aardvark.Init()` removed from the server `Program.fs` (package references stay). | Keep the call. | Re-add the line. |
 | A8 | P0.9 | `dotnet run` with the launch profile opens a browser window. | `tools/smoke-run.sh` starts the built server without the launch profile on :8002 (Development environment, needed for the static web assets of the client), runs `tools/smoke.js`, stops the server. | Start the server by hand. | Delete the script. |
+| A9 | P1.1 | Representation of zone assignments and view settings in memory. | Zones are referenced by index into the zone array everywhere in memory (room paint: one `int[]` per room face; boxes: `FaceZones : int[5]` in the face order top, side_x0, side_x1, side_y0, side_y1). JSON uses zone ids and face names as in SPEC 10.1. `View.Mode` is an int 0..10, `View.Unit` a union; `View.Legends` holds only the modes that differ from their default, as in the JSON. | Zone ids in memory. | Change `Types.fs` and `Json.fs`. |
+| A10 | P1.2 | Unknown box kinds and the kind of the test boxes of T4/T5. | The test boxes use kind `cabinet` with explicit sizes. `Catalog.boxKind` falls back to the desk material for an unknown key. | A dedicated test kind. | `Presets.fs`. |
+| A11 | P1.4 | Is a mounting point on the edge of a fixed box footprint blocked? | Yes, the footprint test is inclusive. | Strict. | `Layout.mountBlocked`. |
+| A12 | P1.8 | "Store per-texel results as float32" versus the 1e-9 tolerance of T11. | The stored matrices (Adir, Aind, Blk, W, F) are float32. Derived per-texel fields (E and later gains, cost) are computed and kept as 64-bit arrays; they are never stored or sent. | float32 fields. | `Fields.fs`. |
+| A13 | P1.9 | Adding a box of a fixed kind (column) under an installed light. | Refused with "A light is mounted above this position." (blocked mounting points accept no light). | Allow it and let the box block the light. | `Edit.addBox`. |
+| A14 | P1.9 | Rotating a box whose rotated footprint leaves the room. | Refused (no clamp), as SPEC 8.7 says "if the result is valid". | Clamp into the room. | `Edit.rotateBox`. |
+| A15 | P1.9 | Colour of a new zone. | `zoneColors[(zone counter - 1) mod 6]`; the presets use the first three colours for Z1 to Z3, so the next zone gets the fourth. | Count existing zones. | `Edit.addZone`. |
+| A16 | P1.12 | T5 needs shap/sole/joint, but Attribution.fs belongs to P2. | In P1 the test computes the three values for its single texel directly from the ray record. P2 switches it to `Attribution`. | – | – |
+| A17 | P1.12 | T11 "same for a file with two scenarios". | File: current = office with three edits, scenarios = office and hall, reference set. The test compares E (after a full simulation of both versions) and the zone assignment for all three states, plus ids, names, summary and reference. | – | – |
+| A18 | P1.7 | Form of the cache keys. | `Sim.geometryKey` = SHA-256 (hex) over the listed values in round-trip number format; `Sim.lightKey` = geometry key + type + mounting point + yaw. | Plain string key. | `Sim.fs`. |
 
 ## Deviations from SPEC and BINDINGS
 
@@ -75,8 +99,30 @@
 
 ## Test outputs
 ### Last self-test
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-16 23:44, exit code 0
 ```
-SUMMARY passed=0 failed=0 notrun=0
+T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
+T02 PASS texels=440 maxErr=0.263% limit=1.5%
+T03 PASS U flux=1000.8 lm err=0.08% limit=3%; presets maxErr=0.03% (Office/PENDANT) limit=10%
+T04 PASS setsAre{0}=true blockedFloorTexels=20 (min 12) maxRel=0.00e+000 limit=1e-5
+T05 PASS set=3 w=5.8062 shap=(2.9031, 2.9031) sole=(0.0, 0.0) joint=(5.8062, 5.8062) withoutB1=0.0000 withoutBoth=5.8062
+T06 NOT RUN not implemented yet
+T07 PASS texels=16895 maxRel=0.00e+000 limit=1e-5
+T08 NOT RUN not implemented yet
+T09 PASS patchFluxMaxRel=2.32e-009 limit=1e-5; patches=888 zeroS=1 (0.11%, limit 1%); texelFluxMaxErr=0.62% limit=15%; rho0→Aind=0: true
+T10 NOT RUN not implemented yet
+T11 PASS maxDiffE=0.00e+000 limit=1e-9 zonesIdentical=true fileScenarios=2 fileMeta=true statesEqual=true
+T12 NOT RUN not implemented yet
+T13 NOT RUN not implemented yet
+T14 NOT RUN not implemented yet
+T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
+T16 NOT RUN not implemented yet
+T17 NOT RUN not implemented yet
+T18 PASS office texels=21766 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
+T19 NOT RUN not implemented yet
+T20 PASS bytes=6530044 N=21766 lights=25 bitIdentical=true
+TIMING Sim.buildAll office=65 ms hall=38 ms
+SUMMARY passed=11 failed=0 notrun=9
 ```
 ### Last smoke test
 ```
@@ -90,6 +136,16 @@ SUMMARY passed=1 failed=0
 - Verification: (1) client type check and server build: 0 errors, no FS0049/FS0025/FS0026. (2) `--selftest` prints `SUMMARY passed=0 failed=0 notrun=0`, exit code 0. (3) smoke `shell` PASS. (4) `out/smoke-shell.png`: top bar with the title "Light demonstrator", 3D view with the coordinate cross and axis labels, scale bar, orientation indicator, no tile strip, no error text. (5) grep for `datasets`, `MeshView`, `MeshShader`, `OutlineView`, `GuiPanes` in the compiled client sources: no hit.
 - Tests: none implemented yet.
 - Assumptions: A1 to A8.
+- Deviations: none.
+- Open problems: none.
+
+### P1 Core A: DONE
+- Tasks done: 1 to 12.
+- Tests: T1 PASS, T2 PASS, T3 PASS, T4 PASS, T5 PASS, T7 PASS, T9 PASS, T11 PASS, T15 PASS, T18 PASS, T20 PASS. T6, T8, T10, T12, T13, T14, T16, T17, T19 NOT RUN (not part of P1).
+- Verification: (1) server build and client type check green with the Lightsim reference. (2) self-test exit code 0. (3) `Sim.buildAll` office 65 ms, hall 38 ms (budget 3 s); no fallback needed.
+- Smoke: not rerun (no UI or endpoint change).
+- Sizes: office 21,766 texels, 1,034 patches (888 active), 25 lights; hall 27,872 texels, 1,847 patches, 24 lights.
+- Assumptions: A9 to A18.
 - Deviations: none.
 - Open problems: none.
 
@@ -110,3 +166,12 @@ SUMMARY passed=1 failed=0
 - 2026-12-16 23:32 TEST self-test: SUMMARY passed=0 failed=0 notrun=0, exit code 0
 - 2026-12-16 23:32 SMOKE shell PASS; screenshot checked: title, coordinate cross, no tile strip, no error text
 - 2026-12-16 23:33 P0.10 DONE CLAUDE.md and README.md rewritten for the prototype
+- 2026-12-16 23:33 P0 COMMIT bc71158 "P0: Shell and plumbing"
+- 2026-12-16 23:34 P1 START preconditions met (P0 DONE, builds green, self-test runs)
+- 2026-12-16 23:34 P1.1 START Types.fs
+- 2026-12-16 23:36 P1.1 DONE Types.fs; P1.2 DONE Catalog.fs; P1.3 DONE Emission.fs (build OK)
+- 2026-12-16 23:38 P1.4 DONE Layout.fs; P1.5 DONE Rays.fs; P1.6 DONE Bounce.fs; P1.7 DONE Sim.fs; P1.8 DONE Fields.fs first part (build OK)
+- 2026-12-16 23:41 P1.9 DONE Edit.fs; P1.10 DONE Json.fs; P1.11 DONE Presets.fs (build OK)
+- 2026-12-16 23:43 P1.12 DONE SelfTest.fs
+- 2026-12-16 23:44 TEST self-test: SUMMARY passed=11 failed=0 notrun=9; buildAll office 65 ms, hall 38 ms
+- 2026-12-16 23:44 P1 ASSUME A9 to A18 recorded

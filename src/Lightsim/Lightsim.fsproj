@@ -10,6 +10,16 @@
   <ItemGroup>
     <None Include="paket.references" />
     <Compile Include="Types.fs" />
+    <Compile Include="Catalog.fs" />
+    <Compile Include="Emission.fs" />
+    <Compile Include="Layout.fs" />
+    <Compile Include="Rays.fs" />
+    <Compile Include="Bounce.fs" />
+    <Compile Include="Sim.fs" />
+    <Compile Include="Fields.fs" />
+    <Compile Include="Edit.fs" />
+    <Compile Include="Json.fs" />
+    <Compile Include="Presets.fs" />
     <Compile Include="SelfTest.fs" />
   </ItemGroup>
   <Import Project="..\..\.paket\Paket.Restore.targets" />

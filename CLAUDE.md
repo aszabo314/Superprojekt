@@ -109,8 +109,18 @@ Patterns to maintain:
 ## Lightsim compile order (`Lightsim.fsproj`)
 
 ```
-Types.fs             constants
-SelfTest.fs          the self-test runner
+Types.fs             constants, V3, records of the scene state
+Catalog.fs           box kinds, light types, emission and power tables, colours, colour maps
+Emission.fs          intensity normalization and lookup, power interpolation, unit conversion
+Layout.fs            faces, texels, validity, patches, mounting points, quad geometry
+Rays.fs              slab test, ray records, Adir, Blk                      (server only)
+Bounce.fs            D, F, G, upsampling                                    (server only)
+Sim.fs               GeoData, LightData, Columns, builds, cache keys, wire codec
+Fields.fs            E and power
+Edit.fs              state functions (Result<SceneState, string>) and History
+Json.fs              state and scenario file (Utf8JsonWriter / JsonDocument)
+Presets.fs           office, hall, unit scene U
+SelfTest.fs          the self-test runner                                   (server only)
 ```
 
 ## Client compile order (`Superprojekt.fsproj`)

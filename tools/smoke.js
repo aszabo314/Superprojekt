@@ -5,6 +5,8 @@ const os = require('os');
 const path = require('path');
 
 const status = ['#status-power', '#status-fulfilment'];
+const wait = { timeout: 180000 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cases = [
   { name: 'shell', params: '' },
   { name: 'office-V0', params: 'preset=office&mode=V0', read: status },
@@ -105,34 +107,33 @@ async function runCase(browser, baseUrl, c, outDir) {
   let detail = '';
   try {
     const url = baseUrl.replace(/\/$/, '') + '/' + (c.params ? '?' + c.params : '');
-    await page.goto(url, { waitUntil: 'load', timeout: 180000 });
-    await page.waitForFunction(() => document.querySelector('#loading-done') !== null, { timeout: 180000 });
+    await page.goto(url, { waitUntil: 'load', ...wait });
+    await page.waitForFunction(() => document.querySelector('#loading-done') !== null, wait);
     // #status-busy does not exist in the bare shell; once it exists it must be empty.
     await page.waitForFunction(() => {
       const b = document.querySelector('#status-busy');
       return b === null || b.textContent.trim() === '';
-    }, { timeout: 180000 });
-    if (c.waitFor) await page.waitForFunction(c.waitFor, { timeout: 180000 });
-    await new Promise(r => setTimeout(r, c.settle || 1500));
+    }, wait);
+    await sleep(1500);
     if (c.keys) {
       for (const k of c.keys) await page.keyboard.press(k);
-      await new Promise(r => setTimeout(r, 1500));
+      await sleep(1500);
     }
     if (c.firstKind) {
       // List 1 is filled by a server answer.
       await page.waitForFunction(() => {
         const k = document.querySelector('#sugg-0-kind');
         return k !== null && k.textContent.trim() !== '';
-      }, { timeout: 180000 });
-      await new Promise(r => setTimeout(r, 500));
+      }, wait);
+      await sleep(500);
       const kind = await page.$eval('#sugg-0-kind', e => e.textContent.trim());
       detail += (detail ? ' ' : '') + '#sugg-0-kind="' + kind + '"';
       if (!c.firstKind.includes(kind)) problems.push('#sugg-0-kind is ' + kind + ', expected ' + c.firstKind.join(' or '));
     }
     if (/(^|&)script=/.test(c.params)) {
-      await page.waitForFunction(() => document.querySelector('#script-done') !== null, { timeout: 180000 });
-      await page.waitForFunction(() => document.querySelector('#status-busy').textContent.trim() === '', { timeout: 180000 });
-      await new Promise(r => setTimeout(r, 1500));
+      await page.waitForFunction(() => document.querySelector('#script-done') !== null, wait);
+      await page.waitForFunction(() => document.querySelector('#status-busy').textContent.trim() === '', wait);
+      await sleep(1500);
     }
     if (/(^|&)tab=explain/.test(c.params)) {
       // The occluder table is filled by a server answer.
@@ -140,8 +141,8 @@ async function runCase(browser, baseUrl, c, outDir) {
         const cause = document.querySelector('#explain-cause');
         const computing = document.querySelector('.ex-computing');
         return cause && cause.textContent.trim() !== '' && computing && computing.classList.contains('hidden');
-      }, { timeout: 180000 });
-      await new Promise(r => setTimeout(r, 800));
+      }, wait);
+      await sleep(800);
     }
     if (c.cause) {
       const cause = await page.$eval('#explain-cause', e => e.textContent.trim());
@@ -152,7 +153,7 @@ async function runCase(browser, baseUrl, c, outDir) {
       await page.waitForFunction(() => {
         const b = document.querySelector('#bench');
         return b !== null && b.textContent.trim() !== '';
-      }, { timeout: 180000 });
+      }, wait);
       const ms = parseFloat(await page.$eval('#bench', e => e.textContent));
       const compute = await page.$eval('#bench', e => e.getAttribute('data-compute'));
       detail = 'bench=' + ms + 'ms (recompute alone ' + compute + 'ms)';

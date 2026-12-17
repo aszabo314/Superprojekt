@@ -815,7 +815,7 @@ SUMMARY passed=28 failed=1
 
 ## Audit (2026-12-17, after the final summary)
 
-Asked for after the build was finished: reduce redundancy and file size, remove what is not needed, find and fix bugs. Four commits on top of `e45269e`: scaffold leftovers, library and server, client state and reducer, client view. The tables above this section describe the build as it was; where the audit changed a rule, `CLAUDE.md` holds the current one.
+Asked for after the build was finished: reduce redundancy and file size, remove what is not needed, find and fix bugs. Five commits on top of `e45269e`: scaffold leftovers, library and server, client state and reducer, client view, shader cache. The tables above this section describe the build as it was; where the audit changed a rule, `CLAUDE.md` holds the current one.
 
 ### Size
 
@@ -825,7 +825,7 @@ Asked for after the build was finished: reduce redundancy and file size, remove 
 | `src/Superserver` | 439 | 346 |
 | `src/Superprojekt` without `.g.fs` | 5371 | 4997 |
 | `wwwroot/style.css` | 576 | 565 |
-| `tools/smoke.js` | 240 | 245 |
+| `tools/smoke.js` | 240 | 246 |
 
 `git diff --shortstat e45269e`: 50 files, 1141 insertions, 2122 deletions (documentation and the lock file included).
 
@@ -895,7 +895,8 @@ One slab test instead of three copies; one per-light accumulation for `Fields.co
 
 - `dotnet build src/Superserver`: 0 errors; no FS0049, FS0025, FS0026.
 - Self-test: `SUMMARY passed=19 failed=1 notrun=0` (T13, O1). Every T line is equal to the run before the audit except the timings of T17: `all columns=80.6 ms (budget 3000); one light=1.6 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=3.1 ms (budget 50)`.
-- Smoke, all 29 cases: `SUMMARY passed=28 failed=1`; `office-optimize` FAIL (1359 W is not lower than 1264 W, O1); `office-bench` 67 ms (recompute alone 52.5 ms), before the audit 67.5 ms.
+- Smoke, all 29 cases, on the build with the regenerated shader cache: `SUMMARY passed=28 failed=1`; `office-optimize` FAIL (1359 W is not lower than 1264 W, O1); `office-bench` 67.2 ms (recompute alone 52.2 ms), before the audit 67.5 ms. After the last edit of `tools/smoke.js` (two unused case options removed) nine cases that cover each of its branches ran again: 8 PASS, `office-optimize` FAIL.
+- Shader cache: the line shader lost its dim uniform, so `ShaderCache.fs` was regenerated as in A109 (`precompile.js` from the scratch folder with the installed `puppeteer-core` and browser; `precompileShaders.sh` as written was NOT RUN). 5 entries, 4 unchanged, the one of the line shader new. After a normal page load the browser holds exactly these 5 entries: nothing is compiled at run time.
 - `--check-explain`: PASS (`rel=1.02e-009`, limit 1e-4).
 - Save, log and self-test endpoints with the content root in a scratch folder: store and read back byte-equal, list, names `../x` and `a b` refused with 400, missing file 404, log stored, a log that is no array 400.
 - 24 request bodies against each of the four simulation endpoints (96 requests; broken JSON, missing fields, wrong types, the scenes of fix 5, unknown region kind, unknown box): 73 answers 200, 21 answers 400, 2 answers 404, none 500.

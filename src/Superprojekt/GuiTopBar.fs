@@ -73,4 +73,8 @@ module GuiTopBar =
                 env.Emit [SetShowZones (not (AVal.force model.ViewSettings).ShowZones)])
             Primitives.compactToggle "Mounting points" showMounts (fun () ->
                 env.Emit [SetShowMounts (not (AVal.force model.ViewSettings).ShowMounts)])
+            span { Class "tb-sep" }
+            historyButton "btn-save" "Save" "Store the scene and the scenarios on the server" (AVal.constant true) OpenSaveDialog
+            historyButton "btn-load" "Load" "Load a stored file" (AVal.constant true) OpenLoadDialog
+            historyButton "btn-help" "Help" "Controls, keys, self-test, log (H)" (AVal.constant true) (SetHelp true)
         }

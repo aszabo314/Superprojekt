@@ -275,6 +275,112 @@ module GuiOverlays =
                 | None -> "")
         }
 
+    let fileDialog (env : Env<Message>) (model : AdaptiveModel) =
+        let dialog = model.FileDialog
+        let saving = dialog |> AVal.map (function SaveDialog _ -> true | _ -> false)
+        let loading = dialog |> AVal.map (function LoadDialog _ -> true | _ -> false)
+        let files =
+            dialog
+            |> AVal.map (function LoadDialog (Some f) -> IndexList.ofArray f | _ -> IndexList.empty)
+            |> AList.ofAVal
+            |> AList.map (fun name ->
+                button {
+                    Class "tb-btn dlg-file"
+                    Dom.OnClick(fun _ -> env.Emit [LoadFile name])
+                    name
+                })
+        let listNote =
+            dialog |> AVal.map (function
+                | LoadDialog None -> "loading"
+                | LoadDialog (Some f) when f.Length = 0 -> "No stored files."
+                | _ -> "")
+        div {
+            Attribute("id", "file-dialog")
+            Class "dlg"
+            Primitives.showWhen (dialog |> AVal.map (fun d -> d <> NoFileDialog))
+            div {
+                Primitives.showWhen saving
+                div { Class "rp-head"; "Save" }
+                Primitives.textField "Name" (dialog |> AVal.map (function SaveDialog n -> n | _ -> "")) model.LegendRev (fun text ->
+                    env.Emit [SetSaveName text])
+                div { Class "rp-hint"; "Letters, digits, _ and -, at most 64. Stored on the server as <name>.json." }
+                div {
+                    Class "rp-buttons"
+                    button { Attribute("id", "btn-save-ok"); Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [SaveFile]); "Save" }
+                    button { Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [CloseFileDialog]); "Cancel" }
+                }
+            }
+            div {
+                Primitives.showWhen loading
+                div { Class "rp-head"; "Load" }
+                div { Class "rp-hint"; Primitives.showWhen (listNote |> AVal.map (fun t -> t <> "")); listNote }
+                div { Attribute("id", "file-list"); Class "dlg-files"; files }
+                div { Class "rp-hint"; "Loading replaces the scene and the scenarios and clears the undo history." }
+                div {
+                    Class "rp-buttons"
+                    button { Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [CloseFileDialog]); "Cancel" }
+                }
+            }
+        }
+
+    let private helpCamera =
+        [ "Right drag", "Orbit"
+          "Left drag", "Orbit, with the select tool on a room face or the background"
+          "Middle drag", "Pan in the view plane"
+          "Shift + drag", "Pan in the floor plane"
+          "Wheel", "Zoom"
+          "Double-click", "Move the orbit centre to the surface under the pointer"
+          "F", "Centre on the selection"
+          "T", "Top view"
+          "Home", "Default view" ]
+
+    let private helpKeys =
+        [ "V, L, B, P, R", "Tools: select, light, box, paint, probe"
+          "Delete, Backspace", "Delete the selected light or movable box"
+          "Y", "Rotate the selected box by 90°; toggle the yaw of the selected light"
+          "K", "Lock or unlock the selected light"
+          "[ and ]", "Dimming of the selected light −5 % and +5 %"
+          "0 to 9", "Display modes V0 to V9 (V10 in the Display menu)"
+          "Ctrl+Z, Ctrl+Y", "Undo, redo"
+          "Escape", "Close a dialog, cancel a preview, clear the region, leave a tool"
+          "H", "This help" ]
+
+    let help (env : Env<Message>) (model : AdaptiveModel) =
+        let table (rows : (string * string) list) =
+            div {
+                Class "help-table"
+                AList.ofList rows |> AList.map (fun (key, action) ->
+                    div { Class "help-row"; span { Class "help-key"; key }; span { action } })
+            }
+        div {
+            Attribute("id", "help")
+            Class "dlg help"
+            Primitives.showWhen model.HelpOpen
+            div { Class "rp-head"; "Help" }
+            div {
+                Class "help-columns"
+                div { div { Class "pn-title"; "Camera" }; table helpCamera }
+                div { div { Class "pn-title"; "Keys" }; table helpKeys }
+            }
+            div {
+                Class "rp-buttons"
+                button { Attribute("id", "btn-selftest"); Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [RunSelfTest]); "Run self-test" }
+                button { Attribute("id", "btn-export-log"); Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [ExportLog]); "Export log" }
+                span {
+                    Attribute("id", "log-file")
+                    Class "rp-hint"
+                    model.LogFile |> AVal.map (fun f -> if f = "" then "" else "Log written on the server: " + f)
+                }
+                button { Attribute("id", "btn-help-close"); Class "tb-btn help-close"; Dom.OnClick(fun _ -> env.Emit [SetHelp false]); "Close" }
+            }
+            pre {
+                Attribute("id", "selftest-text")
+                Class "help-selftest"
+                Primitives.showWhen (model.SelfTestText |> AVal.map (fun t -> t <> ""))
+                model.SelfTestText
+            }
+        }
+
     let statusBar (model : AdaptiveModel) =
         let item (label : string) (id : string) (value : aval<string>) =
             span {

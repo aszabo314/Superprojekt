@@ -44,8 +44,6 @@ module Fields =
     let lightPowers (s : SceneState) : float[] =
         s.Lights |> Array.map (fun l -> Emission.power (Catalog.lightType l.Type) l.D)
 
-    let totalPower (s : SceneState) = Array.sum (lightPowers s)
-
     let investment (s : SceneState) =
         s.Lights |> Array.sumBy (fun l -> (Catalog.lightType l.Type).Price)
 

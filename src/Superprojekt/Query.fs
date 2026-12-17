@@ -86,3 +86,36 @@ module Query =
             let! bytes = resp.Content.ReadAsByteArrayAsync() |> Async.AwaitTask
             return Lightsim.Sim.decode bytes
         }
+
+    let private get (serverUrl : string) (path : string) : Async<string> =
+        async {
+            let! resp = Http.client.GetAsync(serverUrl.TrimEnd('/') + path) |> Async.AwaitTask
+            resp.EnsureSuccessStatusCode() |> ignore
+            return! resp.Content.ReadAsStringAsync() |> Async.AwaitTask
+        }
+
+    let listSaves (serverUrl : string) : Async<string[]> =
+        async {
+            let! text = get serverUrl "/saves"
+            use doc = JsonDocument.Parse text
+            return [| for e in doc.RootElement.EnumerateArray() -> e.GetString() |]
+        }
+
+    let getSave (serverUrl : string) (name : string) : Async<string> =
+        get serverUrl ("/saves/" + System.Uri.EscapeDataString name)
+
+    // Fails with the text of the server, which names the rule a refused name broke.
+    let putSave (serverUrl : string) (name : string) (json : string) : Async<unit> =
+        async {
+            use content = new StringContent(json, Encoding.UTF8, "application/json")
+            let! resp = Http.client.PutAsync(serverUrl.TrimEnd('/') + "/saves/" + System.Uri.EscapeDataString name, content) |> Async.AwaitTask
+            if not resp.IsSuccessStatusCode then
+                let! text = resp.Content.ReadAsStringAsync() |> Async.AwaitTask
+                failwith text
+        }
+
+    // The file name the server stored the log under.
+    let postLog (serverUrl : string) (json : string) : Async<string> =
+        post serverUrl "/logs" json (fun root -> root.GetProperty("file").GetString())
+
+    let selfTest (serverUrl : string) : Async<string> = get serverUrl "/selftest"

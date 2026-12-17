@@ -207,7 +207,7 @@ module Derive =
     let private simStage (old : Model) (m : Model) : Model =
         let s0, sim0, _ = shown old
         let s, simOpt, inPreview = shown m
-        if same s0 s && same sim0 simOpt && old.HoverTarget = m.HoverTarget
+        if same s0 s && same sim0 simOpt && old.HoverTarget = m.HoverTarget && same old.ReferenceE m.ReferenceE
            && contributionLight old = contributionLight m && jointBox old = jointBox m
            && same old.Region m.Region && same old.ExplainOcc m.ExplainOcc && same old.JointMap m.JointMap
            && (old.RightTab = ExplainTab) = (m.RightTab = ExplainTab) then m
@@ -286,7 +286,7 @@ module Derive =
                     | _ -> noJoint
                 let shownLight = contributionLight m
                 let colorsNew =
-                    fieldsNew
+                    fieldsNew || not (same old.ReferenceE m.ReferenceE)
                     || (match prev with
                         | Some d ->
                             not (sameColorView d.ColorScene.View s.View) || d.ColorLight <> shownLight
@@ -327,7 +327,8 @@ module Derive =
                                 { Scene = s; Layout = l; Fields = fields
                                   Light = light
                                   JointMap = (if joint.Length > 0 then Some joint else None)
-                                  Reference = None; Region = regionTexels; Tints = tints }
+                                  Reference = (if s.View.Mode = 10 then m.ReferenceE |> Option.map (Display.referenceOnLayout l) else None)
+                                  Region = regionTexels; Tints = tints }
                         { m with SurfaceColors = packed }
                     else m
                 let m =
@@ -431,6 +432,30 @@ module Derive =
                         if m.SuggestRows2 = vm.List2.Length then m else { m with SuggestRows2 = vm.List2.Length }
             | _ -> m
 
+    // The Scenarios tab: the stored summaries and, as the hollow dot, the
+    // summary of what the viewport shows.
+    let private scenarioStage (old : Model) (m : Model) : Model =
+        if m.RightTab <> ScenariosTab then
+            if m.ScenarioVM.IsNone then m else { m with ScenarioVM = None; ScenarioRows = 0 }
+        else
+            let s, _, _ = shown m
+            match m.Derived with
+            | Some d when same d.Lights s.Lights ->
+                let unit = s.View.Unit
+                let unchanged =
+                    m.ScenarioVM.IsSome && old.RightTab = ScenariosTab && old.Scene.View.Unit = unit
+                    && same old.Scenarios m.Scenarios && old.ReferenceId = m.ReferenceId
+                    && (match old.Derived with Some o -> same o.Fields d.Fields | None -> false)
+                if unchanged then m
+                else
+                    let vm = Panels.scenarios unit m.Scenarios m.ReferenceId (Panels.summary s d.Fields)
+                    match m.ScenarioVM with
+                    | Some current when current = vm -> m
+                    | _ ->
+                        let m = { m with ScenarioVM = Some vm }
+                        if m.ScenarioRows = vm.Rows.Length then m else { m with ScenarioRows = vm.Rows.Length }
+            | _ -> m
+
     let private mountsShown (m : Model) =
         m.Scene.View.ShowMounts || m.Tool = LightTool || (match m.Selection with LightSel _ -> true | _ -> false)
 
@@ -469,4 +494,5 @@ module Derive =
 
     // `old` is the model before the message, `m` the model after its own changes.
     let refresh (old : Model) (m : Model) : Model =
-        m |> simStage old |> previewStage old |> costStage old |> suggestStage old |> overlayStage old |> propsStage old
+        m |> simStage old |> previewStage old |> costStage old |> suggestStage old |> scenarioStage old
+          |> overlayStage old |> propsStage old

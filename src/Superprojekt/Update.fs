@@ -60,6 +60,7 @@ module Update =
         | AllTo100 -> Edit.allTo100
         | SetDimmings levels -> Edit.setDimmings levels
         | Suggested g -> Suggest.apply g
+        | Restore state -> fun s -> Result.Ok { state with View = s.View }
         | AddBox (x0, y0) -> Edit.addBox model.ActiveBoxKind x0 y0
         | MoveBox (id, x0, y0) -> Edit.moveBox id x0 y0
         | RotateBox id -> Edit.rotateBox id
@@ -170,8 +171,29 @@ module Update =
     // A preview is looked at, then applied or cancelled; the scene under it does not change.
     let private changesScene (msg : Message) =
         match msg with
-        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ | RunOptimize _ -> true
+        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ | RunOptimize _
+        | Snapshot | RestoreScenario _ | LoadFile _ -> true
         | _ -> false
+
+    let private cameraOf (cam : OrbitState) : Camera =
+        { F = V3.mk cam.center.X cam.center.Y cam.center.Z
+          Az = cam.phi * Constant.DegreesPerRadian
+          El = cam.theta * Constant.DegreesPerRadian
+          Dist = cam.radius }
+
+    // The scene with the camera of the viewport in its view settings, as a
+    // snapshot or a file stores it.
+    let private withCamera (model : Model) : SceneState =
+        match Edit.setCamera (cameraOf model.Camera) model.Scene with
+        | Result.Ok s -> s
+        | Result.Error _ -> model.Scene
+
+    let private nextCounter (scenarios : Scenario[]) =
+        let number (sc : Scenario) =
+            match System.Int32.TryParse (sc.Id.TrimStart 'S') with
+            | true, n -> n
+            | _ -> 0
+        1 + (scenarios |> Array.fold (fun m sc -> max m (number sc)) 0)
 
     let private step (env : Env<Message>) (model : Model) (msg : Message) : Model =
         match msg with
@@ -448,6 +470,140 @@ module Update =
                 | Result.Error e -> showToast env e model
             | _ -> model
 
+        | Snapshot ->
+            match model.Derived with
+            | Some d when model.SimGeoKey = model.GeoKey && same d.Lights model.Scene.Lights ->
+                let state = withCamera (commitPending model)
+                let id = sprintf "S%d" model.ScenarioCounter
+                let sc = { Id = id; Name = id; State = state; Summary = Panels.summary state d.Fields }
+                { commitPending model with
+                    Scene = state
+                    Scenarios = Array.append model.Scenarios [| sc |]
+                    ScenarioCounter = model.ScenarioCounter + 1 }
+            | _ -> showToast env "The simulation is still running. Try again in a moment." model
+        | RenameScenario (id, name) ->
+            let name = name.Trim()
+            if name = "" then { model with LegendRev = model.LegendRev + 1 }
+            else { model with Scenarios = model.Scenarios |> Array.map (fun sc -> if sc.Id = id then { sc with Name = name } else sc) }
+        | RestoreScenario id ->
+            match model.Scenarios |> Array.tryFind (fun sc -> sc.Id = id) with
+            | Some sc ->
+                let restored = commit env (Restore sc.State) model
+                if same restored.Scene model.Scene then restored
+                else
+                    Columns.requestAll env restored.Scene
+                    { restored with Ghost = NoGhost }
+            | None -> model
+        | SetReference None ->
+            if model.ReferenceId.IsNone then model
+            else
+                Reference.cancel ()
+                { model with ReferenceId = None; ReferenceE = None }
+        | SetReference (Some id) ->
+            match model.Scenarios |> Array.tryFind (fun sc -> sc.Id = id) with
+            | Some sc when model.ReferenceId <> Some id ->
+                Reference.request env id sc.State
+                { model with ReferenceId = Some id; ReferenceE = None }
+            | _ -> model
+        | ReferenceArrived (generation, id, scene, result) ->
+            Requests.landed ()
+            if not (Reference.isCurrent generation) || model.ReferenceId <> Some id then model
+            else
+                match result with
+                | Result.Ok (n, cols) ->
+                    let layout = Layout.build scene
+                    if layout.N <> n then showToast env "The reference result does not match its scenario and was dropped." { model with ReferenceId = None }
+                    else
+                        let aligned = Sim.aligned { Layout = layout; Cols = Map.ofArray cols } scene.Lights
+                        let fields = Fields.compute scene layout aligned (Fields.colStats layout aligned)
+                        { model with ReferenceE = Some (Display.referenceData layout fields.E) }
+                | Result.Error e -> showToast env ("The reference could not be simulated: " + e) { model with ReferenceId = None }
+        | DeleteScenario id ->
+            let rest = model.Scenarios |> Array.filter (fun sc -> sc.Id <> id)
+            if rest.Length = model.Scenarios.Length then model
+            else
+                let model = { model with Scenarios = rest; ScenarioHighlight = (if model.ScenarioHighlight = Some id then None else model.ScenarioHighlight) }
+                if model.ReferenceId <> Some id then model
+                else
+                    Reference.cancel ()
+                    { model with ReferenceId = None; ReferenceE = None }
+        | HighlightScenario id ->
+            if model.ScenarioHighlight = id then model else { model with ScenarioHighlight = id }
+
+        | OpenSaveDialog ->
+            let name = "lightdemo-" + System.DateTime.Now.ToString "yyyyMMdd-HHmm"
+            { model with FileDialog = SaveDialog name; LegendRev = model.LegendRev + 1 }
+        | OpenLoadDialog ->
+            Files.list env
+            { model with FileDialog = LoadDialog None }
+        | CloseFileDialog ->
+            if model.FileDialog = NoFileDialog then model else { model with FileDialog = NoFileDialog }
+        | SetSaveName name ->
+            match model.FileDialog with
+            | SaveDialog _ -> { model with FileDialog = SaveDialog (name.Trim()) }
+            | _ -> model
+        | SavesListed result ->
+            match model.FileDialog, result with
+            | LoadDialog _, Result.Ok files -> { model with FileDialog = LoadDialog (Some files) }
+            | LoadDialog _, Result.Error e -> showToast env ("The stored files could not be listed: " + e) { model with FileDialog = NoFileDialog }
+            | _ -> model
+        | SaveFile ->
+            match model.FileDialog with
+            | SaveDialog name ->
+                let state = withCamera (commitPending model)
+                Files.save env name (Json.fileToJson { Current = state; Scenarios = model.Scenarios; Reference = model.ReferenceId })
+                { commitPending model with Scene = state }
+            | _ -> model
+        | Saved (name, result) ->
+            match result with
+            | Result.Ok () -> showToast env (sprintf "Saved as %s.json." name) { model with FileDialog = NoFileDialog }
+            | Result.Error e -> showToast env ("Saving failed: " + e) model
+        | LoadFile name ->
+            Files.load env name
+            { model with FileDialog = NoFileDialog }
+        | FileLoaded (name, result) ->
+            match result |> Result.bind Json.fileOfJson with
+            | Result.Error e -> showToast env (sprintf "%s could not be loaded: %s" name e) model
+            | Result.Ok file ->
+                let s = file.Current
+                let model = dropPreview model
+                Columns.requestAll env s
+                let reference = file.Reference |> Option.bind (fun id -> file.Scenarios |> Array.tryFind (fun sc -> sc.Id = id))
+                match reference with
+                | Some sc -> Reference.request env sc.Id sc.State
+                | None -> Reference.cancel ()
+                { model with
+                    Scene = s
+                    History = History.empty
+                    Pending = None
+                    Selection = NoSelection
+                    Ghost = NoGhost
+                    Region = None
+                    RegionDrag = false
+                    HoverTarget = NoHover
+                    LegendEditorOpen = false
+                    Scenarios = file.Scenarios
+                    ScenarioCounter = nextCounter file.Scenarios
+                    ScenarioHighlight = None
+                    ReferenceId = reference |> Option.map (fun sc -> sc.Id)
+                    ReferenceE = None
+                    Camera = restPose s model.Camera }
+
+        | SetHelp on ->
+            if model.HelpOpen = on then model else { model with HelpOpen = on }
+        | RunSelfTest ->
+            Files.selfTest env
+            { model with SelfTestText = "running" }
+        | SelfTestArrived result ->
+            { model with SelfTestText = (match result with Result.Ok text -> text.TrimEnd() | Result.Error e -> "The self-test could not be run: " + e) }
+        | ExportLog ->
+            Files.exportLog env
+            model
+        | LogExported result ->
+            match result with
+            | Result.Ok file -> { model with LogFile = file }
+            | Result.Error e -> showToast env ("The log could not be exported: " + e) model
+
         | BenchStep k ->
             match Array.tryHead model.Scene.Lights with
             | None -> model
@@ -559,5 +715,6 @@ module Update =
 
     let update (env : Env<Message>) (model : Model) (msg : Message) =
         let m = reduce env model msg
+        if not (same m model) then Log.record model m msg
         Script.poll env m.Scene
         m

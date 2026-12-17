@@ -113,8 +113,6 @@ module Display =
         let c (v : float) = int (System.Math.Round(255.0 * (if v < 0.0 then 0.0 elif v > 1.0 then 1.0 else v)))
         sprintf "#%02x%02x%02x" (c r) (c g) (c b)
 
-    let colorAt (lg : Legend) (x : float) : string = hex (mapAt (stopsOf lg.Colormap) (legendT lg x))
-
     let private unitPerArea (u : PowerUnit) = Emission.unitLabel u + "/m²"
 
     let legendInfo (s : SceneState) : LegendInfo =

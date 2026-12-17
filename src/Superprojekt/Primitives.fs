@@ -7,8 +7,6 @@ open Aardvark.Dom
 module Primitives =
 
     let c4bToV3d (c : C4b) = V3d(float c.R / 255.0, float c.G / 255.0, float c.B / 255.0)
-    let c4bToRgbCss (c : C4b) = sprintf "rgb(%d,%d,%d)" (int c.R) (int c.G) (int c.B)
-    let c4bToHex (c : C4b) = sprintf "#%02x%02x%02x" c.R c.G c.B
 
     // The near-black warm grey of every 3D mark's dark outline — deliberately
     // not pure #000 and warmer than the slate UI text.
@@ -25,9 +23,6 @@ module Primitives =
 
     let classWhen (cls : string) (v : aval<bool>) =
         v |> AVal.map (fun on -> if on then Some (Class cls) else None)
-
-    let classWhenNot (cls : string) (v : aval<bool>) =
-        v |> AVal.map (fun on -> if on then None else Some (Class cls))
 
     let compactToggle (labelText : string) (value : aval<bool>) (onToggle : unit -> unit) =
         div {
@@ -204,53 +199,6 @@ module Primitives =
                         text
                     })
             }
-        }
-
-    let numberInput
-            (labelText : string)
-            (minV : float) (maxV : float) (stepV : float)
-            (format : float -> string)
-            (value : aval<float>)
-            (onChange : float -> unit) =
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
-            input {
-                Class "is-value"
-                Attribute("type", "number")
-                Attribute("min",  sprintf "%.6g" minV)
-                Attribute("max",  sprintf "%.6g" maxV)
-                Attribute("step", sprintf "%.6g" stepV)
-                value |> AVal.map (fun v -> Some (Attribute("value", format v)))
-                Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onChange)
-            }
-        }
-
-    let inlineLogSlider
-            (labelText : string)
-            (minV : float) (maxV : float)
-            (format : float -> string)
-            (value : aval<float>)
-            (onChange : float -> unit) =
-        let toSlider v =
-            let v = clamp minV maxV v
-            log10 (v / minV) / log10 (maxV / minV) * 1000.0
-        let fromSlider s =
-            minV * (maxV / minV) ** (s / 1000.0)
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
-            input {
-                Class "is-range"
-                Attribute("type", "range")
-                Attribute("min", "0")
-                Attribute("max", "1000")
-                Attribute("step", "1")
-                value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.0f" (toSlider v))))
-                OnBoot rangeSyncJs
-                Dom.OnInput(fun e -> parseFloat e.Value |> Option.iter (fun s -> onChange (fromSlider s)))
-            }
-            span { Class "is-value-ro"; value |> AVal.map format }
         }
 
     let compactButtonBar (items : (string * aval<bool> * (unit -> unit)) list) =

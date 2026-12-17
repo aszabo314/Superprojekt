@@ -343,7 +343,9 @@ module View =
                     | _ -> ()
                 | _ when e.Alt -> ()
                 | "Escape" ->
-                    if AVal.force model.LegendEditorOpen then env.Emit [SetLegendEditor false]
+                    if AVal.force model.HelpOpen then env.Emit [SetHelp false]
+                    elif AVal.force model.FileDialog <> NoFileDialog then env.Emit [CloseFileDialog]
+                    elif AVal.force model.LegendEditorOpen then env.Emit [SetLegendEditor false]
                     elif model.Preview.IsSome then env.Emit [CancelPreview]
                     elif model.Region.IsSome then env.Emit [SetRegion None]
                     elif AVal.force model.Tool <> SelectTool then env.Emit [SetTool SelectTool]
@@ -355,6 +357,7 @@ module View =
                 | "b" | "B" -> env.Emit [SetTool BoxTool]
                 | "p" | "P" -> env.Emit [SetTool PaintTool]
                 | "r" | "R" -> env.Emit [SetTool ProbeTool]
+                | "h" | "H" -> env.Emit [SetHelp (not (AVal.force model.HelpOpen))]
                 | "Delete" | "Backspace" -> env.Emit [OnSelection DeleteSelected]
                 | "y" | "Y" -> env.Emit [OnSelection RotateSelected]
                 | "k" | "K" -> env.Emit [OnSelection LockSelected]
@@ -372,6 +375,8 @@ module View =
                 if (AVal.force model.Legend).Editable then
                     env.Emit [SetLegendEditor (not (AVal.force model.LegendEditorOpen))])
             GuiOverlays.legendEditor env model
+            GuiOverlays.fileDialog env model
+            GuiOverlays.help env model
             GuiOverlays.hoverReadout model
             GuiOverlays.scaleBar model (viewportSize :> aval<V2i>) fovYDeg
             GuiOverlays.orientationIndicator model

@@ -1,25 +1,25 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 03:14
-- Run status: RUNNING
-- Prompt: P8 (report written, commit next), then P9
-- Task: P8 all 8 tasks done and verified; committing
-- Last completed: P8 (all 8 tasks; DONE)
-- Build: server OK, client OK
+- Updated: 2026-12-17 04:50
+- Run status: RUNNING (P9 report written, commit next)
+- Prompt: P9
+- Task: P9 all 11 tasks done; commit `P9: Scenarios and finish`, then status FINISHED and the final summary
+- Last completed: P9 (all 11 tasks; DONE WITH OPEN PROBLEMS, O1)
+- Build: server OK, client OK (no FS0049, FS0025, FS0026)
 - Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
-- Check-explain: PASS. Suggestion endpoint check (P8 verification 3): PASS
-- Smoke: 27 passed, 1 failed (`office-optimize`: 1359 W is not lower than 1264 W, O1); bench 62.4 ms, limit 100 ms
-- Last commit: 4157796 "P7: Cost and optimizer" (the P8 commit follows this entry)
+- Check-explain: PASS. Save endpoint check (P9 verification 3): PASS
+- Smoke: 28 passed, 1 failed (`office-optimize`: 1359 W is not lower than 1264 W, O1); bench 67.5 ms, limit 100 ms
+- Last commit: 0b882d8 "P8: Suggestions"
 - Open problems: 3
-- Next step: commit `P8: Suggestions`, then read docs/prompts/P9.md and start its first task
+- Next step: commit P9, final summary
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md; `Json.fs` also carries region, occluder shares, suggestions and the optimizer answer). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain with suggestions, jointmap, optimize), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
-- Endpoints that exist: `POST /api/sim/columns` (binary LSIM), `POST /api/sim/explain` (JSON; occluders, suggestions or null), `POST /api/sim/jointmap` (binary LMAP), `POST /api/sim/optimize` (JSON; levels, power, fulfilment, unreachable, zone costs or null). Everything else under `/api/` answers 404.
-- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), unit switch (W, kWh/a, EUR/a), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills), probe (click or drag = disc region, Shift + click = zone region, Esc clears; key R); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, probe radius, reflectance sliders, exposure); right panel 420 px with five tab headers and, above the tabs, the preview block (predicted and simulated gain, Apply, Cancel) while a preview is shown; Properties tab (light, box, nothing selected), Explain tab (cause, sentence, header, reference level, balance bar, lights table, occluder table with "Preview without"), Cost tab (total, split bar, "Optimize dimming" with result line, "All lights to 100 %", surface table, zone table with "Compute zone costs", region cost, light table), Suggestions tab (list 1 "Fix region deficit" with Preview and Apply per row and a ghost on hover, list 2 "Reduce cost" with Run, Preview, Apply, Select); Scenarios shows its name only. Links and box tints of the Explain tab in the viewport; preview banner. V7 shows the selected light, V8 the joint map of the selected box. URL parameters `preset`, `mode`, `tab`, `probe` (P1 to P5, H1, BASE), `bench`, `script` (`edit1`, `paint1`, `previewSB1`, `optimize1`, `applyFirst`).
-- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 28 cases, 27 PASS, `office-optimize` FAIL (O1).
-- Verified in a browser / not verified: see the prompt reports P3 to P8. Not verified: V3 and V9 pictures (selectable, not looked at), V10 (no reference yet), a preview in the hall from the Explain tab, touch input, hi-dpi.
+- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain with suggestions, jointmap, optimize, saves, logs, selftest), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader, Primitives, Derive, Messages, UpdateHelpers (Columns, Requests, Explain, JointMap, Optimize, PreviewColumns, Reference, Log, Files, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View, ShaderCache (regenerated in P9). `scaffold-reference/` is deleted.
+- Endpoints that exist: `POST /api/sim/columns`, `POST /api/sim/explain`, `POST /api/sim/jointmap`, `POST /api/sim/optimize`, `GET /api/saves`, `GET /api/saves/{name}`, `PUT /api/saves/{name}`, `POST /api/logs`, `GET /api/selftest` (table in CLAUDE.md, section Server).
+- UI features that are reachable: everything of SPEC sections 7 to 10; the list with the place of each item is in the prompt report of P9.
+- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 29 cases, 28 PASS, `office-optimize` FAIL (O1).
+- Verified in a browser / not verified: see the prompt reports P3 to P9 and the final summary. All browser checks ran in headless Chrome; from 03:17 on 2026-12-17 with its OpenGL backend (Finding 16). Not verified: V3 and V9 pictures (selectable, not looked at), a preview in the hall from the Explain tab, the unit switch in the scenario plot, many scenarios, touch input, hi-dpi, a browser with a window.
 - Reductions in effect: none
 - Tuning in effect: shelf height 2.1 m instead of 2.2 m
 
@@ -134,6 +134,19 @@
 - [x] 7 Apply
 - [x] 8 Script `applyFirst` and smoke cases
 
+### P9 Scenarios, files, log, help, finish: DONE WITH OPEN PROBLEMS
+- [x] 1 Server (saves, logs, selftest)
+- [x] 2 Model, adaptify
+- [x] 3 Scenarios tab
+- [x] 4 V10 reference
+- [x] 5 Save and load
+- [x] 6 Session log
+- [x] 7 Help overlay
+- [x] 8 Script `scen1` and smoke case
+- [x] 9 Cleanup
+- [x] 10 Documentation
+- [x] 11 Definition of done
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -232,6 +245,21 @@
 | A93 | P8.7 | Apply. | From a row: `Commit (Suggested g)` with `Suggest.apply`; `Columns.sync` then sends what BINDINGS 4.4 prescribes (ADD, MOVE: that light; REMOVE_BOX: all; RAISE, REMOVE_LIGHT: none). From the preview block: the edit is committed and the columns of the preview are adopted, no request. A row Apply is refused while a preview is shown. The "Select" of a LOW_UTIL row and the "Run" of the OPTIMIZE row are `ApplySuggestion` (selects the light) and `RunOptimize false`. | – | `Update.fs`. |
 | A94 | P8.8 | "Wait for list 1" in a fixed message sequence. | The script runner changed: a script starts once no column request and no other request is in flight (so list 1 of the URL's region has arrived), and it is polled after every message instead of per frame, because an answer that changes only the panel causes no frame. `applyFirst` is `[ApplySuggestion (1, 0)]`. The smoke script waits for `#script-done` and then for an empty `#status-busy`. All earlier script cases were run again. | A message that waits inside the reducer. | `UpdateHelpers.Script`, `tools/smoke.js`. |
 | A95 | P8.8 | Screenshot row "the floor under it brighter than in `hall-V0`". | A rack hides that aisle floor from the default camera. Two more cases show the pair from above: `hall-V0-top`, `hall-H1-apply-top`. | – | `tools/smoke.js`. |
+| A96 | P9.1 | Save names and stored bytes. | A name is `[A-Za-z0-9_-]{1,64}`, with or without `.json` in the URL; anything else is 400. The body must parse as a scenario file of version 1 (`Json.fileOfJson`), then it is stored byte for byte; an existing file of that name is overwritten without a question. The list returns file names with `.json`. | Store unchecked bodies; ask before overwriting. | `QueryHandlers.savePath`, `putSave`. |
+| A97 | P9.1 | Verification 3 "a put with the name `../x` returns 400". | Checked with the name URL-encoded (`..%2Fx`): 400. The literal path `/api/saves/../x` never reaches the handler: client and server normalise it to `/api/x`, which is 404. | – | – |
+| A98 | P9.1 | Log export. | The body must be a JSON array; the server names the file by its own clock (`log-YYYYMMDD-HHMMSS.json`) and answers `{"file": name}`, which the help overlay shows. | – | `QueryHandlers.postLog`. |
+| A99 | P9.3 | Scenario ids and counter. | `S` + counter, the counter lives in the model (`ScenarioCounter`; `Types.Counters` has none and the file format has no field for it). After a load it continues behind the highest `S` number of the file. | Add a counter to the state schema. | `Update.nextCounter`. |
+| A100 | P9.3 | What Snapshot stores and what Restore replaces. | Snapshot first copies the camera of the viewport into the view settings of the scene (`Edit.setCamera`, no undo step), then stores that state and `Panels.summary`; refused with a toast while columns are in flight. Restore replaces lights, boxes, room, zones and paint as one undo step and keeps the current view settings (mode, legends, unit) and the camera (camera rule of CLAUDE.md). Snapshot, Restore and Load are refused while a preview is shown. | Restore also the display mode and the camera of the scenario. | EditOp `Restore`: `{ state with View = s.View }`. |
+| A101 | P9.4 | Reference data. | Marking a scenario sends one columns request for its state; E per face key and grid size is kept in `ReferenceE`. While the answer is on its way, and without a reference, V10 shows the grey fallback with its legend. Marking the marked row again clears the reference; deleting the reference scenario clears it; a loaded file asks for its reference again. Faces whose key or grid size do not match the current state stay grey. | – | `UpdateHelpers.Reference`, `Display.referenceOnLayout`. |
+| A102 | P9.5 | Load. | Replaces scene and scenario list, clears history, selection, region and a running preview, applies the camera stored in the file (BINDINGS 7: a file load is an explicit prompt for the camera) and requests all columns. A file of another version or a broken file leaves everything as it is and shows a toast with the reason (BINDINGS 8: messages to the user are toasts; SPEC 10.3 says status bar message). | – | `Update.FileLoaded`. |
+| A103 | P9.5 | Save dialog. | A small dialog with a name field, default `lightdemo-YYYYMMDD-HHMM` from the clock of the browser. A name the server refuses keeps the dialog open and shows the rule of the server as toast. Escape closes. | – | `GuiOverlays.fileDialog`. |
+| A104 | P9.6 | Content of the session log. | `t` = milliseconds since the client started. `edit` carries a kind and the id of the object; a drag is one event at its end. `region` is written on pointer release and for a region set by Shift + click or by the URL: face keys, centroid, area. `apply` is written for a preview that is applied and for a suggestion applied from its row. `optimize` carries power and fulfilment before and after. "No personal data": texts typed by the user (scenario names, file names, zone names) are never written; rename, save and load carry an id or a count. | Log the names. | `UpdateHelpers.Log.record`. |
+| A105 | P9.7 | Help tables. | Camera table from BINDINGS 7 (it replaces SPEC 7.2), key table from SPEC 8.7 with the Escape row extended by "close a dialog, cancel a preview". The self-test text appears in the overlay; "running" until the answer is there. | – | `GuiOverlays.help`. |
+| A106 | P9.8 | "and wait" in the sequence `scen1`. | A script is a list of stages; a stage is dispatched when no columns request and no other request is in flight. `scen1`: [Snapshot, RunOptimize], [Snapshot, SetReference S1], [SetMode 10]. | – | `UpdateHelpers.Script.stages`. |
+| A107 | P9.3 | Hollow dot of the current state. | Drawn as a ring larger than the scenario dots, so that a scenario equal to the current state stays visible inside it. It does not react to clicks. | Same size, drawn on top. | `.sc-hollow` in `style.css`. |
+| A108 | P9.9 | Browser backend of the smoke test. | On macOS `tools/smoke.js` starts the browser with `--use-angle=gl` (OpenGL) instead of the default (Metal), because of Finding 16. Assertions and cases are unchanged. `SMOKE_ANGLE` overrides. P0 to P8 were verified with the Metal backend while the display was awake, P9 with the OpenGL backend. | Keep `default` and accept stalled runs. | One line in `tools/smoke.js`. |
+| A109 | P9.9 | "Run precompileShaders if its tooling works here." | The script as written installs puppeteer and downloads a browser into a temporary folder; that was not run. Its `precompile.js` was run from the scratchpad with the installed `puppeteer-core`, the installed browser and a longer time limit. The result replaced `ShaderCache.fs` (5 entries: text, Surface, Surface pick variant, Lines, flat colour). | Keep the stale cache of the old project. | `git checkout 0b882d8 -- src/Superprojekt/ShaderCache.fs`. |
+| A110 | P9.9 | Scope of "code without a consumer". | Removed: unused shader modules and helpers of the scaffold, unused CSS rules, unused library functions (list in the log). Kept: Docker, bundle and decimation tooling (BINDINGS 12 says untouched), `precompileShaders.*` and `precompile.js`, `Lines.renderWith` (used by `Lines.render`). | – | – |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -245,7 +273,7 @@
 | U1 | P2.11 | 2, shelf height | 2.2 m | 2.1 m | T12 (c) failed at 2.2 m: sole(SB1) = 42.25 lx, simulated gain 36.59 lx, limit 37.02 lx. Cause is the scene, not the code: the direct gain equals sole exactly (+42.24 lx), but the north face of SB1 reflects 14.8 lx onto the desk and the face of SA1 behind it only 6.5 lx, so the indirect part drops by 5.7 lx when SB1 goes. Knob 1 (PANEL flux 5500 to 8000) was scanned first: T12 (c) fails at every value, and 5500 breaks the Baseline and P3. | T12 PASS (sole 73.28, simulated 67.73, limit 64.95). All other rows of T13 unchanged (P1 still OCC with shelves on top). `Catalog.boxKinds`, kind `shelf`. |
 
 ## Fallbacks
-None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 ms with smooth colours.
+None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 ms with smooth colours. Final state after P9: no fallback and no reduction is in effect. Deviations D1 and D2 and tuning change U1 above are the complete lists.
 
 ## Findings for BINDINGS section 9
 | # | Assumption | Finding | Consequence |
@@ -264,19 +292,20 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 | 12 | puppeteer is installed for `precompile.js`. | FALSE. `precompileShaders.sh` runs `npm install puppeteer` into a temporary folder each time. Chrome builds exist in `~/.cache/puppeteer` and Google Chrome is installed. Node v22 is present. | `puppeteer-core` is installed under `tools/` (A4). |
 | 13 | The server has a writable `data` folder under its content root. | TRUE. `src/Superserver/data/` exists (with `.gitkeep`); the content root is the project folder under `dotnet run`. | `data/saves` and `data/logs` in P9. |
 | 14 | (found in P6) A click handler of a child can keep the event from its parent. | FALSE. `Dom.OnClick(callback, ?useCapture, ?preventDefault)` has no stopPropagation; a button inside a clickable row fires both handlers. | The clickable part of a row is a sibling of its button (`.ex-cells`, `display: contents`). |
-
-15. **SPEC 9.3, sort order of list 1.** Coverage comes first, so for a region whose deficit is caused by dimmed lights (office P3, cause DIM) the list starts with three MOVE and three ADD rows (coverage 100 %) and the two RAISE rows (71 %, 27 %; no hardware change) come last. Raising both lights together would close the deficit, but suggestions are single edits. Implemented as specified.
+| 15 | (found in P8) SPEC 9.3 sorts list 1 by coverage first. | For a region whose deficit is caused by dimmed lights (office P3, cause DIM) the list starts with three MOVE and three ADD rows (coverage 100 %); the two RAISE rows (71 %, 27 %; no hardware change) come last. Raising both lights together would close the deficit, but suggestions are single edits. | Implemented as specified. For review. |
+| 16 | (found in P9) A headless browser renders independently of the display of the machine. | FALSE on this Mac. After the display went to sleep (03:17), a page in headless Chrome with the Metal backend of ANGLE often presented one frame and then received no animation frame any more: 14 of 23 fresh loads never reached `#loading-done`; OpenGL backend 0 of 18. The page itself stays responsive (timers, requests, DOM). | `tools/smoke.js` uses `--use-angle=gl` on macOS (A108). Whether a browser with a window is affected while the display sleeps or the screen is locked is NOT VERIFIED; nobody looks at it then. |
 
 ## Open problems
 | # | Where | Symptom | Attempts | Suspected cause | Reduction | Effect on later prompts |
 | --- | --- | --- | --- | --- | --- | --- |
-| O1 | P2.10, T13 row P4 | After "Optimize dimming" on the office preset the power rises (1264 W → 1359 W) and the six lights nearest to P4 drop only from 6.00 to 5.56 (expected: at most 4.50, power lower). Fulfilment rises 0.875 → 0.927. The first two conditions of row P4 hold (fulfilment 217 %, overshoot > 0). All other rows of T13 pass. | The three knobs of SPEC 11.3 that touch the office, one at a time: (1) PANEL flux 5500, 6000, 7000, 7500, 8000: P4 fails at every value (sum of d 5.6 to 6.0, power 1360 to 1380 W). (2) Shelf height 2.0 to 2.6: fails at every value. (3) Planted dimming level 0.30 to 0.50: fails at every value, the result of the optimizer does not change. Knob 4 (HIGHBAY) does not touch the office. | The algorithm of SPEC 6.6, implemented as written, cannot lower the power in this scene. Step 1 gives a texel with Emax just above its target the full target, and one with Emax just below it 0.9 · Emax. The desks next to the planted cases P1 and P2 (D-K5-01, D-K5-11, D-K6-00, D-K6-01) have Emax from about 370 to above 500 lx, so some of their texels are reachable with a margin of a fraction of a lux. Every light contributes a few lux to these texels (direct or by the bounce), so the repair step scales all lights back to about 100 % and the polish step has no slack. After the run only two texels are binding, one on D-K5-01 and one on D-K6-00. Check: with these four desk tops taken out of the zone, the same code gives 1264 W → 1079 W and 6.00 → 2.91. T10 (brute force comparison) passes, so the optimizer itself is correct. | None. The optimizer stays exactly as specified. Not changed: thresholds, formulas, algorithm (SPEC 11.3 rule 1). A possible fix for a human to decide: make step 1 continuous, T' = min(Tgt, UNREACHABLE_KEEP · Emax). | P7 (Cost tab, `#btn-optimize`, smoke case `office-optimize`): the button works, but on the untouched office preset the result line shows a higher power. After fixing the planted errors (for example adding the missing light of P2) the optimizer saves power. T13 stays FAIL in every later self-test run. **P7 (2026-12-17), as predicted:** `POST /api/sim/optimize` on the office preset returns 1264.00 W → 1358.82 W (fulfilment 0.8746 → 0.9273, 432 unreachable texels), so the item "`powerAfter` below `powerBefore`" of P7 verification 3 FAILS; the smoke case `office-optimize` FAILS on its power assertion (1359 W is not lower than 1264 W; the fulfilment part holds, 93 % ≥ 87 %); in its screenshot the result line shows a higher power and no light marker is visibly darker. Measured in the browser besides: from "All lights to 100 %" the optimizer lowers the office from 1380 W to 1359 W; the hall goes from 2400 W to 2101 W at an unchanged fulfilment of 77 %. |
+| O1 | P2.10, T13 row P4 | After "Optimize dimming" on the office preset the power rises (1264 W → 1359 W) and the six lights nearest to P4 drop only from 6.00 to 5.56 (expected: at most 4.50, power lower). Fulfilment rises 0.875 → 0.927. The first two conditions of row P4 hold (fulfilment 217 %, overshoot > 0). All other rows of T13 pass. | The three knobs of SPEC 11.3 that touch the office, one at a time: (1) PANEL flux 5500, 6000, 7000, 7500, 8000: P4 fails at every value (sum of d 5.6 to 6.0, power 1360 to 1380 W). (2) Shelf height 2.0 to 2.6: fails at every value. (3) Planted dimming level 0.30 to 0.50: fails at every value, the result of the optimizer does not change. Knob 4 (HIGHBAY) does not touch the office. | The algorithm of SPEC 6.6, implemented as written, cannot lower the power in this scene. Step 1 gives a texel with Emax just above its target the full target, and one with Emax just below it 0.9 · Emax. The desks next to the planted cases P1 and P2 (D-K5-01, D-K5-11, D-K6-00, D-K6-01) have Emax from about 370 to above 500 lx, so some of their texels are reachable with a margin of a fraction of a lux. Every light contributes a few lux to these texels (direct or by the bounce), so the repair step scales all lights back to about 100 % and the polish step has no slack. After the run only two texels are binding, one on D-K5-01 and one on D-K6-00. Check: with these four desk tops taken out of the zone, the same code gives 1264 W → 1079 W and 6.00 → 2.91. T10 (brute force comparison) passes, so the optimizer itself is correct. | None. The optimizer stays exactly as specified. Not changed: thresholds, formulas, algorithm (SPEC 11.3 rule 1). A possible fix for a human to decide: make step 1 continuous, T' = min(Tgt, UNREACHABLE_KEEP · Emax). | P7 (Cost tab, `#btn-optimize`, smoke case `office-optimize`): the button works, but on the untouched office preset the result line shows a higher power. After fixing the planted errors (for example adding the missing light of P2) the optimizer saves power. T13 stays FAIL in every later self-test run. **P7 (2026-12-17), as predicted:** `POST /api/sim/optimize` on the office preset returns 1264.00 W → 1358.82 W (fulfilment 0.8746 → 0.9273, 432 unreachable texels), so the item "`powerAfter` below `powerBefore`" of P7 verification 3 FAILS; the smoke case `office-optimize` FAILS on its power assertion (1359 W is not lower than 1264 W; the fulfilment part holds, 93 % ≥ 87 %); in its screenshot the result line shows a higher power and no light marker is visibly darker. Measured in the browser besides: from "All lights to 100 %" the optimizer lowers the office from 1380 W to 1359 W; the hall goes from 2400 W to 2101 W at an unchanged fulfilment of 77 %. P9: verification 2 ("the self-test passes T1 to T20") and 4 ("smoke passes every case") fail on this one problem only. |
 | O2 | P3 verification 5, screenshot `office-V6` | "Desk tops of cluster K5 red" is not visible in `out/smoke-office-V6.png`. K1 yellow, east desks of K6 purple and the other desk tops green are visible. | (1) Checked the data: D-K5-00 and D-K5-10 are OCC on all 78 texels of their tops, D-K5-01 and D-K5-11 on 26 of 78, so the colours are right. (2) Checked the camera against SPEC 7.2: position = f + dist · (cos el · cos az, cos el · sin az, sin el) with az = −60°, el = 40° is what the client uses (T16 passes with the same numbers). (3) Checked the tuning knob that touches the shelves: at shelf height 2.0 m the red rows are still hidden. | The default camera of SPEC 7.2 looks from the south-east at 40° elevation; the double shelf row (y 7.8 to 8.6, 2.1 m high) stands directly south of K5 (y 8.7 to 10.3) and hides the desk tops up to about y = 10.0. Only a green strip at the north-east corner of K5 is visible. The checklist and the scene contradict each other; no code error. | Added smoke case `office-V6-top` (key T after load): the top view shows the K5 tops red next to the shelves and green further north. Default camera and preset are unchanged. | None. A human may want another default azimuth (for example +120°, from the north-west) so that the planted case P1 is visible at start. |
 | O3 | P6 verification 5, screenshot `hall-H1` | "Red links" are not visible: all eight links of `out/smoke-hall-H1.png` are orange. The other items of the row hold (R2 and R1 at the top of the occluder table with 385 and 378 lx, both racks tinted red, cause OCC; the disc itself is visible in `hall-H1-top`). | (1) Numbers from the library for region H1: the four nearest lights L-2-2, L-2-4, L-4-2, L-4-4 have Adir_R = 8.00 lx and Blk_R = 130.98 lx, b = Blk / (Adir + Blk) = 0.9424; the next four of the table (L-2-0, L-2-6, L-4-0, L-4-6) show 2 lx direct against 24 lx blocked, about 0.92. (2) Rule of SPEC 9.1 block E: red only for b > 0.95, orange from 0.05 to 0.95; `Panels.explain` implements exactly that. (3) Preset against SPEC 11.2 (room 24 × 16 × 6, racks at x0 = 4.4 / 8.4 / 12.4 / 16.4, mounting grid, 24 HIGHBAY): identical; T14 passes. The only tuning knob of SPEC 11.3 for the hall is the HIGHBAY flux, and b is a ratio of two sums that both scale with the flux, so no allowed knob changes it. | The lights above R1 and R2 still reach the edges of the 1 m disc past the rack edges (8 of 139 lx), so the blocked fraction stays just below the threshold. The checklist of the prompt expects more than the formula of the SPEC gives for this geometry. | None. Threshold, formula and preset are unchanged; the links stay orange. | None for later prompts. For a human: accept orange for H1, or lower the red threshold of SPEC 9.1 (b > 0.9 would turn the four nearest lights red). |
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 03:08, exit code 1 (T13 FAIL)
+`dotnet run --no-build --project src/Superserver -- --selftest`, 2026-12-17 04:50 (P9 final verification), exit code 1:
+
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -294,18 +323,42 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=56.8 ms (budget 3000); one light=1.7 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=2.7 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=55.8 ms (budget 3000); one light=2.0 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=98.4 ms (budget 2000); fields+colors after dimming=2.6 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=68 ms hall=37 ms
+TIMING Sim.buildAll office=73 ms hall=38 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
+
 ### Last check-explain
-`dotnet run --no-build --project src/Superserver -- --check-explain` against the running server, 2026-12-17 03:08, exit code 0
+2026-12-17 04:50 (P9 final verification):
+
 ```
 CHECK-EXPLAIN PASS zone=Z1 texels=1872 occluders=8 sumShap=38.648215 meanGocc=38.648215 rel=1.02e-009 limit=1e-4 top=SB1 10.25, SB3 8.47, SB2 6.99 suggestions=Null
 ```
+
+### Last save endpoint check (P9 verification 3)
+
+Server started with its content root in the scratchpad, so the files of the check are not in the repository. 2026-12-17 04:50:
+
+```
+content root: /private/tmp/claude-501/s/348472419333/scratchpad/content-044328
+PUT /api/saves/check -> 204
+GET /api/saves/check -> 200
+bytes equal: PASS (6997 bytes)
+GET /api/saves -> ["check.json"]
+list holds check.json: PASS
+PUT name ../x -> 400: PASS
+PUT name 'a b' -> 400
+GET missing file -> 404
+POST /api/logs -> {"file":"log-20261217-044329.json"}
+POST /api/logs, not an array -> 400
+GET /api/selftest last line: SUMMARY passed=19 failed=1 notrun=0
+selftest returns the summary line: PASS
+files under the content root: /private/tmp/claude-501/s/348472419333/scratchpad/content-044328/data/logs: log-20261217-044329.json  /private/tmp/claude-501/s/348472419333/scratchpad/content-044328/data/saves: check.json 
+```
+
 ### Last suggestion endpoint check (P8 verification 3)
 Hall and office presets posted to `/api/sim/explain` (script outside the repository), 2026-12-17 03:08
 ```
@@ -341,9 +394,10 @@ OPTIMIZE-CHECK one cost per zone, none negative: PASS (Z1 1056.30 W, Z2 3.08 W, 
 OPTIMIZE-CHECK fulfilment 0.8746 -> 0.9273, unreachable 432
 ```
 ### Last smoke test
-`sh tools/smoke-run.sh`, 2026-12-17 03:08, exit code 1 (`office-optimize` FAIL, O1)
+`sh tools/smoke-run.sh`, 2026-12-17 04:50 (P9 final verification, headless Chrome with `--use-angle=gl`), exit code 1:
+
 ```
-shell PASS
+shell PASS 
 office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
 office-V1 PASS #status-power="1264 W" #status-fulfilment="87 %"
 office-V2 PASS #status-power="1264 W" #status-fulfilment="87 %"
@@ -352,7 +406,7 @@ office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
 hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
-office-bench PASS bench=62.4ms (recompute alone 52.2ms) #status-power="1264 W" #status-fulfilment="87 %"
+office-bench PASS bench=67.5ms (recompute alone 52.8ms) #status-power="1264 W" #status-fulfilment="87 %"
 office-edit PASS #status-power="1316 W" #status-fulfilment="91 %" expected 1316 W (office-V0 + 52)
 office-paint PASS #status-power="1264 W" #status-fulfilment="74 %"
 office-P1 PASS #explain-cause="OCC" #status-power="1264 W" #status-fulfilment="87 %"
@@ -371,7 +425,8 @@ hall-H1-sugg PASS #sugg-0-kind="MOVE" #status-power="2400 W" #status-fulfilment=
 hall-H1-apply PASS #status-power="2400 W" #status-fulfilment="85 %" (hall-V0: 77 %)
 hall-V0-top PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-H1-apply-top PASS #status-power="2400 W" #status-fulfilment="85 %" (hall-V0: 77 %)
-SUMMARY passed=27 failed=1
+office-scenarios PASS #status-power="1359 W" #status-fulfilment="93 %"
+SUMMARY passed=28 failed=1
 ```
 
 ## Prompt reports
@@ -522,6 +577,77 @@ SUMMARY passed=27 failed=1
 - Assumptions: A85 to A95. Deviations: none. Fallbacks: none.
 - Open problems: none new. O1, O2, O3 unchanged.
 
+### P9 Scenarios, files, log, help, finish: DONE WITH OPEN PROBLEMS
+- Preconditions: P8 DONE. "The self-test passes T1 to T20" does not hold since P2 (T13 FAIL, O1); continued under the rule for open problems.
+- Tasks done: 1 to 11.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026: PASS. (2) self-test: 19 PASS, **T13 FAIL** (O1, unchanged since P2; no new failure): NOT MET. (3) with the server running: put under the name `check` 204, get back 200, bytes equal (6997), `GET /api/saves` lists `check.json`, put with the name `../x` (URL-encoded) 400, `GET /api/selftest` ends with `SUMMARY passed=19 failed=1 notrun=0`: PASS. (4) smoke: 28 of 29 PASS; the case of this prompt passes (`office-scenarios`: `#scen-row-0` and `#scen-row-1` exist); **`office-optimize` FAIL** (O1): NOT MET. (5) screenshot `out/smoke-office-scenarios.png`, looked at: two rows with different power (S1 1264 W, S2 1359 W); plot with the dots S1 and S2 and the ring of the current state (around S2, which equals it); the viewport in the diverging map of V10, blue around the lights the optimizer raised (west half) and light red around the lights it dimmed (east half): PASS. (6) the list of task 11 is below: PASS.
+- Verified by hand in the browser (puppeteer probes, not part of the smoke test), in the last state of the code unless noted:
+  - Scenarios tab: Snapshot gives S1 with the values of the status bar; a second snapshot after an edit gives S2 with another power; the plot shows one dot per scenario and one hollow dot; rename changes row and dot label, an empty name is refused and the field shows the old name again; a click on a dot marks its row;
+  - Restore: power of the scenario, one columns request, one undo step (undo brings the edited state back); orientation indicator and scale bar unchanged (camera at rest before and after); Snapshot and Reference leave the camera where it is as well;
+  - V10: grey without a reference; marking a row sends one columns request and the map appears; removing the reference scenario sends nothing and V10 is grey again (screenshots looked at);
+  - Save: dialog with the default name `lightdemo-YYYYMMDD-HHMM`; a name with a blank is refused by the server, the toast shows its rule, the dialog stays open; a valid name stores the file (PUT seen), toast "Saved as …", dialog closes. Load: the dialog lists the stored file; loading restores the scene of the save, both scenarios and the marked reference (two columns requests: scene and reference), clears the undo history; the next snapshot is S3. A preset switch before the load left the scenario list unchanged. A file of version 2: toast "… could not be loaded: Unsupported file version 2.", scene unchanged;
+  - Help: key H opens and closes, the Help button opens, Close and Escape close; "Run self-test" shows the 22 lines with the summary line; "Export log" shows the file name the server returned; Escape closes the save and the load dialog;
+  - Session log (the exported array read by the probe): the sixteen event types of SPEC 10.4 all occur (tool, select, edit, region, mode, legend, tab, preview, apply, optimize, scenario, preset, save, load, undo, redo); every event has `t`, `type`, `data`; `t` does not decrease; a scenario name and a file name typed by the probe are not in it;
+  - no page errors in any probe.
+- Probe checks that failed, and why (all four were mistakes of the probe, the product was not changed for them): (a) three checks on the dialogs and the help used `offsetParent` as visibility test, which is null for `position: fixed`; repeated with a bounding-box test: ok. (b) "restore leaves the camera where it is" compared the view 400 ms after an orbit drag, while the camera was still easing; repeated at rest: ok. (c) "every event type occurs" missed `legend` because the probe clicked "Banded" where banded was active; a colour map change and Reset give two `legend` events: ok.
+- Found on the way: from 03:17 on, page loads in the headless browser stalled often (no `#loading-done`). It first looked like a defect of the regenerated shader cache and cost a detour (cache restored, 10 of 10 loads fine, then stalls again with the old cache). Cause: the display of the machine had gone to sleep; headless Chrome with its Metal backend then presents one frame and gets no further animation frame (Finding 16, measurements in the log). The application is not involved. `tools/smoke.js` uses the OpenGL backend on macOS (A108), the regenerated cache is in place (A109).
+- Cleanup: `scaffold-reference/` deleted; unused shader modules, helpers, CSS rules and library functions removed (list in the log, A110). Shader cache regenerated with an equivalent of `precompileShaders` (A109); the script as written was NOT RUN.
+- One shell command of mine that would have removed `src/Superserver/data/saves` and `data/logs` after a probe was refused by the harness and not repeated; later probes wrote nothing there. Both folders are absent now (`src/Superserver/data` holds only `.gitkeep`).
+- Definition of done (SPEC 12.5 with the amendment of BINDINGS 11):
+
+  | Item | State |
+  | --- | --- |
+  | T1 to T19 pass (BINDINGS: T20 added) | **NOT MET**: T13 FAIL (row P4, O1). T1 to T12 and T14 to T20 PASS. |
+  | Every tool, tab, display mode and button of sections 7 to 10 is reachable in the UI | MET, table below. |
+  | Both presets load from the preset menu | MET (`#preset-office`, `#preset-hall`; smoke cases `office-*`, `hall-*` load through the URL, the menu entries were used in the probes of P3, P7 and P9). |
+  | `WORKLOG.md` exists and is current | MET. |
+  | The smoke test passes, or NOT RUN with the reason | **NOT MET**: it ran, 28 of 29 cases pass, `office-optimize` FAIL (O1). |
+
+  | SPEC | Item | Where in the UI | Looked at in a browser |
+  | --- | --- | --- | --- |
+  | 7.2 | Camera: orbit, pan, zoom, fly-to, F, T, Home | Viewport: right drag, middle drag, Shift + drag, wheel, double-click; keys F, T, Home | P3 (keys T and Home in smoke cases `*-top`; drags and double-click by probe) |
+  | 7.3 | Display modes V0 to V10 | Top bar, menu "Display" (`#mode-V0` … `#mode-V10`); keys 0 to 9 for V0 to V9; URL `mode=` | V0, V1, V2, V6 P3; V7, V8 P6; V4, V5 P7; V10 P9. V3 and V9: selectable, pictures not looked at |
+  | 7.4 | Legend widget | Bottom left of the viewport | P3 |
+  | 7.4 | Legend editor: kind, min, max, log, breakpoints, colour map, Reset | Click on the legend widget | P3; P9 (colour map and Reset through the log probe) |
+  | 7.5 | Hover readout (texel, light) | Near the pointer in the viewport, in every tool | P3 |
+  | 7.5 | Selection marks, region highlight, explanation links | Viewport | P4, P6 |
+  | 7.5 | Status bar: power, fulfilment, lights, investment, last recompute, scene, busy | Bottom (`#status-power`, `#status-fulfilment`, `#status-lights`, `#status-busy`, …) | every smoke case |
+  | 8.1 | Preset menu (Office, Hall) | Top bar, "Preset" (`#preset-office`, `#preset-hall`) | P3, P7, P9 |
+  | 8.1 | Unit switch W, kWh/a, EUR/a | Top bar (`#unit-W`, `#unit-kWh`, `#unit-EUR`) | P7, P8 |
+  | 8.1 | Toggles "Zones", "Mounting points" | Top bar | P3, P5 |
+  | 8.1 | Undo, Redo | Top bar (`#btn-undo`, `#btn-redo`); Ctrl+Z, Ctrl+Y | P4 |
+  | 8.1 | Save, Load, Help | Top bar (`#btn-save`, `#btn-load`, `#btn-help`) | P9 |
+  | 8.1 | Light type palette, box kind palette | Left panel, "Light types", "Box kinds" | P4 |
+  | 8.1, 8.4 | Zone list: add, edit, delete, active zone | Left panel, "Zones" (Add, Edit, Delete; a click on a row makes it active) | P5 |
+  | 8.1 | Brush radius, probe radius | Left panel sliders "Brush [m]", "Radius [m]" | P5, P6 |
+  | 8.1 | Room reflectance sliders, exposure slider | Left panel, "Room reflectance", "Shaded view" | P4 (reflectance), P3 (exposure) |
+  | 8.2 | Tool Select | Top bar `#tool-select`, key V | P4 |
+  | 8.2 | Tool Place light | Top bar `#tool-light`, key L | P4 |
+  | 8.2 | Tool Place box | Top bar `#tool-box`, key B | P4 |
+  | 8.2, 8.4 | Tool Paint (drag, box face click, Alt erase, Shift fill) | Top bar `#tool-paint`, key P | P5 |
+  | 8.2, 8.5 | Tool Probe (click, drag, Shift + click on a zone, Escape) | Top bar `#tool-probe`, key R | P6, P8 |
+  | 8.6 | Properties of a light: type, mounting point, yaw, dimming, lock, power, utilisation, removal check; Delete, "Show contribution" | Right panel, tab Properties (`#tab-properties`) with a light selected | P4, P6 |
+  | 8.6 | Properties of a box: kind, position, size, zone of the top face; Rotate, Delete, "Show blocked light" | Tab Properties with a box selected | P4, P5, P6 |
+  | 8.6 | "All lights to 100 %" | Tab Properties without a selection; also tab Cost | P7, P9 |
+  | 8.7 | Keys Delete / Backspace, Y, K, [ and ] | Keyboard, with a selection | P4 ([ again in P9) |
+  | 8.7 | Key H | Keyboard | P9 |
+  | 9.1 | Explain tab: balance, cause, light table (click selects, hover highlights the link), occluder table (click selects), "Preview without" | Right panel, tab Explain (`#tab-explain`, `#explain-cause`) | P6 |
+  | 9.1, 9.3 | Preview block: banner, predicted and simulated gain, Apply, Cancel | Above the tabs (`#preview-banner`, `#preview-predicted`, `#preview-simulated`, `#btn-preview-apply`, `#btn-preview-cancel`) | P6, P8 |
+  | 9.2 | Cost tab: totals with split bar and surface table, zone table, light table (click selects), region block | Right panel, tab Cost (`#tab-cost`, `#cost-total`, `#cost-zones`, `#cost-lights`, `#cost-region`) | P7 |
+  | 9.2 | "Optimize dimming", result line, "Compute zone costs" | Tab Cost (`#btn-optimize`, `#optimize-result`, `#btn-zone-costs`) | P7 |
+  | 9.3 | Suggestions list 1: rows with Preview and Apply, hover ghost | Right panel, tab Suggestions (`#tab-suggestions`, `#sugg-list1`, `#sugg-<i>-kind`) | P8 |
+  | 9.3 | Suggestions list 2: Run, Preview and Apply, Select | Tab Suggestions (`#sugg-list2`, `#sugg2-<i>-kind`) | P8 |
+  | 10.2 | Snapshot, editable name, Restore, Reference, Delete | Right panel, tab Scenarios (`#tab-scenarios`, `#btn-snapshot`, rows `#scen-row-<i>`) | P9 |
+  | 10.2 | Scatter plot with the hollow dot, click on a dot | Tab Scenarios (`#scen-plot`) | P9 |
+  | 10.3 | Save with a name, Load from the list of stored files | Top bar Save and Load, dialog `#file-dialog` | P9 |
+  | 10.4 | "Export log" | Help overlay (`#btn-export-log`, `#log-file`) | P9 |
+  | 12.1 | "Run self-test" | Help overlay (`#btn-selftest`, `#selftest-text`) | P9 |
+
+  Missing: nothing.
+- NOT VERIFIED: the pictures of V3 and V9; a preview in the hall from the Explain tab; the unit switch inside the scenario plot (the view model takes the unit, not looked at); a long list of scenarios; saving over an existing name (the server overwrites, A96); a file whose reference id does not exist (the code drops the reference); touch input; hi-dpi; any browser with a window, and the Metal backend after the display went to sleep.
+- Assumptions: A96 to A110. Deviations: none new (D1, D2). Tuning: none new (U1). Fallbacks: none.
+- Open problems: none new. O1 (T13 row P4 and `office-optimize`), O2 (`office-V6` default camera), O3 (`hall-H1` link colour) unchanged.
+
 ## Log
 - 2026-12-16 23:24 P0.1 START baseline: `dotnet tool restore`, `dotnet paket restore`
 - 2026-12-16 23:26 P0.1 DONE restore OK; client type check OK (0 errors, 25 s); server build OK (0 errors, 33 s). .NET SDK 8.0.413, workload wasm-tools present, Node v22.15.0.
@@ -662,3 +788,23 @@ SUMMARY passed=27 failed=1
 - 2026-12-17 03:14 TEST final state: client type check 0 errors, server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1); `--check-explain` PASS; suggestion endpoint check PASS
 - 2026-12-17 03:14 SMOKE 27 of 28 PASS, office-optimize FAIL (O1); screenshots office-P2-sugg, hall-H1-sugg, hall-H1-apply, hall-V0-top, hall-H1-apply-top opened
 - 2026-12-17 03:14 P8 ASSUME A85 to A95; Finding 15; CLAUDE.md updated; P8 DONE
+- 2026-12-17 03:14 P8 COMMIT 0b882d8 "P8: Suggestions"
+- 2026-12-17 03:14 P9 START preconditions: P8 is DONE, self-test 19 PASS / T13 FAIL (O1), smoke 27 of 28 PASS (office-optimize FAIL, O1)
+- 2026-12-17 03:16 P9.1 START server endpoints saves, logs, selftest
+- 2026-12-17 03:22 P9.1 DONE handlers and routes for `/api/saves`, `/api/saves/{name}`, `/api/logs`, `/api/selftest`; TEST (curl, server running): put `check` 204, get back 200 with equal bytes (6997), list holds `check.json`, put `..%2Fx` 400 (the literal path `/api/saves/../x` is resolved by the server to `/api/x` before routing: 404), names with a blank or 65 characters 400, missing file 404, body with version 2 or not JSON 400, log post returns the file name, selftest returns the text with the summary line in 3 s; test files deleted again; `.gitignore` covers `src/Superserver/data/saves/` and `logs/`
+- 2026-12-17 03:22 P9.2 DONE model fields `Scenarios`, `ScenarioCounter`, `ReferenceId`, `ReferenceE`, `ScenarioVM`, `ScenarioRows`, `ScenarioHighlight`, `FileDialog`, `HelpOpen`, `SelfTestText`, `LogFile`; adaptify without errors; reducer cases, `Derive.scenarioStage`, V10 reference, `UpdateHelpers.Reference` / `Log` / `Files`, staged scripts: client type check 0 errors
+- 2026-12-17 04:39 P9.3 to P9.8 DONE (written in one pass, built after each file group; client type check 0 errors, server build 0 errors). Scenarios tab (`GuiPanels.scenarios`: `#btn-snapshot`, rows `#scen-row-<i>` through `rowsByIndex`, name field, Restore / Reference / Delete, scatter plot `#scen-plot` with a ring for the current state); reducer cases `Snapshot`, `RenameScenario`, `RestoreScenario` (EditOp `Restore`, one undo step, view settings and camera stay, all columns requested), `SetReference`, `ReferenceArrived`, `DeleteScenario`, `HighlightScenario`; `UpdateHelpers.Reference` (one columns request per marking, generation counter); `Derive.scenarioStage`; V10 passes `Display.referenceOnLayout` to `Display.packed`; save and load (`OpenSaveDialog`, `SaveFile`, `Saved`, `OpenLoadDialog`, `SavesListed`, `LoadFile`, `FileLoaded`; `GuiOverlays.fileDialog`, top bar `#btn-save`, `#btn-load`); session log (`UpdateHelpers.Log.record` after every message that changed the model); help overlay (`GuiOverlays.help`, key H, `#btn-help`, `#btn-selftest`, `#btn-export-log`); staged scripts (`Script.stages`, a stage starts when columns and requests are idle) with `scen1`; smoke case `office-scenarios`
+- 2026-12-17 04:39 TEST smoke `office-scenarios hall-H1-apply office-optimize` (03:24): office-scenarios PASS (1359 W, 93 %), hall-H1-apply PASS (85 % against 77 %), office-optimize FAIL (O1, unchanged). Screenshot `out/smoke-office-scenarios.png` looked at: rows S1 1264 W / 87 % and S2 1359 W / 93 %, two dots and the ring of the current state, V10 with blue (brighter) west half and light red (darker) east half
+- 2026-12-17 04:39 PROBE 1 (office, Scenarios tab; 22 checks): 19 ok; 3 FAIL were mistakes of the probe (its visibility test used `offsetParent`, which is null for a `position: fixed` dialog). Ok: S1 with the status values, S2 after "All lights to 100 %" with 1380 W, three dots (one hollow), rename, empty name refused, dot click marks the row, reference = one columns request, restore = scenario power + one columns request + undo possible, undo brings 1380 W back, save toast + PUT, preset switch keeps the scenario list, load dialog lists the file, load restores state, both scenarios and the reference and clears the history, counter continues with S3, self-test text with the summary line, export log shows the file name, Escape closes help and dialogs. PROBE 2 (dialogs and help with a correct visibility test): 10 of 10 ok (save dialog with default name `lightdemo-YYYYMMDD-HHMM`, refused name keeps the dialog open with the server's rule as toast, Escape closes, load dialog, key H toggles, Help button). No page errors. Screenshots looked at: help overlay with self-test text, save dialog, V10 with reference
+- 2026-12-17 04:39 PROBE 3 (V10, restore, reference removal, file of another version; saves answered by the probe, nothing on disk): first run 3 of 4 ok, FAIL "restore leaves the camera where it is" was a mistake of the probe (the camera was still easing 400 ms after the drag). Repeated with the camera at rest: 5 of 5 ok (snapshot, edit, restore and reference marking leave orientation indicator and scale bar unchanged). A file with version 2: toast "probe-v2.json could not be loaded: Unsupported file version 2.", scene unchanged. Removing the reference scenario: no request, V10 falls back to grey. Screenshots looked at: V10 without reference (grey), V10 with differing reference (blue where the current state is brighter)
+- 2026-12-17 04:39 PROBE 4 (session log; saves and the log answered by the probe): 8 of 9 ok; all event types except `legend` occurred (tool, select, edit, region, mode, tab, preview, apply, optimize, scenario, preset, save, load, undo, redo), every event has `t`, `type`, `data`, `t` does not decrease, the scenario name and the file name typed by the probe are not in the log. The missing `legend` was a mistake of the probe (it clicked "Banded" where banded was active). PROBE 5: a colour map change and Reset give two `legend` events: 1 of 1 ok
+- 2026-12-17 04:39 P9.9 cleanup: `scaffold-reference/` deleted (`git rm`). Removed without consumer: `LineShader.Discs`, `LineShader.GlyphLines`, `LineGlyphs.basisFromNormal / addDashedRing / addWireSphere / addCross`; `Primitives.c4bToRgbCss / c4bToHex / classWhenNot / numberInput / inlineLogSlider`; CSS rules `.tb-btn-tiny`, `.tb-right`, `.tb-gear-*`, `.tb-sublabel`; `Region.namedRegions`, `Display.colorAt`, `Catalog.statusNames`, `Fields.totalPower`; the placeholder of the Scenarios tab. A scan found no message case, model field, Query wrapper or endpoint without consumer. Docker, bundle and decimation tooling stay (BINDINGS 12). Build 0 errors
+- 2026-12-17 04:39 P9.9 precompileShaders: the script as written (`npm install puppeteer` into a temporary folder, download of a browser) was NOT RUN. Its `precompile.js` was run from the scratchpad with the installed `puppeteer-core` and the installed browser against a server on port 5432 (first attempt: its 30 s limit ran out; second attempt with a longer limit: loaded after 16 s). Result: `ShaderCache.fs` with 5 entries (text, Surface, Surface pick variant, Lines, flat colour) instead of 8 entries of the old project, 20 kB instead of 60 kB
+- 2026-12-17 04:39 FAIL page load stalls: after the new cache was in place, the probe driver and then 6 of 8 fresh-profile loads never showed `#loading-done` (screenshot timed out, `requestAnimationFrame` did not fire, WebGL context not lost). First read as a defect of the new cache: old `ShaderCache.fs` restored. With the old cache 10 of 10 loads were fine (5 first visits, 5 second visits in a new browser process with the same profile), then 6 of 12 and 7 of 10 stalled as well. Not the cache, not the build
+- 2026-12-17 04:39 CAUSE of the stalls: the display of this machine went to sleep at 03:17 (`pmset -g log`: "Display is turned off", `system_profiler`: "Display Asleep: Yes"). A recorder of the WebGL calls showed: a stalled page renders its first frame completely (1587 GL calls, ends with the blit to the canvas), asks for the next animation frame and never gets one (1 frame callback in 20 s; the main thread stays responsive; mouse move, DOM change, bringToFront and a viewport resize give no frame; opening and closing a second tab gives exactly one). Rates with the display asleep, fresh profiles: `--use-angle=default` (Metal) 14 of 23 stalled, `--use-angle=metal` 3 of 6, `--disable-gpu-vsync` 4 of 10, `--disable-features=CVDisplayLinkBeginFrameSource` 5 of 12, `--use-angle=swiftshader` 1 of 6, `--use-angle=gl` 0 of 18. An effect of the headless browser on a Mac with a sleeping display, not of the application. Waking the display would be an action outside the repository and was not done
+- 2026-12-17 04:39 FIX in the test tool: `tools/smoke.js` starts the browser with `--use-angle=gl` on macOS (`SMOKE_ANGLE` overrides; other platforms keep `default`). The regenerated `ShaderCache.fs` is back in place: 10 of 10 fresh loads fine with the OpenGL backend, load 5.5 s instead of 7.2 s (the Surface shader is no longer compiled in the browser on a first visit)
+- 2026-12-17 04:39 NOTE a shell command that would have removed `src/Superserver/data/saves` and `data/logs` after a probe was refused by the harness (it could not parse the compound command). It was not repeated. Later probes answer `/api/saves` and `/api/logs` inside the probe, so nothing is written there. The two folders are git-ignored; at this point they hold nothing from the probes (checked with `ls` below)
+- 2026-12-17 04:50 P9.10 DONE documentation: `README.md` (run, screen, camera, tools, keys, tabs, URL parameters, demo scripts, self-test, smoke test), `CLAUDE.md` (refresh order with all stages, rules for scenarios, reference, files and session log, model field table, endpoint table, compile order lines, 3D marks without the removed modules, note on headless Chrome and a sleeping display), `WORKLOG.md` (final lists). `Region.presetOf` removed (no consumer)
+- 2026-12-17 04:50 TEST final verification: client type check 0 errors, server build 0 errors, no FS0049 / FS0025 / FS0026. Self-test `SUMMARY passed=19 failed=1 notrun=0` (T13 FAIL, O1). Check-explain PASS (rel 1.02e-9). Save endpoint check PASS (bytes equal 6997, list holds `check.json`, `../x` 400, self-test summary line; server content root in the scratchpad). Smoke 28 of 29 PASS, `office-optimize` FAIL (O1), bench 67.5 ms. Screenshot `out/smoke-office-scenarios.png` looked at: rows S1 1264 W and S2 1359 W, dots S1 and S2 with the ring of the current state around S2, V10 diverging map blue in the west half and light red in the east half
+- 2026-12-17 04:50 P9.11 DONE definition of done checked; list in the prompt report. Nothing of SPEC sections 7 to 10 is missing in the UI
+- 2026-12-17 04:50 P9 REPORT written; status DONE WITH OPEN PROBLEMS (O1)

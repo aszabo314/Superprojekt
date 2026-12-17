@@ -100,7 +100,6 @@ module Catalog =
     let causeNoDeficitColor = "#2ecc71"
 
     // Target status in the order UNMET, BINDING, SLACK.
-    let statusNames  = [| "UNMET"; "BINDING"; "SLACK" |]
     let statusColors = [| "#e74c3c"; "#f39c12"; "#3498db" |]
 
     let linkGreen  = "#2ecc71"

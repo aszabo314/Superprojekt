@@ -127,8 +127,6 @@ module Region =
 
     let private desks (cluster : int) = [| for ab in [ "00"; "01"; "10"; "11" ] -> sprintf "D-K%d-%s:top" cluster ab |]
 
-    let namedRegions = [| "P1"; "P2"; "P3"; "P4"; "P5"; "H1"; "BASE" |]
-
     // Probe regions of the planted cases.
     let named (name : string) : Region option =
         match name.ToUpperInvariant() with
@@ -140,6 +138,3 @@ module Region =
         | "BASE" -> Some (Faces (desks 3))
         | "H1" -> Some (Disc ("room:floor", V3.mk 7.0 8.0 0.0, 1.0))
         | _ -> None
-
-    let presetOf (name : string) =
-        if name.ToUpperInvariant() = "H1" then "hall" else "office"

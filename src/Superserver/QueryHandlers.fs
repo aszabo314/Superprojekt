@@ -134,3 +134,68 @@ let columns : HttpHandler =
         let cols = data |> Array.Parallel.map (Sim.columns geo rho)
         return binary (Sim.encode geo.Layout.N (Array.zip (lights |> Array.map (fun l -> l.Id)) cols))
     })
+
+let private dataDir (ctx : HttpContext) (sub : string) =
+    let root = ctx.GetService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>().ContentRootPath
+    let dir = Path.Combine(root, "data", sub)
+    Directory.CreateDirectory dir |> ignore
+    dir
+
+let private saveStem = Text.RegularExpressions.Regex @"^[A-Za-z0-9_-]{1,64}$"
+
+// The name may come with or without ".json"; the stem is all that reaches the file system.
+let private savePath (ctx : HttpContext) (name : string) =
+    let stem = if name.EndsWith(".json", StringComparison.Ordinal) then name.Substring(0, name.Length - 5) else name
+    if not (saveStem.IsMatch stem) then
+        raise (FormatException "A save name has 1 to 64 characters out of A-Z, a-z, 0-9, _ and -.")
+    Path.Combine(dataDir ctx "saves", stem + ".json")
+
+let private body (ctx : HttpContext) = task {
+    use ms = new MemoryStream()
+    do! ctx.Request.Body.CopyToAsync ms
+    return ms.ToArray() }
+
+let listSaves : HttpHandler =
+    tryQuery "saves" (fun ctx -> task {
+        let names = Directory.GetFiles(dataDir ctx "saves", "*.json") |> Array.map Path.GetFileName |> Array.sort
+        return json (fun w ->
+            w.WriteStartArray()
+            for n in names do w.WriteStringValue n
+            w.WriteEndArray()) })
+
+let getSave (name : string) : HttpHandler =
+    tryQuery "saves" (fun ctx -> task {
+        let! bytes = File.ReadAllBytesAsync (savePath ctx name)
+        return setHttpHeader "Content-Type" "application/json" >=> setBody bytes })
+
+// Stored byte for byte, after a check that it reads as a scenario file.
+let putSave (name : string) : HttpHandler =
+    tryQuery "saves" (fun ctx -> task {
+        let path = savePath ctx name
+        let! bytes = body ctx
+        match Json.fileOfJson (Text.Encoding.UTF8.GetString bytes) with
+        | Error e -> raise (FormatException e)
+        | Ok _ -> ()
+        do! File.WriteAllBytesAsync(path, bytes)
+        return setStatusCode 204 })
+
+let postLog : HttpHandler =
+    tryQuery "logs" (fun ctx -> task {
+        let! bytes = body ctx
+        use doc = JsonDocument.Parse(ReadOnlyMemory bytes)
+        if doc.RootElement.ValueKind <> JsonValueKind.Array then raise (FormatException "A session log is an array of events.")
+        let name = sprintf "log-%s.json" (DateTime.Now.ToString "yyyyMMdd-HHmmss")
+        do! File.WriteAllBytesAsync(Path.Combine(dataDir ctx "logs", name), bytes)
+        return json (fun w ->
+            w.WriteStartObject()
+            w.WriteString("file", name)
+            w.WriteEndObject()) })
+
+let selfTest : HttpHandler =
+    tryQuery "selftest" (fun _ -> task {
+        let! output =
+            Task.Run(fun () ->
+                use out = new StringWriter()
+                SelfTest.runTo out |> ignore
+                out.ToString())
+        return setHttpHeader "Content-Type" "text/plain; charset=utf-8" >=> setBodyFromString output })

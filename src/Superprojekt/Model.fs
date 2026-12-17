@@ -60,6 +60,13 @@ type RightTab =
     | SuggestionsTab
     | ScenariosTab
 
+// The dialog of the top bar buttons Save and Load.
+type FileDialog =
+    | NoFileDialog
+    | SaveDialog of name : string
+    // None while the list of stored files is on its way.
+    | LoadDialog of files : string[] option
+
 type PropsVM =
     | NoProps
     | LightProps of LightPropsVM
@@ -178,6 +185,28 @@ type Model =
         // None while the Suggestions tab is closed.
         SuggestVM : SuggestVM option
 
+        [<NonAdaptive>]
+        Scenarios : Scenario[]
+        // Number of the next snapshot.
+        [<NonAdaptive>]
+        ScenarioCounter : int
+        [<NonAdaptive>]
+        ReferenceId : string option
+        // E of the reference scenario per face key with its grid size;
+        // None = no reference, or its simulation has not arrived yet.
+        [<NonAdaptive>]
+        ReferenceE : ReferenceE option
+        // None while the Scenarios tab is closed.
+        ScenarioVM : ScenarioVM option
+        ScenarioRows : int
+        // Scenario whose dot was clicked.
+        ScenarioHighlight : string option
+        FileDialog : FileDialog
+        HelpOpen : bool
+        SelfTestText : string
+        // File name the server gave the exported session log.
+        LogFile : string
+
         // None while the Cost tab is closed.
         CostVM : CostVM option
         // Row counts of the Cost and Suggestions tables: their rows are built
@@ -209,7 +238,8 @@ type Model =
         RecomputeMs : float
 
         LegendEditorOpen : bool
-        // Bumped when a legend edit is rejected: the editor fields re-read the model.
+        // Bumped when text inputs must take their model values again: a
+        // rejected input, a dialog that opens.
         LegendRev : int
 
         // bench=1 result in ms: median to the frame, median of the recompute alone.
@@ -272,6 +302,18 @@ module Model =
             SuggestList1 = None
             SuggestList2 = [||]
             SuggestVM = None
+
+            Scenarios = [||]
+            ScenarioCounter = 1
+            ReferenceId = None
+            ReferenceE = None
+            ScenarioVM = None
+            ScenarioRows = 0
+            ScenarioHighlight = None
+            FileDialog = NoFileDialog
+            HelpOpen = false
+            SelfTestText = ""
+            LogFile = ""
 
             CostVM = None
             CostZoneRows = 0

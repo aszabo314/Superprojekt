@@ -22,9 +22,9 @@ A throwaway lighting-design demonstrator (shadow explanation, cost of upkeep, ed
 | Regenerate adaptive model code after editing a model file | `./adaptify.sh` or `adaptify.cmd` |
 | Self-test | `dotnet run --project src/Superserver -- --selftest` |
 | Run the application | `dotnet run --project src/Superserver`, then `http://localhost:8002` |
-| Browser smoke test, server running | `node tools/smoke.js` (once: `npm install` in `tools/`) |
+| Browser smoke test, server running | `node tools/smoke.js` (once: `npm install` in `tools/`; on macOS the browser runs with `--use-angle=gl`, `SMOKE_ANGLE` overrides) |
 | Browser smoke test, starts and stops the built server itself | `sh tools/smoke-run.sh [case ...]` |
-| Run a message script after load (`UpdateHelpers.Script`: `edit1`, `paint1`, `previewSB1`, `optimize1`, `applyFirst`), marker `#script-done` | `http://localhost:8002/?preset=office&script=edit1` |
+| Run a message script after load (`UpdateHelpers.Script`: `edit1`, `paint1`, `previewSB1`, `optimize1`, `applyFirst`, `scen1`), marker `#script-done` | `http://localhost:8002/?preset=office&script=edit1` |
 | Scene JSON of a preset | `dotnet run --project src/Superserver -- --dump-preset office` |
 | Occluder shares of the server against the library, server running | `dotnet run --no-build --project src/Superserver -- --check-explain [url]` |
 
@@ -47,7 +47,7 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - Debounce and generation state (cancellation sources, counters, timers) lives at module level in `UpdateHelpers`, never in the model. `showToast` is the template.
 - Server traffic starts from `UpdateHelpers` or from a view-side event handler, and lands as a message.
 - Purely presentational, non-persistent layout state stays in the DOM, not in the model.
-- **Derived data has one place**: `Derive.refresh old new` runs after every message that changed the model and recomputes only the stages whose inputs changed (reference comparisons): columns alignment → fields → status → colours → markers → hover. Its cache is the non-adaptive `Model.Derived`. A new derived value gets a stage there, not an `aval` in the view.
+- **Derived data has one place**: `Derive.refresh old new` runs after every message that changed the model and recomputes only the stages whose inputs changed (reference comparisons). Refresh order: `simStage` (columns alignment → fields → status → colours → markers → hover → region → Explain) → `previewStage` → `costStage` → `suggestStage` → `scenarioStage` → `overlayStage` → `propsStage`. Its cache is the non-adaptive `Model.Derived`. A new derived value gets a stage there, not an `aval` in the view.
 - `Scene` is the source of truth and may be ahead of `Sim` (columns request in flight); nothing derived is recomputed until `SimGeoKey` matches the scene again.
 - GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
 - **Every scene change is an `EditOp` applied through `Edit.fs`**: `Commit op` is one undo step; `Live op` changes the scene without one and `CommitLive` / `ToolUp` close the step (`Model.Pending` holds the scene before the drag). View settings go through `viewEdit` and never enter the history.
@@ -58,9 +58,29 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - **A region is `Model.Region`; `None` means the deficit region.** A region that resolves to no texel after a recompute (its box moved or is gone, another preset) is dropped in `Update.update`.
 - **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain and Suggestions panels keep the numbers of the scene, and every message that would change the scene is refused while it is set. `Preview.Apply` is the previewed edit through `Edit.fs`; `ApplyPreview` commits it as one undo step and adopts the preview's columns. The preview block sits above the tabs, so a preview can be ended from any tab.
 - **One optimizer request at a time** (`UpdateHelpers.Optimize`; `Model.Optimizing` disables the buttons that start one). The answer is compared with the scene it was asked for and dropped if that changed; the levels are applied as one `Commit (SetDimmings …)`, which needs no columns. Zone costs and the result line describe one scene: `Update.update` drops them when the scene content changes.
-- **`Script.poll` runs after every message, not per frame**: an answer that changes only the DOM causes no frame. A script starts once columns and requests are idle and `#script-done` appears when they are idle again.
+- **`Script.poll` runs after every message, not per frame**: an answer that changes only the DOM causes no frame. A script is a list of stages; a stage is dispatched once columns and requests are idle, and `#script-done` appears when they are idle after the last one.
+- **A scenario is a stored `SceneState` with its summary** (`Model.Scenarios`, ids `S` + `ScenarioCounter`). `Snapshot` and Save first copy the camera of the viewport into the view settings of the scene. `RestoreScenario` is `Commit (Restore state)`: one undo step, the view settings and the camera stay, all columns are requested.
+- **The reference of V10 is simulated once, when it is marked** (`UpdateHelpers.Reference`, generation counter, counted in `Requests`). `Model.ReferenceE` holds E per face key with its grid size; `Derive.simStage` maps it onto the shown layout only in mode 10, and a changed `ReferenceE` recolours.
+- **Save, load, self-test and log export go through `UpdateHelpers.Files`** and land as messages. A loaded file replaces the scene and the scenario list, clears the history, applies the stored camera and asks for the reference again. The server refuses a save name outside `[A-Za-z0-9_-]{1,64}`; its text is shown as the toast.
+- **The session log is written in one place**: `Log.record before after msg` runs in `Update.update` after every message that changed the model and derives the events from the difference. Texts the user typed (scenario and file names) never enter it.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
+
+## Model fields (`Model.fs`)
+
+| Fields | Purpose |
+| --- | --- |
+| `Scene`, `History`, `Pending`, `CanUndo`, `CanRedo` | The scene state (source of truth), its undo history, the scene before a live edit. |
+| `Sim`, `ColLights`, `GeoKey`, `SimGeoKey`, `Busy`, `Derived`, `RecomputeMs` | Columns held, the lights they were computed for, geometry keys of scene and columns, the busy flag, the cache of `Derive.refresh`. |
+| `ViewSettings`, `Legend`, `Reflectance`, `Zones`, `StatusVM`, `Hover`, `Props` | Small mirrors of the scene for the GUI. |
+| `SurfaceGeo`, `SurfaceColors`, `MarkerGeo`, `EdgeLines`, `MarkerLines`, `MountLines`, `OverlayLines`, `OverlayCores` | What the scene graph draws. |
+| `Camera`, `Tool`, `ActiveLightType`, `ActiveBoxKind`, `ActiveZone`, `ZoneForm`, `ZoneFormRev`, `Selection`, `Ghost`, `HoverTarget`, `LinkHover` | Camera, tools, palettes, selection, ghosts and hover. |
+| `RightTab`, `Region`, `RegionDrag`, `ExplainVM`, `ExplainOcc`, `JointMap` | The open tab, the probe region and the Explain tab. |
+| `Preview`, `PreviewVM` | The preview scene with its columns and its block. |
+| `CostVM`, `CostZoneRows`, `CostLightRows`, `ZoneCosts`, `OptResult`, `OptLine`, `Optimizing` | Cost tab and optimizer. |
+| `SuggestList1`, `SuggestList2`, `SuggestVM`, `SuggestRows1`, `SuggestRows2` | Suggestions tab. |
+| `Scenarios`, `ScenarioCounter`, `ReferenceId`, `ReferenceE`, `ScenarioVM`, `ScenarioRows`, `ScenarioHighlight` | Scenario list, the reference of V10, Scenarios tab. |
+| `FileDialog`, `HelpOpen`, `SelfTestText`, `LogFile`, `Toast`, `LegendEditorOpen`, `LegendRev`, `Bench` | Dialogs, help overlay, toast, legend editor, the counter that makes text inputs re-read the model, bench result. |
 
 ## Render pipeline
 
@@ -77,11 +97,7 @@ Buggy in this Aardvark/Aardworx WebGL build — it silently breaks the depth pip
 ### 3D marks (`LineShader.fs`)
 
 - `Lines.render` — alpha-blended, pixel-constant-width segments `(p0, p1, colour, widthPx)[]` in render space. `Lines.renderWith dim` adds the `MarkDim` uniform fade.
-- `GlyphLines.renderWorld` / `renderCam` — segment glyphs around a centre, sized in the vertex shader (`h = clamp(GlyphMinR, GlyphMaxR, GlyphFrac·eyeDist) × GlyphScale`), in world axes or in the camera plane.
-- `Discs.render` — flat camera-facing dots, screen-constant with a metric clamp, per-slot alpha array.
-- `LineGlyphs` — CPU builders into a segment list: `duplex`, rings, dashed rings, wire sphere, cross, box outline.
-
-`GlyphLines` and `Discs` have no consumer yet; their shaders compile on first use.
+- `LineGlyphs` — CPU builders into a segment list: `duplex`, rings, box outline.
 
 ## Picking
 
@@ -111,13 +127,13 @@ Rebuilding an `AList` of sg nodes destroys and recreates GPU resources, therefor
 - **Push adaptivity down.** A parent `AList.ofAVal` rebuilding all children is expensive; an `AVal`-driven `Sg.Trafo` per stable child is cheap.
 - **No in-place-updating lists via `AVal.map (… IndexList.ofList) |> AList.ofAVal`** — fresh `Index` keys every recompute diff as remove-all + add-all. Use `AMap.map (project to the row's inputs) |> AMap.toASet |> ASet.sortBy key |> AList.map row`. Small, rarely-changing lists (at most TOP_N + 1 table rows) may use the simple form.
 - **Never create a transient `aval` inside another aval's compute and read it** (`AVal.custom (fun t -> … (makeSomeAval args).GetValue t …)`, or `AVal.force` of a fresh aval): the dependency edge can drop and the outer aval silently freezes after one evaluation. Inline the inner computation or bind the inner aval once outside. Reading a *stable* aval via `.GetValue t` is fine.
-- **Screen-constant marks size in the vertex shader** (`GlyphLines`, `Discs`) — a camera move costs uniforms, never a re-tessellation. Extend those rather than adding a CPU per-frame rebuild.
+- **Screen-constant marks size in the vertex shader** (the pixel-constant width of `Lines`) — a camera move costs uniforms, never a re-tessellation. Extend that rather than adding a CPU per-frame rebuild.
 
 Patterns to maintain:
 
-- **A table whose texts change often keeps its rows**: `GuiPanels.rowsByIndex` builds one row per position from a mirrored count field (`CostZoneRows`, `CostLightRows`, `SuggestRows1`, `SuggestRows2`, a `cval<int>` that fires only when the number changes); every cell maps the view model by index, so a recompute replaces texts, not elements.
+- **A table whose texts change often keeps its rows**: `GuiPanels.rowsByIndex` builds one row per position from a mirrored count field (`CostZoneRows`, `CostLightRows`, `SuggestRows1`, `SuggestRows2`, `ScenarioRows`, a `cval<int>` that fires only when the number changes); every cell maps the view model by index, so a recompute replaces texts, not elements.
 - **Reducer guards before allocation.** The reducer runs on EVERY message, including per-frame `Rendered` and per-mousemove pointer messages: cheap guards first, list building only after. Never let a per-message path scale with session content before its guard. Return the same model instance when nothing changed.
-- **Fades are uniforms, never vertex data**: dims ride the `MarkDim` uniform, presence is `Sg.Active`, many-marks nodes carry a slot attribute + a slot array (`DiscAlpha`). A hover transient must not re-upload buffers.
+- **Fades are uniforms, never vertex data**: dims ride the `MarkDim` uniform, presence is `Sg.Active`. A hover transient must not re-upload buffers.
 - **`AVal.bind`-gate hidden UI.** `showWhen` only toggles CSS — the subtree stays live. Payload-heavy content behind a closed state gates its data avals on the open flag (the legend, inactive tabs).
 - **JS bridges re-parse only changed attributes** (`Primitives.observedRender`); large payloads carry no derivable redundancy.
 - **`JsonDocument` is pooled — always dispose** (`Query.post`'s parser callback or a local `use doc`); parsers fully materialise.
@@ -131,6 +147,19 @@ Patterns to maintain:
 - `QueryHandlers.tryQuery` is the one error shell: malformed body → 400, missing item → 404, anything else → 500. Wrap every new query handler in it.
 - For queries that scale with scene size: batch instead of issuing per-item requests, parallelise the inner loop on the server (`Parallel.For`, every iteration writes only its own slots), and debounce user-driven triggers with a generation counter — at most one fetch in flight per invalidation.
 - Endpoints without consumers get deleted; don't add one without a consumer.
+- Save files live in `data/saves`, exported logs in `data/logs`, both under the content root (`src/Superserver` under `dotnet run`) and both git-ignored.
+
+| Endpoint | Body → answer | Consumer |
+| --- | --- | --- |
+| `POST /api/sim/columns` | scene JSON, optional light ids → binary `LSIM` (texel count, columns per light) | `Columns`, `PreviewColumns`, `Reference` |
+| `POST /api/sim/explain` | scene, region, `suggestions` flag → occluder shares, list 1 or null | `Explain` |
+| `POST /api/sim/jointmap` | scene, box id → binary `LMAP` | `JointMap` |
+| `POST /api/sim/optimize` | scene, `zoneCosts` flag → levels, power and fulfilment before and after, zone costs or null | `Optimize` |
+| `GET /api/saves` | → array of stored file names | `Files.list` |
+| `GET /api/saves/{name}` | → the stored scenario file | `Files.load` |
+| `PUT /api/saves/{name}` | scenario file (validated, stored as received) → 204 | `Files.save` |
+| `POST /api/logs` | array of log events → `{ "file": name }` | `Files.exportLog` |
+| `GET /api/selftest` | → the text of the self-test | `Files.selfTest` |
 
 ## Lightsim compile order (`Lightsim.fsproj`)
 
@@ -168,16 +197,16 @@ Query.fs               server query wrappers (Async)
 CameraModel.fs / .g.fs OrbitState [<ModelType>]
 OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark library one)
 Model.fs / .g.fs       Model
-LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
+LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, LineGlyphs
 Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
-Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, Suggestions, overlays, properties (called by the reducer)
+Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, Suggestions, Scenarios, overlays, properties (called by the reducer)
 Messages.fs            Message DU
-UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench
+UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, Optimize, PreviewColumns, Reference, Log, Files, Script, Bench
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
-GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, unit switch, zones and mounting point toggles
-GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, preview block, Properties, Explain, Cost, Suggestions)
-GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, preview banner, status bar, bench, orientation indicator
+GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, unit switch, zones and mounting point toggles, save, load, help
+GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, preview block, Properties, Explain, Cost, Suggestions, Scenarios)
+GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, preview banner, file dialog, help overlay, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs
 ```
@@ -186,7 +215,7 @@ ShaderCache.fs / Program.fs
 
 ```
 SimCache.fs          bounded caches for geometry data and per-light columns
-QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns, /api/sim/explain, /api/sim/jointmap, /api/sim/optimize
+QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns, /api/sim/explain, /api/sim/jointmap, /api/sim/optimize; /api/saves, /api/logs, /api/selftest
 Handlers.fs          routing
 Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --check-explain
 ```
@@ -198,6 +227,7 @@ Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --chec
 - Packages come through Paket; a fresh clone needs `dotnet tool restore` and `dotnet paket restore` before the first build.
 - `precompileShaders.cmd`/`.sh` regenerate `ShaderCache.fs` (puppeteer drives a server on :5432; `src/Superserver/precompile.js` waits for `#loading-done`). `Program.fs` seeds the browser's localStorage from it once per assembly version; `?nocache=true` clears it.
 - Docker, the single-file bundle and `tools/decimate.py` are left over from the scaffold and are not maintained.
+- **Headless Chrome on a Mac whose display sleeps**: with the Metal backend of ANGLE the page presents one frame and then gets no animation frame any more, so it never reaches `#loading-done`. `tools/smoke.js` therefore starts the browser with `--use-angle=gl` on macOS. Any other puppeteer script on such a machine needs the same flag.
 
 ## F# pitfalls
 
@@ -234,11 +264,12 @@ Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --chec
 - `'Inter'`/`'Segoe UI'`, accent `#1a56db`, body bg `#f4f6f8`, panel bg `#ffffff`, text `#0f172a`; the top-bar popovers are the one dark surface (`#0f172a`).
 - All styles in `wwwroot/style.css`; no inline styles except model-dependent ones (positions, data-driven colours, widths of bars, cursor).
 - Conditional visibility uses `Primitives.showWhen` → `.hidden` (`display: none !important`), not inline display styles.
-- Toggle-active states: `.tb-btn-active` (top bar), `.cbb-btn-active` (button bars), `.active` on `.tb-gear-btn`.
+- Toggle-active states: `.tb-btn-active` (top bar and panel buttons), `.cbb-btn-active` (button bars).
+- Dialogs (`.dlg`: save, load, help) are fixed-position overlays hidden with `showWhen`; each joins the one `Esc` handler.
 
 ## Extending
 
 - **New state + interaction**: field in `Model.fs` (+ `Model.initial`) → run adaptify → case in `Messages.fs` → case in `Update.update` → read the adaptive field in the view / scene graph.
 - **New server query**: handler under `tryQuery` in `QueryHandlers.fs` → route in `Handlers.fs` → wrapper in `Query.fs` → land the result as a message, guarded by a generation counter if the trigger can repeat.
-- **New 3D mark**: build segments or glyphs in render space, render through `Lines` / `GlyphLines` / `Discs`, set `Sg.Pass` + `Sg.DepthTest` explicitly, and add the node to `SceneGraph.build`.
+- **New 3D mark**: build segments in render space (`LineGlyphs`), render through `Lines`, set `Sg.Pass` + `Sg.DepthTest` explicitly, and add the node to `SceneGraph.build`.
 - **New overlay widget**: a function in `GuiOverlays.fs` mounted in `View.view`, styles in `style.css`; anything cancellable joins the one `Esc` handler in `View.view` instead of adding its own key.

@@ -1,5 +1,5 @@
-//513f1988-f942-ae5c-adba-2626413e7c4b
-//a8a7254a-b855-faf4-8fc6-11e85a9e9587
+//efb2950c-be4f-64a6-3c78-8e9d7e25a8c4
+//1bd03c23-0696-752e-a592-e86d1cba7f02
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -35,6 +35,13 @@ type AdaptiveModel(value : Model) =
     let _ExplainVM_ = FSharp.Data.Adaptive.cval(value.ExplainVM)
     let _PreviewVM_ = FSharp.Data.Adaptive.cval(value.PreviewVM)
     let _SuggestVM_ = FSharp.Data.Adaptive.cval(value.SuggestVM)
+    let _ScenarioVM_ = FSharp.Data.Adaptive.cval(value.ScenarioVM)
+    let _ScenarioRows_ = FSharp.Data.Adaptive.cval(value.ScenarioRows)
+    let _ScenarioHighlight_ = FSharp.Data.Adaptive.cval(value.ScenarioHighlight)
+    let _FileDialog_ = FSharp.Data.Adaptive.cval(value.FileDialog)
+    let _HelpOpen_ = FSharp.Data.Adaptive.cval(value.HelpOpen)
+    let _SelfTestText_ = FSharp.Data.Adaptive.cval(value.SelfTestText)
+    let _LogFile_ = FSharp.Data.Adaptive.cval(value.LogFile)
     let _CostVM_ = FSharp.Data.Adaptive.cval(value.CostVM)
     let _CostZoneRows_ = FSharp.Data.Adaptive.cval(value.CostZoneRows)
     let _CostLightRows_ = FSharp.Data.Adaptive.cval(value.CostLightRows)
@@ -86,6 +93,13 @@ type AdaptiveModel(value : Model) =
             _ExplainVM_.Value <- value.ExplainVM
             _PreviewVM_.Value <- value.PreviewVM
             _SuggestVM_.Value <- value.SuggestVM
+            _ScenarioVM_.Value <- value.ScenarioVM
+            _ScenarioRows_.Value <- value.ScenarioRows
+            _ScenarioHighlight_.Value <- value.ScenarioHighlight
+            _FileDialog_.Value <- value.FileDialog
+            _HelpOpen_.Value <- value.HelpOpen
+            _SelfTestText_.Value <- value.SelfTestText
+            _LogFile_.Value <- value.LogFile
             _CostVM_.Value <- value.CostVM
             _CostZoneRows_.Value <- value.CostZoneRows
             _CostLightRows_.Value <- value.CostLightRows
@@ -144,6 +158,17 @@ type AdaptiveModel(value : Model) =
     member __.SuggestList1 = __value.SuggestList1
     member __.SuggestList2 = __value.SuggestList2
     member __.SuggestVM = _SuggestVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.SuggestVM>>
+    member __.Scenarios = __value.Scenarios
+    member __.ScenarioCounter = __value.ScenarioCounter
+    member __.ReferenceId = __value.ReferenceId
+    member __.ReferenceE = __value.ReferenceE
+    member __.ScenarioVM = _ScenarioVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.ScenarioVM>>
+    member __.ScenarioRows = _ScenarioRows_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
+    member __.ScenarioHighlight = _ScenarioHighlight_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Microsoft.FSharp.Core.string>>
+    member __.FileDialog = _FileDialog_ :> FSharp.Data.Adaptive.aval<FileDialog>
+    member __.HelpOpen = _HelpOpen_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.SelfTestText = _SelfTestText_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>
+    member __.LogFile = _LogFile_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>
     member __.CostVM = _CostVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.CostVM>>
     member __.CostZoneRows = _CostZoneRows_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
     member __.CostLightRows = _CostLightRows_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>

@@ -56,6 +56,8 @@ const cases = [
   // A rack hides the floor of that aisle from the default camera: the same pair from above.
   { name: 'hall-V0-top', params: 'preset=hall&mode=V0', keys: ['t'], read: status },
   { name: 'hall-H1-apply-top', params: 'preset=hall&probe=H1&tab=suggestions&script=applyFirst', keys: ['t'], read: status, fulfilmentAbove: 'hall-V0' },
+  { name: 'office-scenarios', params: 'preset=office&tab=scenarios&script=scen1', read: status,
+    check: () => (document.querySelector('#scen-row-0') && document.querySelector('#scen-row-1') ? '' : 'the scenario rows #scen-row-0 and #scen-row-1 are missing') },
 ];
 
 function findBrowser() {
@@ -194,7 +196,11 @@ async function runCase(browser, baseUrl, c, outDir) {
   const browser = await puppeteer.launch({
     executablePath: exe,
     headless: true,
-    args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=default', '--window-size=1600,900'],
+    // On a Mac whose display sleeps, headless Chrome with the Metal backend of
+    // ANGLE presents one frame and then none (requestAnimationFrame stops), so
+    // the page never finishes loading. The OpenGL backend keeps presenting.
+    args: ['--enable-webgl', '--ignore-gpu-blocklist', '--window-size=1600,900',
+           '--use-angle=' + (process.env.SMOKE_ANGLE || (process.platform === 'darwin' ? 'gl' : 'default'))],
   });
   let passed = 0, failed = 0;
   const powers = {};

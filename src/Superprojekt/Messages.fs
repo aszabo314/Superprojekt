@@ -14,6 +14,8 @@ type EditOp =
     | AllTo100
     | SetDimmings of Map<string, float>
     | Suggested of Suggestion
+    // The state of a scenario; the view settings stay.
+    | Restore of SceneState
     | AddBox of x0 : float * y0 : float
     | MoveBox of id : string * x0 : float * y0 : float
     | RotateBox of id : string
@@ -102,5 +104,30 @@ type Message =
     | SetUnit of PowerUnit
     | RunOptimize of zoneCosts : bool
     | OptimizeArrived of zoneCosts : bool * scene : SceneState * Result<OptAnswer, string>
+
+    | Snapshot
+    | RenameScenario of id : string * name : string
+    | RestoreScenario of id : string
+    | SetReference of id : string option
+    | ReferenceArrived of generation : int * id : string * scene : SceneState * Result<int * (string * Columns)[], string>
+    | DeleteScenario of id : string
+    | HighlightScenario of id : string option
+
+    | OpenSaveDialog
+    | OpenLoadDialog
+    | CloseFileDialog
+    | SetSaveName of string
+    | SavesListed of Result<string[], string>
+    // Under the name of the open save dialog.
+    | SaveFile
+    | Saved of name : string * Result<unit, string>
+    | LoadFile of name : string
+    | FileLoaded of name : string * Result<string, string>
+
+    | SetHelp of bool
+    | RunSelfTest
+    | SelfTestArrived of Result<string, string>
+    | ExportLog
+    | LogExported of Result<string, string>
 
     | BenchStep of int

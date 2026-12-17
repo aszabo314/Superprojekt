@@ -673,6 +673,116 @@ module GuiPanels =
             div { Attribute("id", "sugg-list2"); Class "ex-table"; rowsByIndex model.SuggestRows2 (row 2) }
         }
 
+    let private scenarios (env : Env<Message>) (model : AdaptiveModel) =
+        let vm = model.ScenarioVM
+        let get (f : ScenarioVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+
+        let row (i : int) =
+            let r = get (fun v -> if i < v.Rows.Length then Some v.Rows.[i] else None) None
+            let cell (f : ScenarioRow -> string) = r |> AVal.map (function Some x -> f x | None -> "")
+            let act (f : ScenarioRow -> Message) =
+                match AVal.force vm with
+                | Some v when i < v.Rows.Length -> env.Emit [f v.Rows.[i]]
+                | _ -> ()
+            let pair (label : string) (f : ScenarioRow -> string) =
+                span { Class "co-pair"; span { Class "ex-k"; label }; span { Class "ex-v"; cell f } }
+            let isReference = r |> AVal.map (function Some x -> x.IsReference | None -> false)
+            let highlighted =
+                (r, model.ScenarioHighlight) ||> AVal.map2 (fun x h ->
+                    match x with
+                    | Some x -> h = Some x.ScenarioId
+                    | None -> false)
+            div {
+                Attribute("id", sprintf "scen-row-%d" i)
+                Class "sc-row"
+                Primitives.classWhen "sc-hi" highlighted
+                div {
+                    Class "sc-head"
+                    Primitives.textField "" (cell (fun x -> x.Name)) model.LegendRev (fun text -> act (fun x -> RenameScenario (x.ScenarioId, text)))
+                    div {
+                        Class "rp-buttons"
+                        button {
+                            Class "tb-btn"
+                            Attribute("title", "Replace the scene by this scenario (one undo step)")
+                            Dom.OnClick(fun _ -> act (fun x -> RestoreScenario x.ScenarioId))
+                            "Restore"
+                        }
+                        button {
+                            Class "tb-btn"
+                            Attribute("title", "Compare against this scenario in display mode V10")
+                            Primitives.classWhen "tb-btn-active" isReference
+                            Dom.OnClick(fun _ -> act (fun x -> SetReference (if x.IsReference then None else Some x.ScenarioId)))
+                            "Reference"
+                        }
+                        button {
+                            Class "tb-btn"
+                            Dom.OnClick(fun _ -> act (fun x -> DeleteScenario x.ScenarioId))
+                            "Delete"
+                        }
+                    }
+                }
+                div {
+                    Class "sg-numbers"
+                    pair "Power" (fun x -> x.Power)
+                    pair "Fulfilment" (fun x -> x.Fulfilment)
+                    pair "Worst zone" (fun x -> x.WorstZone)
+                    pair "Lights" (fun x -> x.Lights)
+                    pair "Investment" (fun x -> x.Investment)
+                    pair "Unneeded" (fun x -> x.Unneeded)
+                }
+            }
+
+        let dot (i : int) =
+            let d = get (fun v -> if i < v.Dots.Length then Some v.Dots.[i] else None) None
+            div {
+                Class "sc-dot"
+                Primitives.classWhen "sc-hollow" (d |> AVal.map (function Some x -> x.Hollow | None -> false))
+                Primitives.showWhen (d |> AVal.map Option.isSome)
+                d |> AVal.map (function
+                    | Some x -> Some (Style [Left (pct x.X 1.0); Bottom (pct x.Y 1.0)])
+                    | None -> None)
+                Dom.OnClick(fun _ ->
+                    match AVal.force vm with
+                    | Some v when i < v.Dots.Length && not v.Dots.[i].Hollow -> env.Emit [HighlightScenario (Some v.Dots.[i].DotId)]
+                    | _ -> ())
+                span { Class "sc-dot-label"; d |> AVal.map (function Some x -> x.Label | None -> "") }
+            }
+
+        div {
+            Class "rp-content ex sc"
+            Primitives.showWhen (model.RightTab |> AVal.map (fun t -> t = ScenariosTab))
+
+            div {
+                Class "rp-buttons"
+                button {
+                    Attribute("id", "btn-snapshot")
+                    Class "tb-btn"
+                    Attribute("title", "Store the current scene as a scenario")
+                    Dom.OnClick(fun _ -> env.Emit [Snapshot])
+                    "Snapshot"
+                }
+            }
+            div { Class "rp-hint"; Primitives.showWhen (model.ScenarioRows |> AVal.map (fun n -> n = 0)); "No scenarios yet." }
+            div { Attribute("id", "scen-table"); Class "ex-table"; rowsByIndex model.ScenarioRows row }
+
+            div { Class "pn-title"; "Power against fulfilment" }
+            div {
+                Class "sc-plot-frame"
+                span { Class "sc-axis sc-axis-y1"; "100 %" }
+                span { Class "sc-axis sc-axis-y0"; "0 %" }
+                div {
+                    Attribute("id", "scen-plot")
+                    Class "sc-plot"
+                    // One dot per scenario and one for the current state.
+                    rowsByIndex (model.ScenarioRows |> AVal.map (fun n -> n + 1)) dot
+                }
+                span { Class "sc-axis sc-axis-x0"; "0" }
+                span { Class "sc-axis sc-axis-x1"; get (fun v -> v.XMax) "" }
+                span { Class "sc-axis sc-axis-xl"; get (fun v -> v.XLabel) "" }
+            }
+            div { Class "rp-hint"; "Fulfilment upward. The hollow dot is the current state; a click on a dot marks its row." }
+        }
+
     // Shown above every tab: a preview is ended here, whatever tab is open.
     let private previewBlock (env : Env<Message>) (model : AdaptiveModel) =
         let preview = model.PreviewVM
@@ -714,12 +824,6 @@ module GuiPanels =
                 Dom.OnClick(fun _ -> env.Emit [SetRightTab t])
                 text
             }
-        let placeholder (text : string) (t : RightTab) =
-            div {
-                Class "rp-content rp-hint"
-                Primitives.showWhen (tab |> AVal.map (fun x -> x = t))
-                text
-            }
         div {
             Class "right-panel"
             div {
@@ -735,5 +839,5 @@ module GuiPanels =
             explain env model
             cost env model
             suggestions env model
-            placeholder "Scenarios" ScenariosTab
+            scenarios env model
         }

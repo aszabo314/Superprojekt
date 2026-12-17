@@ -201,7 +201,7 @@ module Json =
     // Throws on a malformed document; `stateOfJson` wraps it.
     let readState (e : JsonElement) : SceneState =
         let version = int' e "version" 0
-        if version <> 1 then failwithf "Unsupported file version %d." version
+        if version <> 1 then raise (System.FormatException (sprintf "Unsupported file version %d." version))
         let room = e.GetProperty "room"
         let refl = room.GetProperty "reflectance"
         let texel = e.GetProperty "texel"
@@ -232,7 +232,7 @@ module Json =
         let size = readV3 (room.GetProperty "size")
         let view =
             match tryProp e "view" with
-            | None -> failwith "The file has no view settings."
+            | None -> raise (System.FormatException "The file has no view settings.")
             | Some v ->
                 let cam =
                     match tryProp v "camera" with
@@ -335,7 +335,7 @@ module Json =
     let fileOfJson (json : string) : Result<ScenarioFile, string> =
         parse json (fun e ->
             let version = int' e "version" 0
-            if version <> 1 then failwithf "Unsupported file version %d." version
+            if version <> 1 then raise (System.FormatException (sprintf "Unsupported file version %d." version))
             { Current = readState (e.GetProperty "current")
               Scenarios =
                 [| for sc in (e.GetProperty "scenarios").EnumerateArray() ->

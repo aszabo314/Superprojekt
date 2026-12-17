@@ -80,6 +80,56 @@ module Primitives =
             }
         }
 
+    // A text input that follows `value`. An edit the model rejects is undone
+    // by bumping `rev`: any attribute change re-applies data-v.
+    let textField (labelText : string) (value : aval<string>) (rev : aval<int>) (onChange : string -> unit) =
+        div {
+            Class "is"
+            span { Class "is-label"; labelText }
+            input {
+                Class "is-value is-text"
+                Attribute("type", "text")
+                value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
+                rev |> AVal.map (fun r -> Some (Attribute("data-rev", string r)))
+                OnBoot rangeSyncJs
+                Dom.OnChange(fun e -> onChange e.Value)
+            }
+        }
+
+    // Drop-down of the top bar; entries = (element id, text, active, action).
+    // Open/closed is DOM state (class "open" on the wrapper). The document
+    // listener runs after the wrapper's own and closes every menu that was
+    // not just asked to open.
+    let menu (label : aval<string>) (entries : (string * string * aval<bool> * (unit -> unit)) list) =
+        div {
+            Class "tb-menu"
+            OnBoot [
+                "(function(){ var el = __THIS__; var opening = false;"
+                "el.addEventListener('click', function(e){"
+                "  opening = !!(e.target.closest && e.target.closest('.tb-menu-btn')) && !el.classList.contains('open');"
+                "});"
+                "document.addEventListener('click', function(){"
+                "  if(opening) el.classList.add('open'); else el.classList.remove('open');"
+                "  opening = false;"
+                "});"
+                "document.addEventListener('keydown', function(e){ if(e.key === 'Escape') el.classList.remove('open'); });"
+                "})();"
+            ]
+            button { Class "tb-btn tb-menu-btn"; label }
+            div {
+                Class "tb-menu-list"
+                AList.ofList entries
+                |> AList.map (fun (id, text, isActive, onClick) ->
+                    button {
+                        Attribute("id", id)
+                        Class "tb-menu-item"
+                        classWhen "tb-menu-item-active" isActive
+                        Dom.OnClick(fun _ -> onClick ())
+                        text
+                    })
+            }
+        }
+
     let numberInput
             (labelText : string)
             (minV : float) (maxV : float) (stepV : float)

@@ -1,5 +1,5 @@
-//90a26dea-8b09-a9c6-0598-84150c8b79dd
-//65ceae05-be4b-2994-5be0-6cad2caa31e4
+//57168d86-a542-4f8d-3063-701bf6ecb11a
+//14df34e4-05d3-05aa-c2a4-d278d082164c
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -14,6 +14,21 @@ open Superprojekt
 type AdaptiveModel(value : Model) =
     let _Camera_ = AdaptiveOrbitState(value.Camera)
     let _Toast_ = FSharp.Data.Adaptive.cval(value.Toast)
+    let _Scene_ = FSharp.Data.Adaptive.cval(value.Scene)
+    let _ViewSettings_ = FSharp.Data.Adaptive.cval(value.ViewSettings)
+    let _Legend_ = FSharp.Data.Adaptive.cval(value.Legend)
+    let _Busy_ = FSharp.Data.Adaptive.cval(value.Busy)
+    let _Hover_ = FSharp.Data.Adaptive.cval(value.Hover)
+    let _SurfaceGeo_ = FSharp.Data.Adaptive.cval(value.SurfaceGeo)
+    let _SurfaceColors_ = Adaptify.ChangeableValueCustomEquality(value.SurfaceColors, (fun (va : (Microsoft.FSharp.Core.float32)[]) (vb : (Microsoft.FSharp.Core.float32)[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<(Microsoft.FSharp.Core.float32)[]>.ShallowEquals(va, vb)))
+    let _MarkerGeo_ = FSharp.Data.Adaptive.cval(value.MarkerGeo)
+    let _EdgeLines_ = Adaptify.ChangeableValueCustomEquality(value.EdgeLines, (fun (va : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) (vb : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>.ShallowEquals(va, vb)))
+    let _MarkerLines_ = Adaptify.ChangeableValueCustomEquality(value.MarkerLines, (fun (va : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) (vb : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>.ShallowEquals(va, vb)))
+    let _StatusVM_ = FSharp.Data.Adaptive.cval(value.StatusVM)
+    let _RecomputeMs_ = FSharp.Data.Adaptive.cval(value.RecomputeMs)
+    let _LegendEditorOpen_ = FSharp.Data.Adaptive.cval(value.LegendEditorOpen)
+    let _LegendRev_ = FSharp.Data.Adaptive.cval(value.LegendRev)
+    let _Bench_ = FSharp.Data.Adaptive.cval(value.Bench)
     let mutable __value = value
     let __adaptive = FSharp.Data.Adaptive.AVal.custom((fun (token : FSharp.Data.Adaptive.AdaptiveToken) -> __value))
     static member Create(value : Model) = AdaptiveModel(value)
@@ -24,7 +39,43 @@ type AdaptiveModel(value : Model) =
             __adaptive.MarkOutdated()
             _Camera_.Update(value.Camera)
             _Toast_.Value <- value.Toast
+            _Scene_.Value <- value.Scene
+            _ViewSettings_.Value <- value.ViewSettings
+            _Legend_.Value <- value.Legend
+            _Busy_.Value <- value.Busy
+            _Hover_.Value <- value.Hover
+            _SurfaceGeo_.Value <- value.SurfaceGeo
+            _SurfaceColors_.Value <- value.SurfaceColors
+            _MarkerGeo_.Value <- value.MarkerGeo
+            _EdgeLines_.Value <- value.EdgeLines
+            _MarkerLines_.Value <- value.MarkerLines
+            _StatusVM_.Value <- value.StatusVM
+            _RecomputeMs_.Value <- value.RecomputeMs
+            _LegendEditorOpen_.Value <- value.LegendEditorOpen
+            _LegendRev_.Value <- value.LegendRev
+            _Bench_.Value <- value.Bench
+            ()
     member __.Current = __adaptive
     member __.Camera = _Camera_
     member __.Toast = _Toast_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Microsoft.FSharp.Core.string>>
+    member __.Scene = _Scene_ :> FSharp.Data.Adaptive.aval<Lightsim.SceneState>
+    member __.ViewSettings = _ViewSettings_ :> FSharp.Data.Adaptive.aval<Lightsim.ViewSettings>
+    member __.Legend = _Legend_ :> FSharp.Data.Adaptive.aval<Lightsim.LegendInfo>
+    member __.Sim = __value.Sim
+    member __.Busy = _Busy_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.Hover = _Hover_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.HoverVM>>
+    member __.SurfaceGeo = _SurfaceGeo_ :> FSharp.Data.Adaptive.aval<SurfaceGeo>
+    member __.SurfaceColors = _SurfaceColors_ :> FSharp.Data.Adaptive.aval<(Microsoft.FSharp.Core.float32)[]>
+    member __.MarkerGeo = _MarkerGeo_ :> FSharp.Data.Adaptive.aval<MarkerGeo>
+    member __.EdgeLines = _EdgeLines_ :> FSharp.Data.Adaptive.aval<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>
+    member __.MarkerLines = _MarkerLines_ :> FSharp.Data.Adaptive.aval<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>
+    member __.StatusVM = _StatusVM_ :> FSharp.Data.Adaptive.aval<Lightsim.StatusVM>
+    member __.RecomputeMs = _RecomputeMs_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
+    member __.LegendEditorOpen = _LegendEditorOpen_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
+    member __.LegendRev = _LegendRev_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
+    member __.Bench = _Bench_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<(Microsoft.FSharp.Core.string * Microsoft.FSharp.Core.string)>>
+    member __.GeoKey = __value.GeoKey
+    member __.SimGeoKey = __value.SimGeoKey
+    member __.Derived = __value.Derived
+    member __.HoverTarget = __value.HoverTarget
 

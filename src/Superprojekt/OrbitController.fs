@@ -31,9 +31,7 @@ module OrbitState =
     let withView (s : OrbitState) =
         let ct  = cos s.theta
         let dir = V3d(cos s.phi * ct, sin s.phi * ct, sin s.theta)
-        let l =
-            if s.radius <= 1.02 * s.radiusRange.X then s.center
-            else dir * s.radius + s.center
+        let l = dir * s.radius + s.center
         let r  = Vec.cross s.sky dir |> Vec.normalize
         let up = Vec.cross dir r     |> Vec.normalize
         { s with view = CameraView(s.sky, l, -dir, up, r) }
@@ -67,6 +65,25 @@ module OrbitState =
             radiusRange = radiusRange
             thetaRange  = thetaRange
             speed       = 0.9
+        }
+
+    // Jumps to a pose without animation and sets the limits of the scene.
+    let pose (center : V3d) (phi : float) (theta : float) (radius : float)
+             (radiusRange : V2d) (thetaRange : V2d) (s : OrbitState) =
+        let r = clamp radiusRange.X radiusRange.Y radius
+        let theta = clamp thetaRange.X thetaRange.Y theta
+        withView {
+            s with
+                center = center
+                phi = phi; targetPhi = phi
+                theta = theta; targetTheta = theta
+                radius = r; targetRadius = r
+                radiusRange = radiusRange
+                thetaRange = thetaRange
+                centerAnimation = None
+                locationAnimation = None
+                dragStarts = MapExt.empty
+                lastRender = None
         }
 
 module OrbitController =
@@ -135,11 +152,10 @@ module OrbitController =
             | 1 ->
                 match MapExt.tryFind id model.dragStarts with
                 | Some(start, button) ->
-                    // RIGHT always orbits, so the left button stays free for
-                    // a pick mode: right-drag orbits, Shift+right pans
-                    // (remapped to the pan button at the event edge). Bare
-                    // middle arrives as Button4 = the view-plane pan; the pan
-                    // button (Shift+drag) keeps the world-XY "helicopter" pan.
+                    // Right-drag orbits, Shift+right pans (remapped to the
+                    // pan button at the event edge). Bare middle arrives as
+                    // Button4 = the view-plane pan; the pan button keeps the
+                    // world-XY "helicopter" pan.
                     let left   = button = model.rotateButton || button = Button.Right
                     let middle = button = model.panButton
                     let screenPan = button = Button.Button4
@@ -305,13 +321,14 @@ module OrbitController =
     let getAttributes (env : Env<OrbitMessage>) =
         att {
             Dom.OnPointerDown((fun e ->
-                if e.PointerType = PointerType.Mouse then
-                    // Shift + drag = the world-XY "helicopter" pan on any
-                    // button: remap to the pan (middle) button so the whole
-                    // drag path treats it as that pan. (Shift, not Ctrl —
-                    // Ctrl+click is the secondary click on macOS.) BARE middle
-                    // remaps to Button4 = the in-view-plane pan (the default);
-                    // right orbits bare and pans with Shift, unchanged.
+                // The left button belongs to the active tool: the view emits
+                // its PointerDown when a left drag is to orbit.
+                if e.PointerType = PointerType.Mouse && e.Button <> Button.Left then
+                    // Shift + drag = the world-XY "helicopter" pan: remap to
+                    // the pan (middle) button so the whole drag path treats it
+                    // as that pan. (Shift, not Ctrl — Ctrl+click is the
+                    // secondary click on macOS.) BARE middle remaps to Button4
+                    // = the in-view-plane pan; right orbits bare.
                     let btn =
                         if e.Shift then Button.Middle
                         elif e.Button = Button.Middle then Button.Button4

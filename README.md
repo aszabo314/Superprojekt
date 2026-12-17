@@ -42,6 +42,8 @@ dotnet run --project src/Superserver # in another terminal
 node tools/smoke.js                  # optional arguments: base URL, case names
 ```
 
+Or in one step, with the server built: `sh tools/smoke-run.sh [case ...]` starts the server on port 8002, runs the cases and stops it.
+
 The script opens each case in headless Chrome, fails on console errors, page errors and failed requests, and writes `out/smoke-<name>.png`. It uses the Chrome at `PUPPETEER_EXECUTABLE_PATH`, else the newest Chrome in `~/.cache/puppeteer`, else the installed Google Chrome.
 
 ## Development

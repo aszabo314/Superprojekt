@@ -44,10 +44,22 @@ module Display =
         | 10 -> Some (continuous -200.0 200.0 "DIVERGING")
         | _ -> None
 
-    let legendOf (s : SceneState) (mode : int) : Legend option =
-        match Map.tryFind mode s.View.Legends with
+    let legendOfView (v : ViewSettings) (mode : int) : Legend option =
+        match Map.tryFind mode v.Legends with
         | Some l -> Some l
         | None -> defaultLegend mode
+
+    let legendOf (s : SceneState) (mode : int) : Legend option = legendOfView s.View mode
+
+    // Continuous legends carry no breakpoints; a legend that turns banded gets 8 even bands over its range.
+    let withKind (kind : LegendKind) (lg : Legend) : Legend =
+        match kind with
+        | Continuous when lg.Kind = Banded && lg.Breakpoints.Length >= 2 ->
+            { lg with Kind = Continuous; Min = lg.Breakpoints.[0]; Max = Array.last lg.Breakpoints; Breakpoints = [||] }
+        | Banded when lg.Kind = Continuous ->
+            { lg with Kind = Banded; Log = false
+                      Breakpoints = Array.init 9 (fun k -> lg.Min + (lg.Max - lg.Min) * float k / 8.0) }
+        | _ -> lg
 
     let validLegend (lg : Legend) =
         Array.exists (fun (n, _) -> n = lg.Colormap) Catalog.colormaps
@@ -165,8 +177,16 @@ module Display =
     let private invalidFill = Catalog.hexRgb "#c8c8c8"
     let private tintRed = Catalog.hexRgb "#e74c3c"
 
-    // RGBA per vertex, 4 vertices per texel in the corner order of Layout.quads.
-    let colors (inp : DisplayInput) : byte[] =
+    let private byteOf (v : float32) = if v <= 0.0f then 0 elif v >= 1.0f then 255 else int (v * 255.0f + 0.5f)
+
+    // r + 256 g + 65536 b, exact in a float32.
+    let private pack (r : float32) (g : float32) (b : float32) : float32 =
+        float32 (byteOf r + (byteOf g <<< 8) + (byteOf b <<< 16))
+
+    // One packed colour per vertex, 4 vertices per texel in the corner order of
+    // Layout.quads: a quarter of the bytes of a float colour attribute, and no
+    // dependence on how a backend lays out byte colours.
+    let packed (inp : DisplayInput) : float32[] =
         let s = inp.Scene
         let l = inp.Layout
         let f = inp.Fields
@@ -259,8 +279,7 @@ module Display =
                             rgb.[3 * i] <- (1.0f - o) * rgb.[3 * i] + o * float32 tr
                             rgb.[3 * i + 1] <- (1.0f - o) * rgb.[3 * i + 1] + o * float32 tg
                             rgb.[3 * i + 2] <- (1.0f - o) * rgb.[3 * i + 2] + o * float32 tb
-        let out = Array.zeroCreate<byte> (16 * n)
-        let toByte (v : float32) = byte (if v <= 0.0f then 0.0f elif v >= 1.0f then 255.0f else v * 255.0f + 0.5f)
+        let out = Array.zeroCreate<float32> (4 * n)
         let smoothMode = smooth s
         let struct (fr, fg, fb) = invalidFill
         for face in l.Faces do
@@ -286,7 +305,8 @@ module Display =
                         else
                             rgb.[3 * i] <- float32 fr; rgb.[3 * i + 1] <- float32 fg; rgb.[3 * i + 2] <- float32 fb
             if smoothMode then
-                // Corner colour = mean of the valid texels of this face that touch it.
+                // Corner colour = mean of the valid texels of this face that touch it,
+                // packed once per corner and not once per texel that shares it.
                 let cw = nu + 1
                 let sum = Array.zeroCreate<float32> (3 * cw * (nv + 1))
                 let cnt = Array.zeroCreate<int> (cw * (nv + 1))
@@ -294,36 +314,52 @@ module Display =
                     for iu in 0 .. nu - 1 do
                         let i = face.Offset + iv * nu + iu
                         if l.Valid.[i] then
+                            let r = rgb.[3 * i]
+                            let g = rgb.[3 * i + 1]
+                            let b = rgb.[3 * i + 2]
                             for c in 0 .. 3 do
                                 let k = (iv + (c >>> 1)) * cw + iu + (c &&& 1)
                                 cnt.[k] <- cnt.[k] + 1
-                                sum.[3 * k] <- sum.[3 * k] + rgb.[3 * i]
-                                sum.[3 * k + 1] <- sum.[3 * k + 1] + rgb.[3 * i + 1]
-                                sum.[3 * k + 2] <- sum.[3 * k + 2] + rgb.[3 * i + 2]
+                                sum.[3 * k] <- sum.[3 * k] + r
+                                sum.[3 * k + 1] <- sum.[3 * k + 1] + g
+                                sum.[3 * k + 2] <- sum.[3 * k + 2] + b
+                // -1 marks a corner without a valid texel: its vertices keep the colour of their own texel.
+                let corner = Array.zeroCreate<float32> cnt.Length
+                for k in 0 .. cnt.Length - 1 do
+                    if cnt.[k] > 0 then
+                        let inv = 1.0f / float32 cnt.[k]
+                        corner.[k] <- pack (sum.[3 * k] * inv) (sum.[3 * k + 1] * inv) (sum.[3 * k + 2] * inv)
+                    else corner.[k] <- -1.0f
                 for iv in 0 .. nv - 1 do
                     for iu in 0 .. nu - 1 do
                         let i = face.Offset + iv * nu + iu
-                        for c in 0 .. 3 do
-                            let du = if c = 1 || c = 2 then 1 else 0
-                            let dv = if c >= 2 then 1 else 0
-                            let k = (iv + dv) * cw + iu + du
-                            let o = 16 * i + 4 * c
-                            if cnt.[k] > 0 then
-                                let inv = 1.0f / float32 cnt.[k]
-                                out.[o] <- toByte (sum.[3 * k] * inv)
-                                out.[o + 1] <- toByte (sum.[3 * k + 1] * inv)
-                                out.[o + 2] <- toByte (sum.[3 * k + 2] * inv)
-                            else
-                                out.[o] <- toByte rgb.[3 * i]
-                                out.[o + 1] <- toByte rgb.[3 * i + 1]
-                                out.[o + 2] <- toByte rgb.[3 * i + 2]
-                            out.[o + 3] <- 255uy
+                        let k = iv * cw + iu
+                        let c0 = corner.[k]
+                        let c1 = corner.[k + 1]
+                        let c2 = corner.[k + cw + 1]
+                        let c3 = corner.[k + cw]
+                        if c0 >= 0.0f && c1 >= 0.0f && c2 >= 0.0f && c3 >= 0.0f then
+                            out.[4 * i] <- c0; out.[4 * i + 1] <- c1; out.[4 * i + 2] <- c2; out.[4 * i + 3] <- c3
+                        else
+                            let own = pack rgb.[3 * i] rgb.[3 * i + 1] rgb.[3 * i + 2]
+                            out.[4 * i] <- (if c0 >= 0.0f then c0 else own)
+                            out.[4 * i + 1] <- (if c1 >= 0.0f then c1 else own)
+                            out.[4 * i + 2] <- (if c2 >= 0.0f then c2 else own)
+                            out.[4 * i + 3] <- (if c3 >= 0.0f then c3 else own)
             else
                 for i in face.Offset .. face.Offset + nu * nv - 1 do
-                    let r = toByte rgb.[3 * i]
-                    let g = toByte rgb.[3 * i + 1]
-                    let b = toByte rgb.[3 * i + 2]
-                    for c in 0 .. 3 do
-                        let o = 16 * i + 4 * c
-                        out.[o] <- r; out.[o + 1] <- g; out.[o + 2] <- b; out.[o + 3] <- 255uy
+                    let own = pack rgb.[3 * i] rgb.[3 * i + 1] rgb.[3 * i + 2]
+                    out.[4 * i] <- own; out.[4 * i + 1] <- own; out.[4 * i + 2] <- own; out.[4 * i + 3] <- own
+        out
+
+    // RGBA bytes per vertex, 4 vertices per texel.
+    let colors (inp : DisplayInput) : byte[] =
+        let p = packed inp
+        let out = Array.zeroCreate<byte> (4 * p.Length)
+        for v in 0 .. p.Length - 1 do
+            let x = int p.[v]
+            out.[4 * v] <- byte (x &&& 255)
+            out.[4 * v + 1] <- byte ((x >>> 8) &&& 255)
+            out.[4 * v + 2] <- byte ((x >>> 16) &&& 255)
+            out.[4 * v + 3] <- 255uy
         out

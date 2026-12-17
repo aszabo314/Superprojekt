@@ -101,8 +101,9 @@ module Panels =
 
     let hoverTexel (s : SceneState) (l : Layout) (f : Fields) (i : int) : HoverVM =
         let face = l.Faces.[l.FaceOf.[i]]
-        let kind = if face.Box < 0 then "room" else s.Boxes.[face.Box].Kind
-        let title = sprintf "%s · %s · %s" face.ObjId kind face.Name
+        let title =
+            if face.Box < 0 then sprintf "%s · %s" face.ObjId face.Name
+            else sprintf "%s · %s · %s" face.ObjId s.Boxes.[face.Box].Kind face.Name
         if not l.Valid.[i] then { Title = title; Lines = [| "", "covered" |] }
         else
             let z = f.Zone.[i]

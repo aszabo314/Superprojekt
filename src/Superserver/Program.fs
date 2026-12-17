@@ -21,6 +21,16 @@ let private openBrowser (url : string) =
 let main args =
     if args |> Array.contains "--selftest" then
         exit (if Lightsim.SelfTest.run () = 0 then 0 else 1)
+    match Array.tryFindIndex ((=) "--dump-preset") args with
+    | Some i ->
+        match (if i + 1 < args.Length then Lightsim.Presets.byName args.[i + 1] else None) with
+        | Some s ->
+            printfn "%s" (Lightsim.Json.stateToJson s)
+            exit 0
+        | None ->
+            eprintfn "usage: --dump-preset office|hall"
+            exit 1
+    | None -> ()
 #if BUNDLE
     // Content root = the single-file self-extraction dir (where wwwroot/ and
     // data/ land), never the launch cwd — a double-click cwd is arbitrary.

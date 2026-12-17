@@ -24,6 +24,7 @@
     <Compile Include="Model.g.fs" />
     <Compile Include="LineShader.fs" />
     <Compile Include="Primitives.fs" />
+    <Compile Include="Derive.fs" />
     <Compile Include="Messages.fs" />
     <Compile Include="UpdateHelpers.fs" />
     <Compile Include="Update.fs" />

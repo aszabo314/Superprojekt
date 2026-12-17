@@ -1,24 +1,24 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 00:12
+- Updated: 2026-12-17 01:06
 - Run status: RUNNING
 - Prompt: P3 Server API and viewer
-- Task: 1, not started
-- Last completed: P2 (all 11 tasks; DONE WITH OPEN PROBLEMS)
+- Task: all 13 done, verification done, commit pending
+- Last completed: P3 (all 13 tasks; DONE WITH OPEN PROBLEMS, O2)
 - Build: server OK, client OK
-- Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1)
-- Smoke: 1 passed, 0 failed (`shell`, run in P0; P1 and P2 have no UI change)
-- Last commit: see Log, "P2: Core B"
-- Open problems: 1
-- Next step: read docs/prompts/P3.md and start its first task
+- Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
+- Smoke: 10 passed, 0 failed (bench 60.7 ms, limit 100 ms)
+- Last commit: 0bbc338 "P2: Core B"
+- Open problems: 2
+- Next step: commit "P3: Server API and viewer", then read docs/prompts/P4.md and start its first task
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` complete: Types, Catalog, Emission (+ Fmt), Layout, Rays, Bounce, Sim, Fields, Region, Attribution, Optimizer, Edit (+ History), Suggest, Display, Pick, Json, Presets, Panels, SelfTest. `src/Superserver` (tryQuery, empty routing, `--selftest`). `src/Superprojekt` (shell). `scaffold-reference/` (not compiled, deleted in P9).
-- Endpoints that exist: none (`/api/*` answers 404)
-- UI features that are reachable: orbit / pan / zoom, title
+- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns), Handlers, Program (`--selftest`, `--dump-preset`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Bench), Update, SceneGraph, GuiTopBar, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
+- Endpoints that exist: `POST /api/sim/columns` (binary LSIM). Everything else under `/api/` answers 404.
+- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, exposure slider (top bar), legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). URL parameters `preset`, `mode`, `bench`.
 - Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1).
-- Verified in a browser / not verified: smoke case `shell` only
+- Verified in a browser / not verified: see the P3 prompt report. Not verified: V3, V4, V5, V8, V9 pictures (selectable, not looked at), V7 and V10 (no selection and no reference yet, grey rule not looked at), touch input.
 - Reductions in effect: none
 - Tuning in effect: shelf height 2.1 m instead of 2.2 m
 
@@ -62,6 +62,21 @@
 - [x] 10 SelfTest.fs
 - [x] 11 Tuning (one change; T13 row P4 cannot be tuned, O1)
 
+### P3 Server API and viewer: DONE WITH OPEN PROBLEMS
+- [x] 1 Server: SimCache.fs, POST /api/sim/columns, --dump-preset
+- [x] 2 Client query wrapper
+- [x] 3 Model fields, adaptify
+- [x] 4 Start: URL parameters, preset, columns, #loading-done
+- [x] 5 Scene graph: surface node, box edges, light markers
+- [x] 6 Display modes, exposure, zones toggle
+- [x] 7 Legend widget and legend editor
+- [x] 8 Camera: left-button rule, keys Home and T, rest pose
+- [x] 9 Picking and hover readout
+- [x] 10 Preset menu
+- [x] 11 Status bar
+- [x] 12 Bench
+- [x] 13 Smoke cases
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -95,6 +110,17 @@
 | A28 | P2.10 | T17 measuring method. | Each operation runs once as warm-up, then three times; the median is reported. "Attribution of region P1" covers region resolution, region statistics, attribution and the Explain view model. "Fields plus colours" is `Fields.compute` plus `Display.colors` in V2 after one dimming change. | Single cold run. | `SelfTest.t17`. |
 | A29 | P2.9 | Where the preview helper lives and how the region is found in the simulated copy. | `Suggest.preview` (server side, uses `Sim.buildAll`). The region texels are mapped to the new layout by face key and grid size (`Region.remap`); texels of faces that no longer exist are dropped. | – | `Suggest.fs`, `Region.fs`. |
 | A30 | P2.8 | Shape of the view models. | `Panels.fs` returns records with formatted strings for text and plain numbers for bar geometry. Rows "other (n)" carry an empty id. The Explain view model also carries the links and occluder tints of block E. The busy indicator and the duration of the last recompute are client state and not part of `StatusVM`. | – | `Panels.fs`. |
+| A31 | P3.3 | How the client holds megabytes of columns in an Elm model whose fields Adaptify wraps in `cval`s. | `Model.Sim` is `[<NonAdaptive>]`; the payload records `SurfaceGeo`, `MarkerGeo`, `Derived` are `[<ReferenceEquality>]`. A `cval` compares old and new value structurally on every model update; with the columns in an adaptive field every message (hover, key) cost about 400 ms. The view reads what it needs from small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `SurfaceGeo.Count`). | Wrapper classes around the payload. | `Model.fs`, then `./adaptify.sh`. |
+| A32 | P3.3 | Where the derived data (fields, colours, markers, status, hover) is computed. | `Derive.refresh old new`, called by the reducer after every message that changed the model; it recomputes only the stages whose inputs changed (reference comparisons) and keeps a non-adaptive cache `Model.Derived`. While the columns do not belong to the current geometry (request in flight) the previous picture stays and the hover readout is cleared. | Adaptive values in the view. | `Derive.fs`. |
+| A33 | P3.5 | Format of the vertex colours. | One float32 per vertex, r + 256 g + 65536 b, unpacked in the vertex shader (`Surface`, attribute `TexelColor`). `Display.packed` produces it directly; `Display.colors` (RGBA bytes, the name of BINDINGS) is derived from it. Checked: the byte output of `Display.colors` is identical to the P2 implementation for both presets, V0 to V10, zones on and off (44 buffers, SHA-256). | RGBA byte attribute. | `Display.fs`, `LineShader.fs`. |
+| A34 | P3.5 | Look of box edges and light markers. | Box edges: ink at 40 %, 1 px, depth tested. Light marker: rectangle of the light type colour, brightness 35 % + 65 % · d, 2 cm under the emitting point; PENDANT gets a line to the ceiling; a locked light gets an ink outline. | – | `Derive.markers`, `Derive.edges`. |
+| A35 | P3.6 | Place of the exposure slider (P3 has no left panel yet). | Top bar, next to the Zones toggle. Moves to the tool options when the panels exist. | – | `GuiTopBar.fs`. |
+| A36 | P2.6 / P3.6 | "Blends the zone color at 35 % onto target texels in V0": before or after shading? | After shading: 65 % shaded colour + 35 % plain zone colour, so a zone stays visible where it is dark. Side effect: dark target areas look lighter than without zones (hall aisles: mean luma 79 with zones, 61 without). | Tint the base colour before shading. | `Display.packed`. |
+| A37 | P3.8 | Camera details. | Limits through the range fields of the scaffold controller (elevation 5° to 89°, distance 1 m to 3 room diagonals), set at every preset load together with the default pose (`OrbitState.pose`, no animation). Home and T animate. T keeps focus and distance. F moves the focus to the room centre at z = 1 m (nothing is selectable yet). The orbit speed of the scaffold (0.005 rad per pixel = 0.29°) is kept for "0.3° per pixel". | – | `Update.fs`, `OrbitController.fs`. |
+| A38 | P3.9 | Hover readout. | Computed on the CPU with `Pick.pick` from the Dom pointer position (no GPU pick), only while no button is down. Title of a room face is "room · floor" (object id and kind are the same word). The readout follows the pointer. | GPU pick buffer. | `View.fs`, `Panels.hoverTexel`. |
+| A39 | P3.12 | What the bench measures and how a dimming change is recomputed. | `#bench` = median over 10 steps of the time from the dimming message to the end of the next rendered frame; `data-compute` = median of the recompute alone. A change of dimming levels only goes through `Fields.redim` (new in `Fields.fs`): it updates the four sums for the changed lights and reuses the rest of `Fields.compute`. Checked against `Fields.compute`: after 2000 random dimming steps on the office the largest difference of E is 4e-12 lx and cause, status and removal counts are identical. | Full `Fields.compute` per step (measured: 137 ms per step in the browser, over the limit). | `Derive.refresh` (drop the `onlyDimming` case). |
+| A40 | P3.13 | Smoke cases beyond the table of P3. | `shell` is kept. Added `office-V6-top` and `hall-V1-top`: same URL as the base case, then key T (see O2 and the P3 report). The cases of the table are unchanged. | – | `tools/smoke.js`. |
+| A41 | P3.1 | Size of the server cache and the error codes. | Geometry: 4 entries. Columns per light: 256 MB, least recently used first. A body that is not a complete scene answers 400 (`Json.readState` raises `FormatException`; `tryQuery` also maps `InvalidOperationException`). More than MAX_OCCLUDERS boxes answers 400. | – | `SimCache.fs`, `QueryHandlers.fs`. |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -108,19 +134,20 @@
 | U1 | P2.11 | 2, shelf height | 2.2 m | 2.1 m | T12 (c) failed at 2.2 m: sole(SB1) = 42.25 lx, simulated gain 36.59 lx, limit 37.02 lx. Cause is the scene, not the code: the direct gain equals sole exactly (+42.24 lx), but the north face of SB1 reflects 14.8 lx onto the desk and the face of SA1 behind it only 6.5 lx, so the indirect part drops by 5.7 lx when SB1 goes. Knob 1 (PANEL flux 5500 to 8000) was scanned first: T12 (c) fails at every value, and 5500 breaks the Baseline and P3. | T12 PASS (sole 73.28, simulated 67.73, limit 64.95). All other rows of T13 unchanged (P1 still OCC with shelves on top). `Catalog.boxKinds`, kind `shelf`. |
 
 ## Fallbacks
+None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 ms with smooth colours.
 
 ## Findings for BINDINGS section 9
 | # | Assumption | Finding | Consequence |
 | --- | --- | --- | --- |
 | 1 | Render space is Z up. | TRUE. `OrbitState.create` sets `sky = V3d.OOI`; the coordinate cross draws Z (blue) upward. | Lightsim coordinates are used as render coordinates directly. |
-| 2 | Left-button orbit can be switched off per pointer-down. | TRUE with a small change. `OrbitController.getAttributes` emits `PointerDown` for every mouse button and `rotateButton = Button.Left`. The file belongs to the project. | In P3/P4 `getAttributes` stops emitting left-button downs itself; the tool pointer handler emits the left `PointerDown` only when the select tool went down on a room face or the background. |
+| 2 | Left-button orbit can be switched off per pointer-down. | TRUE with a small change. `OrbitController.getAttributes` emits `PointerDown` for every mouse button and `rotateButton = Button.Left`. The file belongs to the project. | In P3/P4 `getAttributes` stops emitting left-button downs itself; the tool pointer handler emits the left `PointerDown` only when the select tool went down on a room face or the background. P3: done so; verified in the browser (left drag orbits from the floor and from the background, not from a box). |
 | 3 | The field of view set in `View.fs` is vertical. | NOT RELIED ON. The scaffold calls `Frustum.perspective 90.0 near far aspect`; in Aardvark the first argument is the horizontal field of view (the scale bar of the scaffold treats it as vertical, which is inconsistent). | The frustum is built explicitly as a `Frustum` record from the vertical field of view 45°: `top = near·tan(22.5°)`, `right = top·aspect`. `Pick.fs` gets the same numbers. |
-| 4 | The scene graph of this build has a cull mode. | PROBABLY. `Aardvark.Dom.Core.dll` contains `SceneAttribute.CullMode` and `FrontFace`. Whether the WebGL backend honours it can only be seen in a browser. | P3 tries `Sg.CullMode`; if the screenshot shows both sides, fragment discard is used. |
-| 5 | A flat effect with vertex colors exists. | PARTLY. `Shader.flatColor` in `LineShader.fs` uses a uniform colour. `DefaultSurfaces.vertexColor` of Aardvark.Rendering exists. | P3 adds one small effect for the texel quads (vertex colour, optional single-sided discard). |
-| 6 | A per-vertex buffer can be replaced through an adaptive value without rebuilding its node. | TRUE. `meshSurface` binds `BufferView(aval<IBuffer>, typeof<...>)` with `cval<IBuffer>` contents that are swapped in `transact`; `Lines.render` does the same from an `aval` of segments. | Surface colours are an `aval<IBuffer>` mapped from the model field. |
-| 7 | A binary HTTP response can be read as a byte array on the client. | TRUE. `MeshData.fetch` uses `Http.client.GetByteArrayAsync`. For POST: `resp.Content.ReadAsByteArrayAsync()`. | Binary wire format as specified. |
-| 8 | Dom pointer handlers with pointer capture work on the main render control. | TRUE. `OrbitController.getAttributes` uses `Dom.OnPointerDown(..., pointerCapture = true)` on the main render control; `GuiPanes.cam2dAtts` does the same on the tiles. | Tool handlers are Dom pointer handlers. |
-| 9 | `GuiOverlays.colorLegend` accepts arbitrary stops and ticks. | PARTLY. Its JS renderer takes title, min, max, a list of evenly spaced colour stops and ticks with a position. Evenly spaced stops cannot draw sharp band edges. | P3 extends the renderer: a stop may carry an explicit offset. Banded legends pass two stops per band with equal offsets at the band edges. |
+| 4 | The scene graph of this build has a cull mode. | PROBABLY. `Aardvark.Dom.Core.dll` contains `SceneAttribute.CullMode` and `FrontFace`. Whether the WebGL backend honours it can only be seen in a browser. | P3 tries `Sg.CullMode`; if the screenshot shows both sides, fragment discard is used. P3: TRUE, with a surprise: `Sg.CullMode` works, but the winding is mirrored in the main framebuffer of this backend. With `FrontFace CounterClockwise` and quads that wind counter-clockwise seen from the normal side, `CullMode.Back` showed the outside of the room; `CullMode.Front` is correct. No fragment discard needed. |
+| 5 | A flat effect with vertex colors exists. | PARTLY. `Shader.flatColor` in `LineShader.fs` uses a uniform colour. `DefaultSurfaces.vertexColor` of Aardvark.Rendering exists. | P3 adds one small effect for the texel quads (vertex colour, optional single-sided discard). P3: effect `Surface` in `LineShader.fs` (packed colour attribute, see A33). |
+| 6 | A per-vertex buffer can be replaced through an adaptive value without rebuilding its node. | TRUE. `meshSurface` binds `BufferView(aval<IBuffer>, typeof<...>)` with `cval<IBuffer>` contents that are swapped in `transact`; `Lines.render` does the same from an `aval` of segments. | Surface colours are an `aval<IBuffer>` mapped from the model field. P3: verified, a dimming step re-uploads only the colour buffer. |
+| 7 | A binary HTTP response can be read as a byte array on the client. | TRUE. `MeshData.fetch` uses `Http.client.GetByteArrayAsync`. For POST: `resp.Content.ReadAsByteArrayAsync()`. | Binary wire format as specified. P3: verified with the 6.5 MB response of the office. |
+| 8 | Dom pointer handlers with pointer capture work on the main render control. | TRUE. `OrbitController.getAttributes` uses `Dom.OnPointerDown(..., pointerCapture = true)` on the main render control; `GuiPanes.cam2dAtts` does the same on the tiles. | Tool handlers are Dom pointer handlers. P3: verified. Two Dom handlers of the same event on one element both fire. |
+| 9 | `GuiOverlays.colorLegend` accepts arbitrary stops and ticks. | PARTLY. Its JS renderer takes title, min, max, a list of evenly spaced colour stops and ticks with a position. Evenly spaced stops cannot draw sharp band edges. | P3 extends the renderer: a stop may carry an explicit offset. Banded legends pass two stops per band with equal offsets at the band edges. P3: the renderer was rewritten (title with unit, class list, stops with explicit offsets, ticks). |
 | 10 | The client project can reference a plain `net8.0` F# library. | TRUE (verified by the build in P0 task 3). FSharp.Core comes through Paket, see A2. | Project reference. |
 | 11 | URL parameters can be read at start. | TRUE. `Program.fs` uses `Window.Location.GetQuery()`; `ApiConfig.urlDataset` parses `Window.Location.Href`. | URL parameters as specified. |
 | 12 | puppeteer is installed for `precompile.js`. | FALSE. `precompileShaders.sh` runs `npm install puppeteer` into a temporary folder each time. Chrome builds exist in `~/.cache/puppeteer` and Google Chrome is installed. Node v22 is present. | `puppeteer-core` is installed under `tools/` (A4). |
@@ -130,10 +157,11 @@
 | # | Where | Symptom | Attempts | Suspected cause | Reduction | Effect on later prompts |
 | --- | --- | --- | --- | --- | --- | --- |
 | O1 | P2.10, T13 row P4 | After "Optimize dimming" on the office preset the power rises (1264 W → 1359 W) and the six lights nearest to P4 drop only from 6.00 to 5.56 (expected: at most 4.50, power lower). Fulfilment rises 0.875 → 0.927. The first two conditions of row P4 hold (fulfilment 217 %, overshoot > 0). All other rows of T13 pass. | The three knobs of SPEC 11.3 that touch the office, one at a time: (1) PANEL flux 5500, 6000, 7000, 7500, 8000: P4 fails at every value (sum of d 5.6 to 6.0, power 1360 to 1380 W). (2) Shelf height 2.0 to 2.6: fails at every value. (3) Planted dimming level 0.30 to 0.50: fails at every value, the result of the optimizer does not change. Knob 4 (HIGHBAY) does not touch the office. | The algorithm of SPEC 6.6, implemented as written, cannot lower the power in this scene. Step 1 gives a texel with Emax just above its target the full target, and one with Emax just below it 0.9 · Emax. The desks next to the planted cases P1 and P2 (D-K5-01, D-K5-11, D-K6-00, D-K6-01) have Emax from about 370 to above 500 lx, so some of their texels are reachable with a margin of a fraction of a lux. Every light contributes a few lux to these texels (direct or by the bounce), so the repair step scales all lights back to about 100 % and the polish step has no slack. After the run only two texels are binding, one on D-K5-01 and one on D-K6-00. Check: with these four desk tops taken out of the zone, the same code gives 1264 W → 1079 W and 6.00 → 2.91. T10 (brute force comparison) passes, so the optimizer itself is correct. | None. The optimizer stays exactly as specified. Not changed: thresholds, formulas, algorithm (SPEC 11.3 rule 1). A possible fix for a human to decide: make step 1 continuous, T' = min(Tgt, UNREACHABLE_KEEP · Emax). | P7 (Cost tab, `#btn-optimize`, smoke case `office-optimize`): the button works, but on the untouched office preset the result line shows a higher power. After fixing the planted errors (for example adding the missing light of P2) the optimizer saves power. T13 stays FAIL in every later self-test run. |
+| O2 | P3 verification 5, screenshot `office-V6` | "Desk tops of cluster K5 red" is not visible in `out/smoke-office-V6.png`. K1 yellow, east desks of K6 purple and the other desk tops green are visible. | (1) Checked the data: D-K5-00 and D-K5-10 are OCC on all 78 texels of their tops, D-K5-01 and D-K5-11 on 26 of 78, so the colours are right. (2) Checked the camera against SPEC 7.2: position = f + dist · (cos el · cos az, cos el · sin az, sin el) with az = −60°, el = 40° is what the client uses (T16 passes with the same numbers). (3) Checked the tuning knob that touches the shelves: at shelf height 2.0 m the red rows are still hidden. | The default camera of SPEC 7.2 looks from the south-east at 40° elevation; the double shelf row (y 7.8 to 8.6, 2.1 m high) stands directly south of K5 (y 8.7 to 10.3) and hides the desk tops up to about y = 10.0. Only a green strip at the north-east corner of K5 is visible. The checklist and the scene contradict each other; no code error. | Added smoke case `office-V6-top` (key T after load): the top view shows the K5 tops red next to the shelves and green further north. Default camera and preset are unchanged. | None. A human may want another default azimuth (for example +120°, from the north-west) so that the planted case P1 is visible at start. |
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 00:07, exit code 1 (T13 FAIL)
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 00:52, exit code 1 (T13 FAIL)
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -151,17 +179,27 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=55.5 ms (budget 3000); one light=1.5 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.7 ms (budget 2000); fields+colors after dimming=3.2 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=55.7 ms (budget 3000); one light=1.6 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=99.9 ms (budget 2000); fields+colors after dimming=2.6 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=55 ms hall=37 ms
+TIMING Sim.buildAll office=58 ms hall=45 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
 ### Last smoke test
+`sh tools/smoke-run.sh`, 2026-12-17 01:02, exit code 0
 ```
 shell PASS
-SUMMARY passed=1 failed=0
+office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-V1 PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-V2 PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-V6 PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
+hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
+hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
+hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
+office-bench PASS bench=60.7ms (recompute alone 51.5ms) #status-power="1264 W" #status-fulfilment="87 %"
+SUMMARY passed=10 failed=0
 ```
 
 ## Prompt reports
@@ -191,6 +229,25 @@ SUMMARY passed=1 failed=0
 - Assumptions: A19 to A30. Deviations: D1 (compile order), D2 (tolerance of "met").
 - Tuning: U1 (shelf height 2.1 m).
 - Open problems: O1 (T13 row P4, optimizer result on the office preset).
+
+### P3 Server API and viewer: DONE WITH OPEN PROBLEMS
+- Tasks done: 1 to 13.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026. (2) self-test: 19 PASS, T13 FAIL (O1, unchanged), no new failure. (3) `POST /api/sim/columns` with the office scene: HTTP 200, `LSIM`, version 1, N = 21610, L = 25, 6,483,244 bytes = expected length; first request 0.349 s, second 0.068 s, both byte-identical; `{}` and an incomplete scene answer 400. (4) smoke: 10 of 10 PASS; bench 60.7 ms (recompute alone 51.5 ms), limit 100 ms, no fallback. (5), (6) screenshots, see below.
+- Screenshots (all opened):
+  - `office-V0`: room seen from outside, near walls and ceiling not drawn; floor, 24 desks in 6 clusters (K5 mostly hidden behind the shelves), meeting table, double shelf row, two columns; corridor zone orange, desk tops blue-grey, table top green (zone blend); 21 panel markers (yellow, the dimmed ones darker), 4 blue pendant markers with lines to the ceiling; box edges; top bar, status bar (1264 W, 87 %, 25 lights, 3400 EUR), scale bar, orientation indicator. OK.
+  - `office-V1`: banded colours on all surfaces, legend "Illuminance [lx]" bottom left with the breakpoints 0, 50, 100, 200, 300, 500, 750, 1000, 1500. OK.
+  - `office-V2`: diverging map on the target texels (corridor and most desk tops blue, K1 red, K6 east red to white), everything else grey; legend "Fulfilment [%]" 50 to 150. OK.
+  - `office-V6`: K1 yellow, east desks of K6 purple, the other visible desk tops, the table and the corridor green; legend with the five classes. NOT VISIBLE: K5 red, hidden behind the shelf rows (O2).
+  - `office-V6-top` (added): K5 red next to the shelves, K1 yellow, K6 east purple, the rest green. OK.
+  - `hall-V0`: four racks, workbench (orange top), machine; green high-bay markers. Aisle floors against rack tops: darker on average (mean luma 79 against 84; 61 against 84 with zones off), but only slightly, because the zone blend lifts the aisle floors (A36); the rack tops under the lights are clearly brighter, the rack tops between the lights are darker than the aisle floors. Counted as visible, marginal.
+  - `hall-V1`: most of the aisle floors is hidden by the racks; the visible parts are in the bands 100 to 300 lx and, in the aisle between R3 and R4, 0 to 100 lx; the open floor is 300 to 750 lx. Aisle floor texels: 20 % in 0 to 50 lx, 4 % in 50 to 100, 8 % in 100 to 200, 50 % in 200 to 300, 18 % in 300 to 500. Counted as visible.
+  - `hall-V1-top` (added): the middle of each of the three aisles is in the lowest band (0 to 50 lx), the aisle ends 200 to 500 lx.
+  - `office-bench`: as `office-V0`, the first light dimmed.
+- Verified by hand in the browser (puppeteer probes, not part of the smoke test): hover readout on table top, column top (covered), shelf side, floor, light marker, background; mode menu and keys 0, 1, 2, 6; left drag orbits from floor and background and not from a box; right drag orbits; wheel zooms; double-click fly-to; Home, T, F; legend editor (kind, max, invalid input reverts, min above max reverts, colour map, Reset, Escape; categorical legend not editable); Zones toggle; exposure slider; preset menu to Hall. Event to visible change: 8 to 120 ms.
+- NOT VERIFIED: the pictures of V3, V4, V5, V8, V9; the grey rule of V7 and V10; touch input; hi-dpi.
+- Assumptions: A31 to A41. Deviations: none. Fallbacks: none.
+- Findings: rows 2, 4, 5, 6, 7, 8, 9 of "Findings for BINDINGS section 9" updated (cull mode: winding mirrored, `CullMode.Front`).
+- Open problems: O1 (unchanged), O2 (K5 hidden in the `office-V6` screenshot).
 
 ## Log
 - 2026-12-16 23:24 P0.1 START baseline: `dotnet tool restore`, `dotnet paket restore`
@@ -237,3 +294,26 @@ SUMMARY passed=1 failed=0
 - 2026-12-17 00:09 TEST client type check: 0 errors
 - 2026-12-17 00:10 P2 PROBLEM O1 recorded: T13 row P4 stays FAIL, optimizer unchanged
 - 2026-12-17 00:12 P2 DONE WITH OPEN PROBLEMS
+- 2026-12-17 00:13 P2 COMMIT 0bbc338 "P2: Core B"
+- 2026-12-17 00:13 P3 START preconditions: P2 is DONE WITH OPEN PROBLEMS, self-test 19 PASS / T13 FAIL (O1)
+- 2026-12-17 00:20 P3.1 START server: cache, columns endpoint, --dump-preset
+- 2026-12-17 00:34 P3.1 DONE server build 0 errors. Checked with curl against the built server: `--dump-preset office` (25 lights, 33 boxes) wrapped as `{scene, lights:null}` -> HTTP 200, starts with `LSIM`, version 1, N=21610, L=25, length 6483244 = expected 16 + sum(4 + idLength + 12 N); first request 0.349 s, second identical request 0.068 s, responses byte-identical; body `{}` and an incomplete scene -> HTTP 400.
+- 2026-12-17 00:34 P3.1 NOTE `Json.readState` now raises FormatException for a wrong version / missing view (was a generic failure -> would have been HTTP 500); `tryQuery` maps InvalidOperationException (wrong JSON value kind) to 400 as well.
+- 2026-12-17 00:34 P3.2 START client query wrapper
+- 2026-12-17 00:36 P3.2 DONE `Query.columns`; P3.3 DONE model fields, adaptify OK; P3.4 DONE start sequence (client type check 0 errors)
+- 2026-12-17 00:40 P3.5 DONE surface node, box edges, light markers; P3.6 to P3.13 coded (full build 0 errors)
+- 2026-12-17 00:41 SMOKE office-V0 PASS
+- 2026-12-17 00:42 P3.5 ATTEMPT 1 screenshot shows the room from outside with all walls drawn (`CullMode.Back`). ATTEMPT 2 `CullMode.Front`: correct. Winding is mirrored in this backend (finding 4)
+- 2026-12-17 00:44 P3 PROBLEM every message takes about 400 ms from the event to the DOM change with a scene loaded (26 to 66 ms without). Reducer itself 0 to 3 ms; two blocks of about 185 ms around it
+- 2026-12-17 00:46 P3 CAUSE structural equality of the `cval`s that hold `Sim` and the payload records. FIX `Sim` non-adaptive, payload records `[<ReferenceEquality>]`, camera update returns the same model when nothing changed. Measured after the fix: hover 15 to 88 ms, key 8 to 120 ms (A31)
+- 2026-12-17 00:47 SMOKE 7 of 8 PASS; office-bench FAIL 137.2 ms (recompute alone 127.5 ms)
+- 2026-12-17 00:48 P3.12 profile in the browser: `Fields.compute` 76 ms, `Display.colors` 45 ms, packing 7 ms per step
+- 2026-12-17 00:49 P3.12 ATTEMPT 1 `Fields.redim` (incremental update for dimming changes): 23 ms. Checked against `Fields.compute` (max difference 4e-12 lx after 2000 steps). Bench 87.4 ms
+- 2026-12-17 00:51 P3.12 ATTEMPT 2 `Display.packed` writes packed colours directly and packs a corner once: 27 ms (was 45 + 7). `Display.colors` byte-identical to before (44 buffers). Bench 62.2 ms office V0, 54.7 ms office V1, 70.0 ms hall V0
+- 2026-12-17 00:52 P3 interaction probes in the browser: all listed interactions OK (see prompt report). Light marker line now only for PENDANT (panels showed a 5 cm tick)
+- 2026-12-17 00:52 TEST server build and client type check 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1)
+- 2026-12-17 00:56 SMOKE 8 of 8 PASS, bench 61.4 ms
+- 2026-12-17 00:58 P3 PROBLEM O2: `office-V6` screenshot cannot show the K5 desk tops (hidden by the shelf rows from the default camera). Data and camera checked, no code error. Added case `office-V6-top`
+- 2026-12-17 01:00 P3 hall screenshots measured: aisle floors against rack tops in V0, band histogram in V1. Added case `hall-V1-top`
+- 2026-12-17 01:02 SMOKE 10 of 10 PASS, bench 60.7 ms
+- 2026-12-17 01:06 P3 ASSUME A31 to A41 recorded; P3 DONE WITH OPEN PROBLEMS

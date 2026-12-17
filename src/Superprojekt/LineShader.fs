@@ -20,6 +20,30 @@ module Shader =
     let flatColor (_v : Effects.Vertex) =
         fragment { return uniform.FlatColor }
 
+// Texel quads and light markers: a position and one packed colour per vertex (Display.packed).
+module Surface =
+    open FShade
+
+    type Vertex = {
+        [<Position>]               pos    : V4f
+        [<Semantic("TexelColor")>] packed : float32
+        [<Color>]                  col    : V4f
+    }
+
+    let vertex (v : Vertex) =
+        vertex {
+            let b = floor (v.packed / 65536.0f)
+            let g = floor ((v.packed - b * 65536.0f) / 256.0f)
+            let r = v.packed - b * 65536.0f - g * 256.0f
+            return
+                { v with
+                    pos = uniform.ModelViewProjTrafo * V4f(v.pos.XYZ, 1.0f)
+                    col = V4f(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f) }
+        }
+
+    let fragment (v : Vertex) =
+        fragment { return v.col }
+
 module Lines =
     open Aardvark.Dom
     open FSharp.Data.Adaptive

@@ -101,11 +101,10 @@ module Fields =
         elif e <= tgt * (1.0 + BINDING_TOL) then 1
         else 2
 
-    // `cols` and `stats` are aligned with s.Lights.
-    let compute (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) : Fields =
+    // The sums over the lights: Edir, Eind, Gocc, C.
+    let private accumulate (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (p : float[]) =
         let n = l.N
         let nl = cols.Length
-        let p = lightPowers s
         let edir = Array.zeroCreate<float> n
         let eind = Array.zeroCreate<float> n
         let gocc = Array.zeroCreate<float> n
@@ -126,6 +125,13 @@ module Fields =
             elif k > 0.0 then
                 for i in 0 .. n - 1 do
                     c.[i] <- c.[i] + k * float adir.[i]
+        edir, eind, gocc, c
+
+    // Everything that is per texel, per zone or per light once the sums exist.
+    let private finish (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (p : float[])
+                       (edir : float[]) (eind : float[]) (gocc : float[]) (c : float[]) : Fields =
+        let n = l.N
+        let nl = cols.Length
         let e = Array.zeroCreate<float> n
         let gdim = Array.zeroCreate<float> n
         let gboth = Array.zeroCreate<float> n
@@ -229,6 +235,36 @@ module Fields =
           Zones = zones
           Fulfilment = (if areaAll > 0.0 then Array.sum zMet / areaAll else 1.0)
           WorstZone = worst }
+
+    // `cols` and `stats` are aligned with s.Lights.
+    let compute (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) : Fields =
+        let p = lightPowers s
+        let edir, eind, gocc, c = accumulate s l cols stats p
+        finish s l cols stats p edir eind gocc c
+
+    // The fields of `s` from the fields `f` of `before`, for two scenes that
+    // differ only in dimming levels: O(texels) per changed light instead of
+    // O(texels × lights). Equal to `compute` up to rounding.
+    let redim (before : SceneState) (f : Fields) (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) : Fields =
+        let p = lightPowers s
+        let edir = Array.copy f.Edir
+        let eind = Array.copy f.Eind
+        let gocc = Array.copy f.Gocc
+        let c = Array.copy f.C
+        for j in 0 .. cols.Length - 1 do
+            let dd = s.Lights.[j].D - before.Lights.[j].D
+            let dk = if stats.S.[j] > 0.0 then (p.[j] - f.P.[j]) / stats.S.[j] else 0.0
+            if dd <> 0.0 || dk <> 0.0 then
+                let adir = cols.[j].Adir
+                let aind = cols.[j].Aind
+                let blk = cols.[j].Blk
+                for i in 0 .. l.N - 1 do
+                    let a = float adir.[i]
+                    edir.[i] <- edir.[i] + dd * a
+                    eind.[i] <- eind.[i] + dd * float aind.[i]
+                    gocc.[i] <- gocc.[i] + dd * float blk.[i]
+                    c.[i] <- c.[i] + dk * a
+        finish s l cols stats p edir eind gocc c
 
     // Share of the allocated power of one light that lands on the texels
     // selected by `keep` (texel index).

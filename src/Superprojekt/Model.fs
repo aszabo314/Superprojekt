@@ -5,17 +5,111 @@ open Aardvark.Base
 open FSharp.Data.Adaptive // re-open after Aardvark.Base so HashSet resolves to the adaptive one
 open Adaptify
 open Aardvark.Dom
+open Lightsim
+
+// Adaptify keeps a record-typed field in a cval, and a cval compares old and
+// new value structurally on every model update. Payload records are therefore
+// reference types by equality as well: one pointer comparison instead of a walk
+// over every array.
+
+// 4 vertices per texel in the corner order of Layout.quads. Count = number of indices to draw.
+[<ReferenceEquality>]
+type SurfaceGeo = { Positions : float32[]; Indices : int[]; Count : int }
+
+// Colors: one packed float per vertex (Display.packed).
+[<ReferenceEquality>]
+type MarkerGeo = { Positions : float32[]; Colors : float32[]; Indices : int[]; Count : int }
+
+type HoverTarget =
+    | NoHover
+    | TexelHover of int
+    | LightHover of string
+
+// What the reducer keeps between messages to recompute only what changed.
+[<ReferenceEquality>]
+type Derived =
+    { Cols : Columns[]            // aligned with Lights
+      Lights : Light[]
+      Stats : ColStats
+      Fields : Fields
+      FieldScene : SceneState     // scene of the last fields computation
+      ColorScene : SceneState }   // scene of the last colour computation
 
 [<ModelType>]
 type Model =
     {
         Camera : OrbitState
         Toast  : string option
+
+        Scene : SceneState
+        // Mirrors of Scene.View, so that the GUI does not depend on the whole scene.
+        ViewSettings : ViewSettings
+        Legend : LegendInfo
+
+        // Megabytes of columns: non-adaptive, so that no cval ever compares it.
+        [<NonAdaptive>]
+        Sim  : ClientSim option
+        Busy : bool
+        Hover : HoverVM option
+
+        SurfaceGeo    : SurfaceGeo
+        SurfaceColors : float32[]
+        MarkerGeo     : MarkerGeo
+        EdgeLines     : (V3d * V3d * V4d * float)[]
+        MarkerLines   : (V3d * V3d * V4d * float)[]
+
+        StatusVM    : StatusVM
+        RecomputeMs : float
+
+        LegendEditorOpen : bool
+        // Bumped when a legend edit is rejected: the editor fields re-read the model.
+        LegendRev : int
+
+        // bench=1 result in ms: median to the frame, median of the recompute alone.
+        Bench : (string * string) option
+
+        [<NonAdaptive>]
+        GeoKey : string
+        [<NonAdaptive>]
+        SimGeoKey : string
+        [<NonAdaptive>]
+        Derived : Derived option
+        [<NonAdaptive>]
+        HoverTarget : HoverTarget
     }
 
 module Model =
     let initial =
+        let scene = Presets.office ()
         {
             Camera = OrbitState.create V3d.Zero 1.0 0.3 3.0 Button.Left Button.Middle
             Toast  = None
+
+            Scene = scene
+            ViewSettings = scene.View
+            Legend = Display.legendInfo scene
+
+            Sim  = None
+            Busy = false
+            Hover = None
+
+            // Never zero-length: the backend rejects empty buffers.
+            SurfaceGeo    = { Positions = Array.zeroCreate 3; Indices = [| 0 |]; Count = 0 }
+            SurfaceColors = [| 0.0f |]
+            MarkerGeo     = { Positions = Array.zeroCreate 3; Colors = [| 0.0f |]; Indices = [| 0 |]; Count = 0 }
+            EdgeLines     = [||]
+            MarkerLines   = [||]
+
+            StatusVM    = { Power = ""; Fulfilment = ""; Lights = ""; Investment = ""; Scenario = "" }
+            RecomputeMs = 0.0
+
+            LegendEditorOpen = false
+            LegendRev = 0
+
+            Bench = None
+
+            GeoKey = ""
+            SimGeoKey = ""
+            Derived = None
+            HoverTarget = NoHover
         }

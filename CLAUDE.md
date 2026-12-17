@@ -23,6 +23,8 @@ A throwaway lighting-design demonstrator (shadow explanation, cost of upkeep, ed
 | Self-test | `dotnet run --project src/Superserver -- --selftest` |
 | Run the application | `dotnet run --project src/Superserver`, then `http://localhost:8002` |
 | Browser smoke test, server running | `node tools/smoke.js` (once: `npm install` in `tools/`) |
+| Browser smoke test, starts and stops the built server itself | `sh tools/smoke-run.sh [case ...]` |
+| Scene JSON of a preset | `dotnet run --project src/Superserver -- --dump-preset office` |
 
 ## Style
 
@@ -43,11 +45,19 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - Debounce and generation state (cancellation sources, counters, timers) lives at module level in `UpdateHelpers`, never in the model. `showToast` is the template.
 - Server traffic starts from `UpdateHelpers` or from a view-side event handler, and lands as a message.
 - Purely presentational, non-persistent layout state stays in the DOM, not in the model.
+- **Derived data has one place**: `Derive.refresh old new` runs after every message that changed the model and recomputes only the stages whose inputs changed (reference comparisons): columns alignment → fields → status → colours → markers → hover. Its cache is the non-adaptive `Model.Derived`. A new derived value gets a stage there, not an `aval` in the view.
+- `Scene` is the source of truth and may be ahead of `Sim` (columns request in flight); nothing derived is recomputed until `SimGeoKey` matches the scene again.
+- GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
+- **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
 
 ## Render pipeline
 
 One forward pass into the main framebuffer. `passZero`: surfaces. `passOne`: coordinate cross, axis labels, the orbit-centre cue, overlay lines (`DepthTest.None`). `passTwo` is the deterministic layer above `passOne` (within one pass the order is arbitrary) — use it for a core that must sit over its own outline copies. The main frustum is vertical fov 45°, near 0.1 m, far 500 m, set in View.fs; anything that projects into the main view from the DOM side must use the same frustum.
+
+The room is drawn single-sided so that the near walls and the ceiling vanish. **The winding is mirrored in the main framebuffer of this backend**: with counter-clockwise quads and `Sg.FrontFace CounterClockwise`, the faces seen from behind are removed by `Sg.CullMode CullMode.Front`.
+
+Texel colours are one float32 per vertex (`Display.packed`: r + 256 g + 65536 b), unpacked in the `Surface` vertex shader. A recolour replaces that one buffer; positions and indices change only with the geometry.
 
 ### `Sg.DepthMask` is forbidden
 
@@ -67,8 +77,11 @@ Buggy in this Aardvark/Aardworx WebGL build — it silently breaks the depth pip
 - `Sg.OnTap` / `OnDoubleTap` / `OnPointerMove` **fire on background misses too** — every handler that builds state from the hit must gate: `if e.Location.Depth < 0.9999 then Some e.WorldPosition else None`.
 - **Every node without `Sg.NoEvents` writes the GPU pick buffer.** Overlay/composite geometry — especially fullscreen quads — must set `Sg.NoEvents` or it hijacks every pick.
 - **Sg pointer events do NOT fire reliably in secondary render controls** — use Dom pointer handlers there.
+- **Hover and tool picking run on the CPU** (`Pick.pick` with the orbit state converted to a `Lightsim.Camera`, CSS px → NDC), from Dom pointer handlers. The GPU pick buffer is used only for the double-click fly-to.
 
 ## Adaptive performance (critical)
+
+**A model field must be cheap to compare.** Adaptify keeps a record-typed field in a `cval`, and a `cval` compares old and new value *structurally* on every model update — megabytes of arrays inside a field cost hundreds of milliseconds per message, hover included. Large payloads are either `[<NonAdaptive>]` (`Sim`) or records marked `[<ReferenceEquality>]` (`SurfaceGeo`, `MarkerGeo`); array-typed fields are compared by reference already.
 
 In the scene graph, **never depend on an entire record when you only need some fields**. The model replaces whole records on every update, so an `AVal.map` over a full record fires on *any* field change. Project individual fields into separate `aval`s early and build the dependency graph from those:
 
@@ -101,7 +114,8 @@ Patterns to maintain:
 
 ## Server
 
-- The server is stateless per request apart from bounded caches.
+- The server is stateless per request apart from bounded caches (`SimCache`: geometry by `Sim.geometryKey`, columns per light by `Sim.lightKey`, least recently used first; a value is computed once, outside the lock).
+- A malformed or incomplete scene must surface as `FormatException`, `KeyNotFoundException` or `InvalidOperationException` so that `tryQuery` answers 400.
 - `QueryHandlers.tryQuery` is the one error shell: malformed body → 400, missing item → 404, anything else → 500. Wrap every new query handler in it.
 - For queries that scale with scene size: batch instead of issuing per-item requests, parallelise the inner loop on the server (`Parallel.For`, every iteration writes only its own slots), and debounce user-driven triggers with a generation counter — at most one fetch in flight per invalidation.
 - Endpoints without consumers get deleted; don't add one without a consumer.
@@ -130,6 +144,8 @@ Panels.fs            view models: status, hover, Explain, Cost, Suggestions, Sce
 SelfTest.fs          T1 to T20                                                            (server only)
 ```
 
+A change of dimming levels alone goes through `Fields.redim` (O(texels) per changed light, equal to `Fields.compute` up to rounding); `Derive.refresh` picks it when only `D`/`Locked` differ.
+
 Zones are referenced by index in memory (`Fields.Zone`, `Box.FaceZones`, `RoomPaint`) and by id in JSON. "Target met" is `Fields.met` everywhere (relative tolerance `MET_TOL`).
 
 ## Client compile order (`Superprojekt.fsproj`)
@@ -140,14 +156,15 @@ Query.fs               server query wrappers (Async)
 CameraModel.fs / .g.fs OrbitState [<ModelType>]
 OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark library one)
 Model.fs / .g.fs       Model
-LineShader.fs          RenderPass, flat colour + pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
-Primitives.fs          widgets, showWhen, observedRender, mark ink
+LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
+Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
+Derive.fs              scene + columns → buffers, colours, markers, status, hover (called by the reducer)
 Messages.fs            Message DU
-UpdateHelpers.fs       module-level debounce state, toast, the #loading-done marker
+UpdateHelpers.fs       module-level debounce state, toast, the #loading-done marker, columns request, Bench
 Update.fs              the reducer
-SceneGraph.fs          scene composition + coordinate cross + labels + orbit cue
-GuiTopBar.fs           top bar
-GuiOverlays.fs         toast, scale bar, legend, orientation indicator
+SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
+GuiTopBar.fs           top bar: preset menu, display mode menu, zones toggle, exposure
+GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs
 ```
@@ -155,7 +172,8 @@ ShaderCache.fs / Program.fs
 ## Server compile order (`Superserver.fsproj`)
 
 ```
-QueryHandlers.fs     the error shell
+SimCache.fs          bounded caches for geometry data and per-light columns
+QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns
 Handlers.fs          routing
 Program.fs           ASP.NET startup, --selftest switch
 ```

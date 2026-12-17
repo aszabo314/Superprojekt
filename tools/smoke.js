@@ -4,8 +4,20 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const status = ['#status-power', '#status-fulfilment'];
 const cases = [
   { name: 'shell', params: '' },
+  { name: 'office-V0', params: 'preset=office&mode=V0', read: status },
+  { name: 'office-V1', params: 'preset=office&mode=V1', read: status },
+  { name: 'office-V2', params: 'preset=office&mode=V2', read: status },
+  { name: 'office-V6', params: 'preset=office&mode=V6', read: status },
+  // The shelf rows hide the desk tops of cluster K5 from the default camera.
+  { name: 'office-V6-top', params: 'preset=office&mode=V6', keys: ['t'], read: status },
+  { name: 'hall-V0', params: 'preset=hall&mode=V0', read: status },
+  { name: 'hall-V1', params: 'preset=hall&mode=V1', read: status },
+  // The racks hide most of the aisle floors from the default camera.
+  { name: 'hall-V1-top', params: 'preset=hall&mode=V1', keys: ['t'], read: status },
+  { name: 'office-bench', params: 'preset=office&bench=1', read: status },
 ];
 
 function findBrowser() {
@@ -60,13 +72,18 @@ async function runCase(browser, baseUrl, c, outDir) {
     }, { timeout: 180000 });
     if (c.waitFor) await page.waitForFunction(c.waitFor, { timeout: 180000 });
     await new Promise(r => setTimeout(r, c.settle || 1500));
+    if (c.keys) {
+      for (const k of c.keys) await page.keyboard.press(k);
+      await new Promise(r => setTimeout(r, 1500));
+    }
     if (/(^|&)bench=1/.test(c.params)) {
       await page.waitForFunction(() => {
         const b = document.querySelector('#bench');
         return b !== null && b.textContent.trim() !== '';
       }, { timeout: 180000 });
       const ms = parseFloat(await page.$eval('#bench', e => e.textContent));
-      detail = 'bench=' + ms + 'ms';
+      const compute = await page.$eval('#bench', e => e.getAttribute('data-compute'));
+      detail = 'bench=' + ms + 'ms (recompute alone ' + compute + 'ms)';
       if (!(ms <= 100)) problems.push('bench ' + ms + ' ms exceeds 100 ms');
     }
     if (c.read) {

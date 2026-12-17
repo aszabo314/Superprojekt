@@ -123,6 +123,61 @@ module SceneGraph =
             @ labelNodes yColor V3d.OIO V3d.IOO textTrafoY
             @ labelNodes zColor V3d.OOI V3d.IOO textTrafoZ)
 
+    let private packedAttributes (positions : aval<IBuffer>) (colors : aval<IBuffer>) =
+        HashMap.ofList [
+            string DefaultSemantic.Positions, BufferView(positions, typeof<V3f>)
+            "TexelColor",                     BufferView(colors, typeof<float32>)
+        ]
+
+    // All texel quads in one node; buffers are replaced, the node never is.
+    // The only node that writes the pick buffer.
+    let private surface (model : AdaptiveModel) =
+        let positions = model.SurfaceGeo |> AVal.map (fun g -> ArrayBuffer g.Positions :> IBuffer)
+        let indices   = model.SurfaceGeo |> AVal.map (fun g -> ArrayBuffer g.Indices :> IBuffer)
+        let count     = model.SurfaceGeo |> AVal.map (fun g -> g.Count)
+        let colors    = model.SurfaceColors |> AVal.map (fun c -> ArrayBuffer c :> IBuffer)
+        sg {
+            Sg.Active (count |> AVal.map (fun n -> n > 0))
+            Sg.Pass RenderPass.passZero
+            Sg.Shader { Surface.vertex; Surface.fragment }
+            // Single-sided. Layout.quads winds counter-clockwise seen from the
+            // normal side, and this WebGL backend renders the main framebuffer
+            // with mirrored winding: culling "Front" is what removes the faces
+            // seen from behind.
+            Sg.CullMode CullMode.Front
+            Sg.FrontFace WindingOrder.CounterClockwise
+            Sg.VertexAttributes(packedAttributes positions colors)
+            Sg.Index(BufferView(indices, typeof<int>))
+            Sg.Render count
+        }
+
+    let private lightMarkers (model : AdaptiveModel) =
+        let positions = model.MarkerGeo |> AVal.map (fun g -> ArrayBuffer g.Positions :> IBuffer)
+        let colors    = model.MarkerGeo |> AVal.map (fun g -> ArrayBuffer g.Colors :> IBuffer)
+        let indices   = model.MarkerGeo |> AVal.map (fun g -> ArrayBuffer g.Indices :> IBuffer)
+        let count     = model.MarkerGeo |> AVal.map (fun g -> g.Count)
+        sg {
+            Sg.Active (count |> AVal.map (fun n -> n > 0))
+            Sg.NoEvents
+            Sg.Pass RenderPass.passZero
+            Sg.Shader { Surface.vertex; Surface.fragment }
+            Sg.CullMode CullMode.None
+            Sg.VertexAttributes(packedAttributes positions colors)
+            Sg.Index(BufferView(indices, typeof<int>))
+            Sg.Render count
+        }
+
+    // Box edges, pendant lines, lock outlines. passOne, so that the blended
+    // lines are drawn over surfaces that already exist in the framebuffer.
+    let private depthTestedLines (model : AdaptiveModel) =
+        sg {
+            Sg.Pass RenderPass.passOne
+            Sg.DepthTest (AVal.constant DepthTest.LessOrEqual)
+            Sg.BlendMode (AVal.constant BlendMode.Blend)
+            Lines.render model.EdgeLines
+            Lines.render model.MarkerLines
+        }
+
     let build
         (env : Env<Message>)
         (info : Aardvark.Dom.RenderControlInfo)
@@ -190,6 +245,9 @@ module SceneGraph =
                 Sg.DepthTest (AVal.constant DepthTest.LessOrEqual)
                 Sg.BlendMode (AVal.constant BlendMode.Blend)
                 Sg.Uniform("ViewportSize", info.ViewportSize)
+                surface model
+                lightMarkers model
+                depthTestedLines model
                 cross
                 orbitCue
                 labels

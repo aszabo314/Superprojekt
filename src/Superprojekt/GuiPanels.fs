@@ -459,6 +459,166 @@ module GuiPanels =
             }
         }
 
+    // Rows by position: the nodes stay and only their texts follow the view
+    // model, so a recompute replaces no element. `count` must change only
+    // with the number of rows.
+    let private rowsByIndex (count : aval<int>) (row : int -> DomNode) =
+        count |> AVal.map (fun n -> IndexList.ofList [ 0 .. n - 1 ]) |> AList.ofAVal |> AList.map row
+
+    let private cost (env : Env<Message>) (model : AdaptiveModel) =
+        let vm = model.CostVM
+        let get (f : CostVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let width (share : aval<float>) = share |> AVal.map (fun x -> Some (Style [Width (pct x 1.0)]))
+        let busy = model.Optimizing
+        let disabledWhile (flag : aval<bool>) = flag |> AVal.map (fun on -> if on then Some (Attribute("disabled", "disabled")) else None)
+
+        let splitPart (k : int) (f : CostVM -> SplitPart[]) = get (fun v -> let a = f v in if k < a.Length then Some a.[k] else None) None
+        let splitSeg (cls : string) (k : int) =
+            div { Class cls; width (splitPart k (fun v -> v.Split) |> AVal.map (function Some p -> p.Share | None -> 0.0)) }
+        let splitKey (cls : string) (k : int) =
+            span {
+                Class "ex-key"
+                span { Class ("ex-swatch " + cls) }
+                splitPart k (fun v -> v.Split) |> AVal.map (function Some p -> p.Name + " " + p.Text | None -> "")
+            }
+        let surfaceRow (k : int) =
+            let part = splitPart k (fun v -> v.Surfaces)
+            div {
+                Class "ex-row co-surface-row"
+                span { Class "ex-id"; part |> AVal.map (function Some p -> p.Name | None -> "") }
+                span { Class "ex-num"; part |> AVal.map (function Some p -> p.Text | None -> "") }
+                div { Class "ex-mini"; div { Class "co-total"; width (part |> AVal.map (function Some p -> p.Share | None -> 0.0)) } }
+            }
+
+        let zoneRow (i : int) =
+            let row = get (fun v -> if i < v.Zones.Length then Some v.Zones.[i] else None) None
+            let cell (f : ZoneRow -> string) = row |> AVal.map (function Some r -> f r | None -> "")
+            let pair (label : string) (cls : string) (f : ZoneRow -> string) =
+                span { Class "co-pair"; span { Class "ex-k"; label }; span { Class cls; cell f } }
+            div {
+                Class "ex-row co-zone-row"
+                span {
+                    Class "co-zone-name"
+                    span { Class "pn-swatch"; row |> AVal.map (function Some r -> Some (Style [Background r.Color]) | None -> None) }
+                    span { Class "ex-id"; cell (fun r -> r.Name) }
+                }
+                span { Class "ex-num"; cell (fun r -> r.Area) }
+                span { Class "ex-num"; cell (fun r -> r.Target) }
+                span { Class "ex-num"; cell (fun r -> r.Mean) }
+                span { Class "ex-num"; cell (fun r -> r.Min) }
+                span { Class "ex-num"; cell (fun r -> r.Uniformity) }
+                span { Class "ex-num"; cell (fun r -> r.Fulfilled) }
+                div {
+                    Class "co-line"
+                    pair "Power" "ex-v" (fun r -> r.Power)
+                    pair "Overshoot" "ex-v" (fun r -> r.Overshoot)
+                    pair "Counterfactual cost" "ex-v co-counterfactual" (fun r -> r.Counterfactual)
+                }
+            }
+
+        let lightRow (i : int) =
+            let row = get (fun v -> if i < v.Lights.Length then Some v.Lights.[i] else None) None
+            let cell (f : CostLightRow -> string) = row |> AVal.map (function Some r -> f r | None -> "")
+            let seg (cls : string) (f : CostLightRow -> float) =
+                div { Class cls; width (row |> AVal.map (function Some r -> f r | None -> 0.0)) }
+            div {
+                Class "ex-row co-light-row ex-click"
+                Dom.OnClick(fun _ ->
+                    match AVal.force vm with
+                    | Some v when i < v.Lights.Length -> env.Emit [Select (LightSel v.Lights.[i].LightId)]
+                    | _ -> ())
+                span { Class "ex-id"; cell (fun r -> r.LightId) }
+                span { Class "ex-type"; cell (fun r -> r.TypeKey) }
+                span { Class "ex-num"; cell (fun r -> r.Dim) }
+                span { Class "ex-num"; cell (fun r -> r.Power) }
+                span { Class "ex-num co-util"; cell (fun r -> r.Util) }
+                span { Class "ex-num"; cell (fun r -> r.Removal) }
+                div {
+                    Class "co-line"
+                    div { Class "ex-mini co-parts"; seg "co-need" (fun r -> r.NeedShare); seg "co-over" (fun r -> r.OverShare); seg "co-off" (fun r -> r.OffShare) }
+                    span { Class "co-parts-text"; cell (fun r -> sprintf "need %s · over %s · off %s" r.Need r.Over r.Off) }
+                }
+            }
+
+        let region = get (fun v -> v.Region) None
+        let regionText (f : RegionCost -> string) = region |> AVal.map (function Some r -> f r | None -> "")
+        let regionLights =
+            region
+            |> AVal.map (function Some r -> IndexList.ofArray r.Lights | None -> IndexList.empty)
+            |> AList.ofAVal
+            |> AList.map (fun (id, power, share) ->
+                div {
+                    Class "ex-row co-surface-row ex-click"
+                    Dom.OnClick(fun _ -> env.Emit [Select (LightSel id)])
+                    span { Class "ex-id"; id }
+                    span { Class "ex-num"; sprintf "%s (%s)" power (pct share 1.0 |> fun t -> t.Replace(".00%", " %")) }
+                    div { Class "ex-mini"; div { Class "co-total"; Style [Width (pct share 1.0)] } }
+                })
+
+        div {
+            Class "rp-content ex co"
+            Primitives.showWhen (model.RightTab |> AVal.map (fun t -> t = CostTab))
+
+            div { Class "ex-kv co-total-line"; span { Class "ex-k"; "Total power" }; span { Class "ex-v"; Attribute("id", "cost-total"); get (fun v -> v.Total) "" } }
+            div { Class "ex-balance"; splitSeg "co-need" 0; splitSeg "co-over" 1; splitSeg "co-off" 2 }
+            div { Class "ex-keys"; splitKey "co-need" 0; splitKey "co-over" 1; splitKey "co-off" 2 }
+
+            div {
+                Class "rp-buttons"
+                button {
+                    Attribute("id", "btn-optimize")
+                    Class "tb-btn"
+                    Attribute("title", "Find dimming levels with low power that meet every reachable target")
+                    disabledWhile busy
+                    Dom.OnClick(fun _ -> env.Emit [RunOptimize false])
+                    "Optimize dimming"
+                }
+                actionButton "All lights to 100 %" (fun () -> env.Emit [Commit AllTo100])
+                span { Class "rp-hint co-busy"; Primitives.showWhen busy; "computing" }
+            }
+            div { Attribute("id", "optimize-result"); Class "co-result"; Primitives.showWhen (model.OptLine |> AVal.map (fun t -> t <> "")); model.OptLine }
+
+            div { Class "pn-title"; "By receiving surface" }
+            div { Class "ex-table"; surfaceRow 0; surfaceRow 1; surfaceRow 2; surfaceRow 3; surfaceRow 4 }
+
+            div { Class "pn-title"; "Zones" }
+            div {
+                Class "ex-row co-zone-row ex-th"
+                span { "Zone" }; span { Class "ex-num"; "Area" }; span { Class "ex-num"; "Target" }; span { Class "ex-num"; "Mean" }
+                span { Class "ex-num"; "Min" }; span { Class "ex-num"; "Uniform." }; span { Class "ex-num"; "Fulfilled" }
+            }
+            div { Attribute("id", "cost-zones"); Class "ex-table"; rowsByIndex model.CostZoneRows zoneRow }
+            div {
+                Class "rp-buttons"
+                button {
+                    Attribute("id", "btn-zone-costs")
+                    Class "tb-btn"
+                    Attribute("title", "Power saved by the optimizer if a zone had no target")
+                    disabledWhile busy
+                    Dom.OnClick(fun _ -> env.Emit [RunOptimize true])
+                    "Compute zone costs"
+                }
+            }
+
+            div {
+                Class "ex-block"
+                Primitives.showWhen (region |> AVal.map Option.isSome)
+                div { Class "pn-title"; "Probe region" }
+                div { Class "ex-kv"; span { Class "ex-k"; "Allocated power" }; span { Class "ex-v"; Attribute("id", "cost-region"); regionText (fun r -> r.Cost) } }
+                div { Class "ex-kv"; span { Class "ex-k"; "Share of total" }; span { Class "ex-v"; regionText (fun r -> r.Share) } }
+                div { Class "ex-kv"; span { Class "ex-k"; "Mean cost density" }; span { Class "ex-v"; regionText (fun r -> r.Density) } }
+                div { Class "ex-table"; regionLights }
+            }
+
+            div { Class "pn-title"; "Lights, least useful first" }
+            div {
+                Class "ex-row co-light-row ex-th"
+                span { "Light" }; span { "Type" }; span { Class "ex-num"; "Dim" }; span { Class "ex-num"; "Power" }
+                span { Class "ex-num"; "Utilisation" }; span { Class "ex-num"; "Removal" }
+            }
+            div { Attribute("id", "cost-lights"); Class "ex-table"; rowsByIndex model.CostLightRows lightRow }
+        }
+
     let rightPanel (env : Env<Message>) (model : AdaptiveModel) =
         let tab = model.RightTab
         let header (id : string) (text : string) (t : RightTab) =
@@ -487,7 +647,7 @@ module GuiPanels =
             }
             properties env model
             explain env model
-            placeholder "Cost" CostTab
+            cost env model
             placeholder "Suggestions" SuggestionsTab
             placeholder "Scenarios" ScenariosTab
         }

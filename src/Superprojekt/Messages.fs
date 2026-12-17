@@ -12,6 +12,7 @@ type EditOp =
     | ToggleLock of id : string
     | SetDimming of id : string * d : float
     | AllTo100
+    | SetDimmings of Map<string, float>
     | AddBox of x0 : float * y0 : float
     | MoveBox of id : string * x0 : float * y0 : float
     | RotateBox of id : string
@@ -89,5 +90,9 @@ type Message =
     | PreviewColumnsArrived of generation : int * Result<int * (string * Columns)[], string>
     | ApplyPreview
     | CancelPreview
+
+    | SetUnit of PowerUnit
+    | RunOptimize of zoneCosts : bool
+    | OptimizeArrived of zoneCosts : bool * scene : SceneState * Result<OptAnswer, string>
 
     | BenchStep of int

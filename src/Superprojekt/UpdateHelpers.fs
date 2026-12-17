@@ -196,6 +196,24 @@ module UpdateHelpers =
                     env.Emit [JointMapArrived(g, boxId, Result.Error e.Message)]
             } |> Async.StartImmediate
 
+    // One optimizer request at a time; its answer is judged against the scene it was asked for.
+    module Optimize =
+        let mutable private running = false
+
+        let landed () = running <- false
+
+        let request (env : Env<Message>) (scene : SceneState) (zoneCosts : bool) =
+            if not running then
+                running <- true
+                Requests.started ()
+                async {
+                    try
+                        let! r = Query.optimize ApiConfig.apiBase.Value scene zoneCosts
+                        env.Emit [OptimizeArrived(zoneCosts, scene, Result.Ok r)]
+                    with e ->
+                        env.Emit [OptimizeArrived(zoneCosts, scene, Result.Error e.Message)]
+                } |> Async.StartImmediate
+
     module PreviewColumns =
         let mutable private generation = 0
 
@@ -228,6 +246,7 @@ module UpdateHelpers =
                 [ Commit (AddZone ("Test", 300.0))
                   Commit (FillFace (Array.findIndex (fun n -> n = "wall_y1") Layout.roomFaceNames, s.Zones.Length)) ]
             | "previewSB1" -> [ PreviewWithout "SB1" ]
+            | "optimize1" -> [ RunOptimize false ]
             | _ -> []
 
         // 0 = not started, 1 = dispatched, 2 = processed by the reducer, 3 = reported

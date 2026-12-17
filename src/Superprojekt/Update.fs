@@ -58,6 +58,7 @@ module Update =
         | ToggleLock id -> Edit.toggleLock id
         | SetDimming (id, d) -> Edit.setDimming id d
         | AllTo100 -> Edit.allTo100
+        | SetDimmings levels -> Edit.setDimmings levels
         | AddBox (x0, y0) -> Edit.addBox model.ActiveBoxKind x0 y0
         | MoveBox (id, x0, y0) -> Edit.moveBox id x0 y0
         | RotateBox id -> Edit.rotateBox id
@@ -107,6 +108,11 @@ module Update =
             { model with Scene = s; History = h; Ghost = NoGhost }
         | None -> model
 
+    // The parts of a scene that edits change; its view settings are not among them.
+    let private sameContent (a : SceneState) (b : SceneState) =
+        same a.Lights b.Lights && same a.Boxes b.Boxes && same a.Room b.Room
+        && same a.Zones b.Zones && same a.RoomPaint b.RoomPaint
+
     let private dropPreview (model : Model) =
         if model.Preview.IsNone then model
         else
@@ -116,7 +122,7 @@ module Update =
     // A preview is looked at, then applied or cancelled; the scene under it does not change.
     let private changesScene (msg : Message) =
         match msg with
-        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ -> true
+        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ | RunOptimize _ -> true
         | _ -> false
 
     let private step (env : Env<Message>) (model : Model) (msg : Message) : Model =
@@ -307,7 +313,8 @@ module Update =
         | PreviewWithout boxId ->
             let model = dropPreview model
             let s = model.Scene
-            if model.Busy || model.Sim.IsNone || model.SimGeoKey <> model.GeoKey then
+            if model.Optimizing then showToast env "The optimizer is still running. Try again in a moment." model
+            elif model.Busy || model.Sim.IsNone || model.SimGeoKey <> model.GeoKey then
                 showToast env "The simulation is still running. Try again in a moment." model
             elif (Edit.tryBox s boxId).IsNone then showToast env "No such box." model
             else
@@ -332,6 +339,26 @@ module Update =
             | Some _, Result.Error e -> showToast env ("The preview request failed: " + e) (dropPreview model)
             | None, _ -> model
         | CancelPreview -> dropPreview model
+
+        | SetUnit u -> viewEdit env (Edit.setUnit u) model
+        | RunOptimize zoneCosts ->
+            if model.Optimizing then model
+            else
+                let model = commitPending model
+                Optimize.request env model.Scene zoneCosts
+                { model with Optimizing = true }
+        | OptimizeArrived (zoneCosts, scene, result) ->
+            Requests.landed ()
+            Optimize.landed ()
+            let model = { model with Optimizing = false }
+            match result with
+            | Result.Error e -> showToast env ("The optimizer request failed: " + e) model
+            | Result.Ok _ when not (sameContent scene model.Scene) || model.Preview.IsSome ->
+                showToast env "The scene changed while the optimizer ran. Its result was dropped." model
+            | Result.Ok answer when zoneCosts -> { model with ZoneCosts = answer.ZoneCosts }
+            | Result.Ok answer ->
+                let model = commit env (SetDimmings answer.Levels) model
+                { model with OptResult = Some answer.Result }
         | ApplyPreview ->
             match model.Preview with
             | Some ({ Sim = Some sim } as p) ->
@@ -404,6 +431,13 @@ module Update =
                     JointMap.request env s id
                     if m.JointMap.IsNone then m else { m with JointMap = None }
                 | _ -> m
+            // Zone costs and the result line describe one scene.
+            let m =
+                if sameContent s model.Scene then m
+                else
+                    let keepLine = match msg with OptimizeArrived _ -> true | _ -> false
+                    if m.ZoneCosts.IsNone && (keepLine || m.OptResult.IsNone) then m
+                    else { m with ZoneCosts = None; OptResult = (if keepLine then m.OptResult else None) }
             // View settings changed under a preview: its scene follows.
             let m =
                 match m.Preview with

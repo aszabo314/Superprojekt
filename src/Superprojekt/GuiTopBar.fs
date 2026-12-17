@@ -36,6 +36,16 @@ module GuiTopBar =
                 Dom.OnClick(fun _ -> env.Emit [msg])
                 text
             }
+        let unit = model.ViewSettings |> AVal.map (fun v -> v.Unit)
+        let unitButton (id : string) (u : PowerUnit) (hint : string) =
+            button {
+                Attribute("id", id)
+                Attribute("title", hint)
+                Class "cbb-btn"
+                Primitives.classWhen "cbb-btn-active" (unit |> AVal.map (fun x -> x = u))
+                Dom.OnClick(fun _ -> env.Emit [SetUnit u])
+                Emission.unitLabel u
+            }
         div {
             Class "top-bar"
             span { Class "tb-title"; "Light demonstrator" }
@@ -52,6 +62,13 @@ module GuiTopBar =
             span { Class "tb-sep" }
             span { Class "tb-label"; "Display" }
             Primitives.menu (mode |> AVal.map modeLabel) modes
+            span { Class "tb-label"; "Unit" }
+            div {
+                Class "cbb"
+                unitButton "unit-W" Watt "Power in watts"
+                unitButton "unit-kWh" KwhYear "Energy per year"
+                unitButton "unit-EUR" EurYear "Energy cost per year"
+            }
             Primitives.compactToggle "Zones" showZones (fun () ->
                 env.Emit [SetShowZones (not (AVal.force model.ViewSettings).ShowZones)])
             Primitives.compactToggle "Mounting points" showMounts (fun () ->

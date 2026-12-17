@@ -351,6 +351,42 @@ module Derive =
                       Ready = p.Sim.IsSome })
             if vm = m.PreviewVM then m else { m with PreviewVM = vm }
 
+    // The Cost tab describes what the viewport shows (under a preview the
+    // preview scene, like the status bar); nothing is computed while the tab
+    // is closed or while the columns are behind the scene.
+    let private costStage (old : Model) (m : Model) : Model =
+        let unit = m.Scene.View.Unit
+        let m =
+            if same old.OptResult m.OptResult && old.Scene.View.Unit = unit then m
+            else
+                let line = match m.OptResult with Some r -> Panels.optimizeLine unit r | None -> ""
+                if line = m.OptLine then m else { m with OptLine = line }
+        if m.RightTab <> CostTab then
+            if m.CostVM.IsNone then m else { m with CostVM = None; CostZoneRows = 0; CostLightRows = 0 }
+        else
+            let s, _, inPreview = shown m
+            match m.Derived with
+            | Some d when same d.Lights s.Lights && (inPreview || m.SimGeoKey = m.GeoKey) ->
+                let unchanged =
+                    m.CostVM.IsSome && old.RightTab = CostTab && old.Scene.View.Unit = unit
+                    && same old.ZoneCosts m.ZoneCosts && same old.Region m.Region
+                    && (match old.Derived with
+                        | Some o -> same o.Fields d.Fields && same o.RegionTexels d.RegionTexels
+                        | None -> false)
+                if unchanged then m
+                else
+                    let region = if m.Region.IsSome then d.RegionTexels else noTexels
+                    // The zone costs belong to the scene, not to a preview of it.
+                    let zoneCosts = if inPreview then None else m.ZoneCosts
+                    let vm = Panels.cost s d.Layout d.Cols d.Stats d.Fields region zoneCosts
+                    match m.CostVM with
+                    | Some current when current = vm -> m
+                    | _ ->
+                        let m = { m with CostVM = Some vm }
+                        let m = if m.CostZoneRows = vm.Zones.Length then m else { m with CostZoneRows = vm.Zones.Length }
+                        if m.CostLightRows = vm.Lights.Length then m else { m with CostLightRows = vm.Lights.Length }
+            | _ -> m
+
     let private mountsShown (m : Model) =
         m.Scene.View.ShowMounts || m.Tool = LightTool || (match m.Selection with LightSel _ -> true | _ -> false)
 
@@ -389,4 +425,4 @@ module Derive =
 
     // `old` is the model before the message, `m` the model after its own changes.
     let refresh (old : Model) (m : Model) : Model =
-        m |> simStage old |> previewStage old |> overlayStage old |> propsStage old
+        m |> simStage old |> previewStage old |> costStage old |> overlayStage old |> propsStage old

@@ -1,25 +1,25 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 02:26
+- Updated: 2026-12-17 02:46
 - Run status: RUNNING
-- Prompt: P6 (report written, commit next), then P7
-- Task: P6 all 10 tasks done and verified; committing
-- Last completed: P6 (all 10 tasks; DONE WITH OPEN PROBLEMS, O3)
+- Prompt: P7 (report written, commit next), then P8
+- Task: P7 all 8 tasks done and verified; committing
+- Last completed: P7 (all 8 tasks; DONE WITH OPEN PROBLEMS, O1)
 - Build: server OK, client OK
 - Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
-- Check-explain: PASS (rel 1.02e-9, limit 1e-4)
-- Smoke: 19 passed, 0 failed (bench 62 ms, limit 100 ms)
-- Last commit: 06237f2 "P5: Zones and paint" (the P6 commit follows this entry)
+- Check-explain: PASS. Optimize endpoint check: 2 of 3 items PASS, `powerAfter` below `powerBefore` FAIL (O1)
+- Smoke: 22 passed, 1 failed (`office-optimize`: 1359 W is not lower than 1264 W, O1); bench 63.2 ms, limit 100 ms
+- Last commit: d0b723e "P6: Probe and Explain" (the P7 commit follows this entry)
 - Open problems: 3
-- Next step: commit `P6: Probe and Explain`, then read docs/prompts/P7.md and start its first task
+- Next step: commit `P7: Cost and optimizer`, then read docs/prompts/P8.md and start its first task
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md; P6 added the "LMAP" codec in `Sim.fs` and region / occluder JSON in `Json.fs`). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain, jointmap), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Requests, Explain, JointMap, PreviewColumns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
-- Endpoints that exist: `POST /api/sim/columns` (binary LSIM), `POST /api/sim/explain` (JSON; occluders, `"suggestions": null`), `POST /api/sim/jointmap` (binary LMAP). Everything else under `/api/` answers 404.
-- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills), probe (click or drag = disc region, Shift + click = zone region, Esc clears; key R); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, probe radius, reflectance sliders, exposure); right panel 420 px with five tab headers, Properties tab (light, box, nothing selected), Explain tab (cause, sentence, header, reference level, balance bar, lights table, occluder table with "Preview without", preview block with Apply / Cancel); Cost, Suggestions, Scenarios show their name only. Links and box tints of the Explain tab in the viewport; preview banner. V7 shows the selected light, V8 the joint map of the selected box. URL parameters `preset`, `mode`, `tab`, `probe` (P1 to P5, H1, BASE), `bench`, `script` (`edit1`, `paint1`, `previewSB1`).
-- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 19 cases, all PASS.
-- Verified in a browser / not verified: see the prompt reports P3 to P6. Not verified: V3, V4, V5, V9 pictures (selectable, not looked at), V10 (no reference yet), a preview in the hall, touch input, hi-dpi.
+- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md; P6 added the "LMAP" codec in `Sim.fs` and region / occluder JSON in `Json.fs`, P7 the optimizer answer in `Json.fs`). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain, jointmap, optimize), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
+- Endpoints that exist: `POST /api/sim/columns` (binary LSIM), `POST /api/sim/explain` (JSON; occluders, `"suggestions": null`), `POST /api/sim/jointmap` (binary LMAP), `POST /api/sim/optimize` (JSON; levels, power, fulfilment, unreachable, zone costs or null). Everything else under `/api/` answers 404.
+- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), unit switch (W, kWh/a, EUR/a), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills), probe (click or drag = disc region, Shift + click = zone region, Esc clears; key R); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, probe radius, reflectance sliders, exposure); right panel 420 px with five tab headers, Properties tab (light, box, nothing selected), Explain tab (cause, sentence, header, reference level, balance bar, lights table, occluder table with "Preview without", preview block with Apply / Cancel), Cost tab (total, split bar, "Optimize dimming" with result line, "All lights to 100 %", surface table, zone table with "Compute zone costs", region cost, light table); Suggestions and Scenarios show their name only. Links and box tints of the Explain tab in the viewport; preview banner. V7 shows the selected light, V8 the joint map of the selected box. URL parameters `preset`, `mode`, `tab`, `probe` (P1 to P5, H1, BASE), `bench`, `script` (`edit1`, `paint1`, `previewSB1`, `optimize1`).
+- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 23 cases, 22 PASS, `office-optimize` FAIL (O1).
+- Verified in a browser / not verified: see the prompt reports P3 to P7. Not verified: V3 and V9 pictures (selectable, not looked at), V10 (no reference yet), a preview in the hall, touch input, hi-dpi.
 - Reductions in effect: none
 - Tuning in effect: shelf height 2.1 m instead of 2.2 m
 
@@ -114,6 +114,16 @@
 - [x] 9 V8 joint map
 - [x] 10 Script `previewSB1` and smoke cases
 
+### P7 Cost and optimizer (Q2): DONE WITH OPEN PROBLEMS
+- [x] 1 Server (`optimize`)
+- [x] 2 Client query, one request in flight
+- [x] 3 Model (`CostVM`), adaptify
+- [x] 4 Cost tab (blocks A to E)
+- [x] 5 Apply as one undo step
+- [x] 6 Unit switch
+- [x] 7 Modes V4, V5, V9 against the Cost tab
+- [x] 8 Script `optimize1` and smoke cases
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -190,6 +200,17 @@
 | A71 | P6.10 | Smoke cases beyond the prompt. | `office-P1-top` and `hall-H1-top` (key T) in addition to the five cases of the prompt: from the default camera the shelves hide the P1 desk top and rack R2 hides the H1 disc (same nature as O2). The five prompt cases are as specified. For `tab=explain` the script waits until `#explain-cause` has text and "computing" is hidden; `office-preview` also checks that a simulated gain in lx is shown. | – | `tools/smoke.js`. |
 | A72 | P6 verification 3 | Form of `--check-explain`. | `--check-explain [url]` posts the office preset with the zone region Z1 to a running server (default `http://localhost:8002`) and compares Σ shap with the area-weighted mean of g_occ over Z1 from `Sim.buildAll` + `Fields.computeFull` in the same process (the path of T6). Exit code 0 PASS, 1 FAIL, 2 NOT RUN (server not reachable). | Start the server inside the switch. | `Program.fs` of the server. |
 | A73 | P6 | Requests in flight and the script marker. | `UpdateHelpers.Requests` counts explain, jointmap and preview requests that have not landed in the reducer; `#script-done` waits for it and for the columns. `#status-busy` still shows only the columns of the scene; a running preview shows "(computing)" in its banner. | Show Busy for all requests. | `UpdateHelpers`. |
+| A74 | P7.1 | Details of the `optimize` wire format. | `d` holds a level for every unlocked light (locked lights keep theirs and are left out). `zoneCosts` must be present and a boolean; a missing or other value answers 400. With `true` the levels are returned as well, the client ignores them. | Default `false` when the flag is missing. | `Json.writeOptimize/readOptimize`, `QueryHandlers.optimize`. |
+| A75 | P7.2 | One request in flight, and an answer for a scene that has changed meanwhile. | One request at a time for both buttons ("Optimize dimming", "Compute zone costs"); both are disabled while it runs and show "computing". The answer is compared with the scene content it was asked for (lights, boxes, room, zones, paint by reference); if that changed, or a preview is shown, the result is dropped with a toast. The optimizer is refused under a preview, and a preview is refused while the optimizer runs. | Apply the levels by light id anyway. | `UpdateHelpers.Optimize`, `Update.fs`. |
+| A76 | P7.4 | Order and form of the blocks in a 420 px panel. | Order on screen: total and split bar (A), actions and result line (E), surface table (A), zone table with its button (B), region cost (D), light table (C). The actions sit above the tables so that they and the result line need no scrolling past up to 64 light rows. Zone and light rows have two lines: the numbers, then power / overshoot / counterfactual cost for a zone, and a need / over / off bar with its three values for a light; nine or ten columns do not fit once the unit is kWh/a or EUR/a. | One wide table with horizontal scrolling. | `GuiPanels.cost`, `style.css`. |
+| A77 | P7.4 | Colours of the split (not in the SPEC). | Needed #2ecc71, overshoot #f39c12, off target #94a3b8, in the split bar and in the bars of the light rows. | – | `style.css` (`.co-need`, `.co-over`, `.co-off`). |
+| A78 | P7.4 | "Any state change empties that column." | State = scene content (lights, boxes, room, zones, paint). View settings (unit, mode, legend), selection and region leave the zone costs alone; the unit switch converts them. The result line of the optimizer follows the same rule, so undo removes it. | Empty the column on every message. | `Update.update`. |
+| A79 | P7.4 | Cost tab while a preview is shown. | It describes the preview scene, like the status bar and the viewport; the counterfactual column is empty there. (First version: the tab stayed empty when opened under a preview; found by a probe and changed.) | Keep the numbers of the scene, like the Explain tab. | `Derive.costStage`. |
+| A80 | P7.4 | Block D "if the region is not empty". | Shown for a probe region only (disc, zone, named), not for the implicit deficit region of the Explain tab. | – | `Derive.costStage`. |
+| A81 | P7.6 | Form of the unit switch. | Three buttons in the top bar, `#unit-W`, `#unit-kWh`, `#unit-EUR`, labelled W, kWh/a, EUR/a. A view setting: no undo step, no request. | A menu. | `GuiTopBar.fs`. |
+| A82 | P7.7 | How "check V4, V5 and V9 against the Cost tab" was done. | With the library, outside the browser (script in the scratch folder, not in the repository): for both presets the area-weighted sums of the texel values that `Display` reads for V4 (c), V5 (over on target texels, off elsewhere) and V9 (status BINDING or SLACK) against the numbers `Panels.cost` shows (surface table, total, overshoot + off target, power and fulfilled share per zone, fulfilment). 28 comparisons, worst relative difference 2.25e-14. In the browser: the cost of the zone region Desks (block D) equals the power of the zone table (129 W). | Add a self-test (T8 already covers total, split and surfaces). | – |
+| A83 | P7.8 | Smoke cases. | `office-cost`: exactly three `.co-zone-row` in `#cost-zones`. `office-optimize`: `#status-power` lower than and `#status-fulfilment` not lower than the values of `office-cost` (run first if not selected), as the prompt says. The power part FAILS (O1) and is left as it is. | – | `tools/smoke.js`. |
+| A84 | P7.4 | Rebuilding table rows. | The zone and light tables keep their row elements: one row per position from a mirrored count (`CostZoneRows`, `CostLightRows`), cells read the view model by index. A recompute (paint stroke, dimming key) replaces texts and bar widths only. | Rebuild the rows from the view model each time (25 rows × 12 nodes per step). | `GuiPanels.rowsByIndex`. |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -226,13 +247,13 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 ## Open problems
 | # | Where | Symptom | Attempts | Suspected cause | Reduction | Effect on later prompts |
 | --- | --- | --- | --- | --- | --- | --- |
-| O1 | P2.10, T13 row P4 | After "Optimize dimming" on the office preset the power rises (1264 W → 1359 W) and the six lights nearest to P4 drop only from 6.00 to 5.56 (expected: at most 4.50, power lower). Fulfilment rises 0.875 → 0.927. The first two conditions of row P4 hold (fulfilment 217 %, overshoot > 0). All other rows of T13 pass. | The three knobs of SPEC 11.3 that touch the office, one at a time: (1) PANEL flux 5500, 6000, 7000, 7500, 8000: P4 fails at every value (sum of d 5.6 to 6.0, power 1360 to 1380 W). (2) Shelf height 2.0 to 2.6: fails at every value. (3) Planted dimming level 0.30 to 0.50: fails at every value, the result of the optimizer does not change. Knob 4 (HIGHBAY) does not touch the office. | The algorithm of SPEC 6.6, implemented as written, cannot lower the power in this scene. Step 1 gives a texel with Emax just above its target the full target, and one with Emax just below it 0.9 · Emax. The desks next to the planted cases P1 and P2 (D-K5-01, D-K5-11, D-K6-00, D-K6-01) have Emax from about 370 to above 500 lx, so some of their texels are reachable with a margin of a fraction of a lux. Every light contributes a few lux to these texels (direct or by the bounce), so the repair step scales all lights back to about 100 % and the polish step has no slack. After the run only two texels are binding, one on D-K5-01 and one on D-K6-00. Check: with these four desk tops taken out of the zone, the same code gives 1264 W → 1079 W and 6.00 → 2.91. T10 (brute force comparison) passes, so the optimizer itself is correct. | None. The optimizer stays exactly as specified. Not changed: thresholds, formulas, algorithm (SPEC 11.3 rule 1). A possible fix for a human to decide: make step 1 continuous, T' = min(Tgt, UNREACHABLE_KEEP · Emax). | P7 (Cost tab, `#btn-optimize`, smoke case `office-optimize`): the button works, but on the untouched office preset the result line shows a higher power. After fixing the planted errors (for example adding the missing light of P2) the optimizer saves power. T13 stays FAIL in every later self-test run. |
+| O1 | P2.10, T13 row P4 | After "Optimize dimming" on the office preset the power rises (1264 W → 1359 W) and the six lights nearest to P4 drop only from 6.00 to 5.56 (expected: at most 4.50, power lower). Fulfilment rises 0.875 → 0.927. The first two conditions of row P4 hold (fulfilment 217 %, overshoot > 0). All other rows of T13 pass. | The three knobs of SPEC 11.3 that touch the office, one at a time: (1) PANEL flux 5500, 6000, 7000, 7500, 8000: P4 fails at every value (sum of d 5.6 to 6.0, power 1360 to 1380 W). (2) Shelf height 2.0 to 2.6: fails at every value. (3) Planted dimming level 0.30 to 0.50: fails at every value, the result of the optimizer does not change. Knob 4 (HIGHBAY) does not touch the office. | The algorithm of SPEC 6.6, implemented as written, cannot lower the power in this scene. Step 1 gives a texel with Emax just above its target the full target, and one with Emax just below it 0.9 · Emax. The desks next to the planted cases P1 and P2 (D-K5-01, D-K5-11, D-K6-00, D-K6-01) have Emax from about 370 to above 500 lx, so some of their texels are reachable with a margin of a fraction of a lux. Every light contributes a few lux to these texels (direct or by the bounce), so the repair step scales all lights back to about 100 % and the polish step has no slack. After the run only two texels are binding, one on D-K5-01 and one on D-K6-00. Check: with these four desk tops taken out of the zone, the same code gives 1264 W → 1079 W and 6.00 → 2.91. T10 (brute force comparison) passes, so the optimizer itself is correct. | None. The optimizer stays exactly as specified. Not changed: thresholds, formulas, algorithm (SPEC 11.3 rule 1). A possible fix for a human to decide: make step 1 continuous, T' = min(Tgt, UNREACHABLE_KEEP · Emax). | P7 (Cost tab, `#btn-optimize`, smoke case `office-optimize`): the button works, but on the untouched office preset the result line shows a higher power. After fixing the planted errors (for example adding the missing light of P2) the optimizer saves power. T13 stays FAIL in every later self-test run. **P7 (2026-12-17), as predicted:** `POST /api/sim/optimize` on the office preset returns 1264.00 W → 1358.82 W (fulfilment 0.8746 → 0.9273, 432 unreachable texels), so the item "`powerAfter` below `powerBefore`" of P7 verification 3 FAILS; the smoke case `office-optimize` FAILS on its power assertion (1359 W is not lower than 1264 W; the fulfilment part holds, 93 % ≥ 87 %); in its screenshot the result line shows a higher power and no light marker is visibly darker. Measured in the browser besides: from "All lights to 100 %" the optimizer lowers the office from 1380 W to 1359 W; the hall goes from 2400 W to 2101 W at an unchanged fulfilment of 77 %. |
 | O2 | P3 verification 5, screenshot `office-V6` | "Desk tops of cluster K5 red" is not visible in `out/smoke-office-V6.png`. K1 yellow, east desks of K6 purple and the other desk tops green are visible. | (1) Checked the data: D-K5-00 and D-K5-10 are OCC on all 78 texels of their tops, D-K5-01 and D-K5-11 on 26 of 78, so the colours are right. (2) Checked the camera against SPEC 7.2: position = f + dist · (cos el · cos az, cos el · sin az, sin el) with az = −60°, el = 40° is what the client uses (T16 passes with the same numbers). (3) Checked the tuning knob that touches the shelves: at shelf height 2.0 m the red rows are still hidden. | The default camera of SPEC 7.2 looks from the south-east at 40° elevation; the double shelf row (y 7.8 to 8.6, 2.1 m high) stands directly south of K5 (y 8.7 to 10.3) and hides the desk tops up to about y = 10.0. Only a green strip at the north-east corner of K5 is visible. The checklist and the scene contradict each other; no code error. | Added smoke case `office-V6-top` (key T after load): the top view shows the K5 tops red next to the shelves and green further north. Default camera and preset are unchanged. | None. A human may want another default azimuth (for example +120°, from the north-west) so that the planted case P1 is visible at start. |
 | O3 | P6 verification 5, screenshot `hall-H1` | "Red links" are not visible: all eight links of `out/smoke-hall-H1.png` are orange. The other items of the row hold (R2 and R1 at the top of the occluder table with 385 and 378 lx, both racks tinted red, cause OCC; the disc itself is visible in `hall-H1-top`). | (1) Numbers from the library for region H1: the four nearest lights L-2-2, L-2-4, L-4-2, L-4-4 have Adir_R = 8.00 lx and Blk_R = 130.98 lx, b = Blk / (Adir + Blk) = 0.9424; the next four of the table (L-2-0, L-2-6, L-4-0, L-4-6) show 2 lx direct against 24 lx blocked, about 0.92. (2) Rule of SPEC 9.1 block E: red only for b > 0.95, orange from 0.05 to 0.95; `Panels.explain` implements exactly that. (3) Preset against SPEC 11.2 (room 24 × 16 × 6, racks at x0 = 4.4 / 8.4 / 12.4 / 16.4, mounting grid, 24 HIGHBAY): identical; T14 passes. The only tuning knob of SPEC 11.3 for the hall is the HIGHBAY flux, and b is a ratio of two sums that both scale with the flux, so no allowed knob changes it. | The lights above R1 and R2 still reach the edges of the 1 m disc past the rack edges (8 of 139 lx), so the blocked fraction stays just below the threshold. The checklist of the prompt expects more than the formula of the SPEC gives for this geometry. | None. Threshold, formula and preset are unchanged; the links stay orange. | None for later prompts. For a human: accept orange for H1, or lower the red threshold of SPEC 9.1 (b > 0.9 would turn the four nearest lights red). |
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 02:21, exit code 1 (T13 FAIL)
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 02:41, exit code 1 (T13 FAIL)
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -250,20 +271,28 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=58.0 ms (budget 3000); one light=1.5 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=2.9 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=78.8 ms (budget 3000); one light=2.1 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=99.0 ms (budget 2000); fields+colors after dimming=2.7 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=55 ms hall=37 ms
+TIMING Sim.buildAll office=90 ms hall=38 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
 ### Last check-explain
-`dotnet run --no-build --project src/Superserver -- --check-explain` against the running server, 2026-12-17 02:21, exit code 0
+`dotnet run --no-build --project src/Superserver -- --check-explain` against the running server, 2026-12-17 02:42, exit code 0
 ```
 CHECK-EXPLAIN PASS zone=Z1 texels=1872 occluders=8 sumShap=38.648215 meanGocc=38.648215 rel=1.02e-009 limit=1e-4 top=SB1 10.25, SB3 8.47, SB2 6.99 suggestions=Null
 ```
+### Last optimize endpoint check (P7 verification 3)
+Office preset posted to `/api/sim/optimize` with `"zoneCosts": true` (script outside the repository), 2026-12-17 02:42
+```
+OPTIMIZE-CHECK levels for every unlocked light: PASS (25 of 25)
+OPTIMIZE-CHECK powerAfter below powerBefore: FAIL (1264.00 W -> 1358.82 W)
+OPTIMIZE-CHECK one cost per zone, none negative: PASS (Z1 1056.30 W, Z2 3.08 W, Z3 45.58 W)
+OPTIMIZE-CHECK fulfilment 0.8746 -> 0.9273, unreachable 432
+```
 ### Last smoke test
-`sh tools/smoke-run.sh`, 2026-12-17 02:21, exit code 0. Run before the last edit, which removed four comments and changed no code (builds repeated after it: 0 errors).
+`sh tools/smoke-run.sh`, 2026-12-17 02:42, exit code 1 (`office-optimize` FAIL, O1)
 ```
 shell PASS
 office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
@@ -274,7 +303,7 @@ office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
 hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
-office-bench PASS bench=62ms (recompute alone 52.0ms) #status-power="1264 W" #status-fulfilment="87 %"
+office-bench PASS bench=63.2ms (recompute alone 52.9ms) #status-power="1264 W" #status-fulfilment="87 %"
 office-edit PASS #status-power="1316 W" #status-fulfilment="91 %" expected 1316 W (office-V0 + 52)
 office-paint PASS #status-power="1264 W" #status-fulfilment="74 %"
 office-P1 PASS #explain-cause="OCC" #status-power="1264 W" #status-fulfilment="87 %"
@@ -284,7 +313,11 @@ hall-H1 PASS #explain-cause="OCC" #status-power="2400 W" #status-fulfilment="77 
 office-P1-top PASS #explain-cause="OCC" #status-power="1264 W" #status-fulfilment="87 %"
 hall-H1-top PASS #explain-cause="OCC" #status-power="2400 W" #status-fulfilment="77 %"
 office-preview PASS #status-power="1264 W" #status-fulfilment="88 %"
-SUMMARY passed=19 failed=0
+office-cost PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-V4 PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-V5 PASS #status-power="1264 W" #status-fulfilment="87 %"
+office-optimize FAIL #status-power="1359 W" #status-fulfilment="93 %" (office-cost: 1264 W, 87 %) | power 1359 W is not lower than 1264 W of office-cost
+SUMMARY passed=22 failed=1
 ```
 
 ## Prompt reports
@@ -390,6 +423,29 @@ SUMMARY passed=19 failed=0
 - NOT VERIFIED: a preview in the hall in the browser (a probe for it could not find the rack front, which the default camera does not show; T19 runs H1 through the state functions only); the link colours of other regions than P1, P2, H1; a probe drag over box side faces; behaviour on a slow connection (all requests ran against a local server); touch input; hi-dpi.
 - Assumptions: A60 to A73. Deviations: none. Fallbacks: none. Finding 14 (no stopPropagation).
 - Open problems: O1, O2 (unchanged), O3 (new: hall links orange instead of red).
+
+### P7 Cost and optimizer (Q2): DONE WITH OPEN PROBLEMS
+- Preconditions: P6 DONE WITH OPEN PROBLEMS. "The self-test passes T1 to T20" does not hold since P2 (T13 FAIL, O1); continued under the rule for open problems. O1 is the optimizer on the office preset, which this prompt puts on a button.
+- Tasks done: 1 to 8.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026. (2) self-test: 19 PASS, T13 FAIL (O1, unchanged), no new failure in the self-test. (3) optimize endpoint with the office preset and `"zoneCosts": true`: a level for each of the 25 unlocked lights PASS; one cost per zone, none negative PASS (Z1 1056.30 W, Z2 3.08 W, Z3 45.58 W); **`powerAfter` below `powerBefore` FAIL (1264.00 W → 1358.82 W, O1)**. (4) smoke: 22 of 23 PASS; **`office-optimize` FAIL** (power 1359 W is not lower than 1264 W; fulfilment 93 % is not lower than 87 %). All 19 cases of the earlier prompts still pass. (5) screenshots opened:
+  - `office-cost`: split bar with three segments (needed 148 W, overshoot 235 W, off target 881 W); surface table with five rows; zone table with Desks, Meeting, Circulation; light table with utilisation values (7 % upward).
+  - `office-V4`: cost density highest under the lights, on the desk tops below the panels and on the tops of the shelves.
+  - `office-V5`: the corridor floor is a lighter band; the desk tops under the two extra panels are clearly lighter than the other desk clusters, which are dark; the shelf tops are the brightest spots.
+  - `office-optimize`: **NOT MET.** The result line reads "Power 1264 W → 1359 W. Fulfilment 87 % → 93 %. Unreachable texels: 432." – a higher power, not a lower one; no marker is visibly darker, the four dimmed panels are brighter (O1).
+- Verified by hand in the browser (puppeteer probes, not part of the smoke test), all OK in the last state of the code unless noted:
+  - total of the tab = status bar; zone table and light table (25 rows, utilisation ascending); a click on a light row selects the light;
+  - unit switch: kWh/a and EUR/a change status bar, Cost tab and the V4 legend ("Cost density [kWh/a/m²]"); no undo step; layout opened in kWh/a, nothing clipped;
+  - region cost of the zone region Desks = power of the zone table (129 W);
+  - "Compute zone costs": both buttons disabled while it runs, a second click sends nothing, the column fills (1056 W, 3.08 W, 45.6 W), power and undo state unchanged; a dimming step empties the column;
+  - "Optimize dimming": one optimize request and no columns request; the result is applied and the result line names the same two power values; one undo step; undo restores 1264 W and removes the line;
+  - from "All lights to 100 %" the optimizer lowers the power (1380 W → 1359 W);
+  - hall: zone table Aisles, Rack front, Workbench, 24 light rows, optimizer 2400 W → 2101 W at 77 %; loading the office afterwards shows the office tables and no result line;
+  - under a preview the optimizer is refused with a toast and sends nothing; the Cost tab opened under a preview shows the preview scene and returns to the scene after the cancel.
+- Defect found by a probe and fixed: the Cost tab stayed empty when it was opened while a preview was shown (A79).
+- Mode check (task 7): done with the library, not in the browser (A82): 28 sums over texels against the numbers of the tab, worst relative difference 2.25e-14.
+- NOT VERIFIED: the pictures of V9 and V3; the light table with more than 25 lights; the optimizer with locked lights in the browser (T10 covers the algorithm); behaviour on a slow connection; touch input; hi-dpi.
+- Assumptions: A74 to A84. Deviations: none. Fallbacks: none.
+- Open problems: O1 (now also visible as one failing smoke case, one failing item of verification 3 and one screenshot row), O2, O3 (unchanged).
 
 ## Log
 - 2026-12-16 23:24 P0.1 START baseline: `dotnet tool restore`, `dotnet paket restore`
@@ -503,3 +559,17 @@ SUMMARY passed=19 failed=0
 - 2026-12-17 02:26 P6 PROBLEM O3: `hall-H1` links are orange, the checklist expects red; b = 0.9424 for the four nearest lights, red needs b > 0.95; no threshold, formula or preset changed
 - 2026-12-17 02:26 P6 comment review: four comments that restated the code or named a spec block removed; builds 0 errors
 - 2026-12-17 02:26 P6 ASSUME A60 to A73, finding 14, CLAUDE.md updated (endpoints, request rules, region, preview, no stopPropagation); P6 DONE WITH OPEN PROBLEMS
+- 2026-12-17 02:27 P6 COMMIT d0b723e "P6: Probe and Explain"
+- 2026-12-17 02:27 P7 START preconditions: P6 is DONE WITH OPEN PROBLEMS, self-test 19 PASS / T13 FAIL (O1), smoke 19 of 19 PASS
+- 2026-12-17 02:29 P7 note before the first task: O1 (the optimizer raises the power of the untouched office, 1264 W → 1359 W) meets two assertions of this prompt: verification 3 (`powerAfter` below `powerBefore`) and the smoke case `office-optimize` (`#status-power` lower). Both are implemented as written and are expected to FAIL; nothing in thresholds, formulas or the preset is changed
+- 2026-12-17 02:29 P7.1 START server handler and route for `POST /api/sim/optimize`
+- 2026-12-17 02:46 P7.1 DONE `POST /api/sim/optimize`; TEST with the office preset: 200 in 567 ms with zone costs, 153 ms without; levels for 25 of 25 unlocked lights; zone costs Z1 1056.30 W, Z2 3.08 W, Z3 45.58 W; powerBefore 1264.00 W, powerAfter 1358.82 W (not below: FAIL, O1); missing flag, flag not a boolean, missing scene: 400
+- 2026-12-17 02:46 P7.2 P7.3 P7.5 DONE `Query.optimize`, `UpdateHelpers.Optimize` (one request at a time), model fields `CostVM`, `CostZoneRows`, `CostLightRows`, `ZoneCosts`, `OptResult`, `OptLine`, `Optimizing`, messages `SetUnit`, `RunOptimize`, `OptimizeArrived`, edit `SetDimmings`; adaptify without errors
+- 2026-12-17 02:46 P7.4 P7.6 DONE Cost tab in `GuiPanels.fs`, `Derive.costStage`, unit switch in the top bar; client type check 0 errors
+- 2026-12-17 02:46 P7.8 DONE script `optimize1`, smoke cases office-cost, office-V4, office-V5, office-optimize; first run: 3 PASS, office-optimize FAIL (1359 W is not lower than 1264 W, O1; assertion left as specified)
+- 2026-12-17 02:46 P7.7 DONE mode check with the library (both presets, 28 sums, worst rel 2.25e-14)
+- 2026-12-17 02:46 P7 PROBE 1 (browser, Cost tab, units, zone costs, optimizer): 20 checks, 19 ok, 1 FAIL = "the optimizer lowers the power of the untouched office" (O1, 1264 W → 1359 W)
+- 2026-12-17 02:46 P7 PROBE 2 (hall, preset switch, preview): 6 checks, 5 ok, 1 FAIL: the Cost tab opened under a preview was empty. Fixed (the tab describes the shown scene, A79); PROBE 3: 4 checks, 4 ok
+- 2026-12-17 02:46 TEST final state: client type check 0 errors, server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1); `--check-explain` PASS; optimize endpoint check 2 of 3 PASS (power FAIL, O1)
+- 2026-12-17 02:46 SMOKE 22 of 23 PASS, office-optimize FAIL (O1); screenshots office-cost, office-V4, office-V5, office-optimize opened
+- 2026-12-17 02:46 P7 ASSUME A74 to A84; O1 extended with the P7 evidence; CLAUDE.md updated; P7 DONE WITH OPEN PROBLEMS

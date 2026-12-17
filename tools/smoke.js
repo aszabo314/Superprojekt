@@ -41,6 +41,15 @@ const cases = [
       const sim = document.querySelector('#preview-simulated');
       return /lx/.test(b.textContent + sim.textContent) ? '' : 'the simulated gain is not shown (' + sim.textContent + ')';
     } },
+  { name: 'office-cost', params: 'preset=office&tab=cost', read: status,
+    check: () => {
+      const n = document.querySelectorAll('#cost-zones .co-zone-row').length;
+      return n === 3 ? '' : 'the zone table has ' + n + ' rows, expected 3';
+    } },
+  { name: 'office-V4', params: 'preset=office&mode=V4', read: status },
+  { name: 'office-V5', params: 'preset=office&mode=V5', read: status },
+  // The optimizer must save power and keep the fulfilment.
+  { name: 'office-optimize', params: 'preset=office&tab=cost&script=optimize1', read: status, powerBelow: 'office-cost' },
 ];
 
 function findBrowser() {
@@ -80,6 +89,7 @@ async function runCase(browser, baseUrl, c, outDir) {
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
   const problems = [];
   let power = NaN;
+  let fulfilment = NaN;
   page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));
   page.on('requestfailed', r => problems.push('requestfailed: ' + r.url() + ' ' + (r.failure() ? r.failure().errorText : '')));
@@ -134,6 +144,7 @@ async function runCase(browser, baseUrl, c, outDir) {
         detail += (detail ? ' ' : '') + sel + '="' + t + '"';
         if (t === '<missing>') problems.push('element missing: ' + sel);
         if (sel === '#status-power') power = parseFloat(t);
+        if (sel === '#status-fulfilment') fulfilment = parseFloat(t);
       }
     }
     if (c.check) {
@@ -146,7 +157,7 @@ async function runCase(browser, baseUrl, c, outDir) {
     try { await page.screenshot({ path: path.join(outDir, 'smoke-' + c.name + '.png') }); } catch (e2) { /* ignore */ }
   }
   await page.close();
-  return { problems, detail, power };
+  return { problems, detail, power, fulfilment };
 }
 
 (async () => {
@@ -169,14 +180,23 @@ async function runCase(browser, baseUrl, c, outDir) {
   });
   let passed = 0, failed = 0;
   const powers = {};
+  const fulfilments = {};
   for (const c of selected) {
-    // A comparison needs the value of its base case, also when that case was not asked for.
-    if (c.powerAbove && !(c.powerAbove.base in powers)) {
-      const base = cases.find(x => x.name === c.powerAbove.base);
-      powers[base.name] = (await runCase(browser, baseUrl, base, outDir)).power;
+    // A comparison needs the values of its base case, also when that case was not asked for.
+    const baseName = c.powerAbove ? c.powerAbove.base : c.powerBelow;
+    if (baseName && !(baseName in powers)) {
+      const base = await runCase(browser, baseUrl, cases.find(x => x.name === baseName), outDir);
+      powers[baseName] = base.power;
+      fulfilments[baseName] = base.fulfilment;
     }
     const r = await runCase(browser, baseUrl, c, outDir);
     powers[c.name] = r.power;
+    fulfilments[c.name] = r.fulfilment;
+    if (c.powerBelow) {
+      r.detail += ' (' + c.powerBelow + ': ' + powers[c.powerBelow] + ' W, ' + fulfilments[c.powerBelow] + ' %)';
+      if (!(r.power < powers[c.powerBelow])) r.problems.push('power ' + r.power + ' W is not lower than ' + powers[c.powerBelow] + ' W of ' + c.powerBelow);
+      if (!(r.fulfilment >= fulfilments[c.powerBelow])) r.problems.push('fulfilment ' + r.fulfilment + ' % is lower than ' + fulfilments[c.powerBelow] + ' % of ' + c.powerBelow);
+    }
     if (c.powerAbove) {
       const expected = powers[c.powerAbove.base] + c.powerAbove.by;
       r.detail += ' expected ' + expected + ' W (' + c.powerAbove.base + ' + ' + c.powerAbove.by + ')';

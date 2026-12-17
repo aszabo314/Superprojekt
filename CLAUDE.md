@@ -55,6 +55,7 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - **Occluder shares and joint maps are requested in `Update.update`, never from a handler**: `Explain.request` when the Explain tab is open and lights, boxes, room, zones, paint or the region changed (at most one request per 80 ms, the last region wins); `JointMap.request` when V8 shows a selected box. Both clear the previous answer first, so the panel shows "computing" instead of numbers of another region. `Requests` counts what is in flight for `#script-done`.
 - **A region is `Model.Region`; `None` means the deficit region.** A region that resolves to no texel after a recompute (its box moved or is gone, another preset) is dropped in `Update.update`.
 - **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain panel keeps the numbers of the scene, and every message that would change the scene is refused while it is set. `ApplyPreview` deletes the box as one undo step and adopts the preview's columns.
+- **One optimizer request at a time** (`UpdateHelpers.Optimize`; `Model.Optimizing` disables the buttons that start one). The answer is compared with the scene it was asked for and dropped if that changed; the levels are applied as one `Commit (SetDimmings …)`, which needs no columns. Zone costs and the result line describe one scene: `Update.update` drops them when the scene content changes.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
 
@@ -111,6 +112,7 @@ Rebuilding an `AList` of sg nodes destroys and recreates GPU resources, therefor
 
 Patterns to maintain:
 
+- **A table whose texts change often keeps its rows**: `GuiPanels.rowsByIndex` builds one row per position from a mirrored count field (`CostZoneRows`, `CostLightRows`, a `cval<int>` that fires only when the number changes); every cell maps the view model by index, so a recompute replaces texts, not elements.
 - **Reducer guards before allocation.** The reducer runs on EVERY message, including per-frame `Rendered` and per-mousemove pointer messages: cheap guards first, list building only after. Never let a per-message path scale with session content before its guard. Return the same model instance when nothing changed.
 - **Fades are uniforms, never vertex data**: dims ride the `MarkDim` uniform, presence is `Sg.Active`, many-marks nodes carry a slot attribute + a slot array (`DiscAlpha`). A hover transient must not re-upload buffers.
 - **`AVal.bind`-gate hidden UI.** `showWhen` only toggles CSS — the subtree stays live. Payload-heavy content behind a closed state gates its data avals on the open flag (the legend, inactive tabs).
@@ -165,13 +167,13 @@ OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark l
 Model.fs / .g.fs       Model
 LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
 Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
-Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, overlays, properties (called by the reducer)
+Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, overlays, properties (called by the reducer)
 Messages.fs            Message DU
-UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, PreviewColumns, Script, Bench
+UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
-GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, zones and mounting point toggles
-GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, Properties, Explain)
+GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, unit switch, zones and mounting point toggles
+GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, Properties, Explain, Cost)
 GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, preview banner, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs
@@ -181,7 +183,7 @@ ShaderCache.fs / Program.fs
 
 ```
 SimCache.fs          bounded caches for geometry data and per-light columns
-QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns, /api/sim/explain, /api/sim/jointmap
+QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns, /api/sim/explain, /api/sim/jointmap, /api/sim/optimize
 Handlers.fs          routing
 Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --check-explain
 ```

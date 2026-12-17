@@ -85,6 +85,20 @@ let explain : HttpHandler =
             w.WriteEndObject())
     })
 
+let optimize : HttpHandler =
+    tryQuery "optimize" (fun ctx -> task {
+        let! body = ctx.ReadBodyFromRequestAsync()
+        use doc = JsonDocument.Parse body
+        let s = readScene doc.RootElement
+        let withZoneCosts = (prop doc.RootElement "zoneCosts").GetBoolean()
+        let geo, data = simulate s s.Lights
+        let rho = Bounce.patchRho s geo.Layout
+        let cols = data |> Array.Parallel.map (Sim.columns geo rho)
+        let r = Optimizer.run s geo.Layout cols
+        let costs = if withZoneCosts then Some (Optimizer.zoneCosts s geo.Layout cols r) else None
+        return json (fun w -> Json.writeOptimize w s r costs)
+    })
+
 let jointmap : HttpHandler =
     tryQuery "jointmap" (fun ctx -> task {
         let! body = ctx.ReadBodyFromRequestAsync()

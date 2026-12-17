@@ -35,6 +35,16 @@ module Query =
             return Result.Ok shares
         }
 
+    // Dimming levels of the optimizer and, with `zoneCosts`, the counterfactual cost per zone in W.
+    let optimize (serverUrl : string) (scene : Lightsim.SceneState) (zoneCosts : bool) : Async<Lightsim.OptAnswer> =
+        let json =
+            Lightsim.Json.toText (fun w ->
+                w.WriteStartObject()
+                Lightsim.Json.writeState w "scene" scene
+                w.WriteBoolean("zoneCosts", zoneCosts)
+                w.WriteEndObject())
+        post serverUrl "/sim/optimize" json Lightsim.Json.readOptimize
+
     // Joint value of one box per texel, in lx.
     let jointmap (serverUrl : string) (scene : Lightsim.SceneState) (boxId : string) : Async<Result<float32[], string>> =
         async {

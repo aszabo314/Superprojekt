@@ -155,6 +155,21 @@ type Model =
         Preview : Preview option
         PreviewVM : PreviewVM option
 
+        // None while the Cost tab is closed.
+        CostVM : CostVM option
+        // Row counts of the Cost tables: their rows are built once per count
+        // and only their texts follow the view model.
+        CostZoneRows : int
+        CostLightRows : int
+        // Counterfactual cost in W by zone id, for the current scene; None = not computed.
+        [<NonAdaptive>]
+        ZoneCosts : Map<string, float> option
+        // The last optimizer run, as long as the scene is the one it produced.
+        [<NonAdaptive>]
+        OptResult : OptResult option
+        OptLine : string
+        Optimizing : bool
+
         SurfaceGeo    : SurfaceGeo
         SurfaceColors : float32[]
         MarkerGeo     : MarkerGeo
@@ -227,6 +242,14 @@ module Model =
             JointMap = None
             Preview = None
             PreviewVM = None
+
+            CostVM = None
+            CostZoneRows = 0
+            CostLightRows = 0
+            ZoneCosts = None
+            OptResult = None
+            OptLine = ""
+            Optimizing = false
 
             // Never zero-length: the backend rejects empty buffers.
             SurfaceGeo    = { Positions = Array.zeroCreate 3; Indices = [| 0 |]; Count = 0 }

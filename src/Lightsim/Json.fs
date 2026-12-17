@@ -4,6 +4,8 @@ open System.IO
 open System.Text
 open System.Text.Json
 
+type OptAnswer = { Levels : Map<string, float>; Result : OptResult; ZoneCosts : Map<string, float> option }
+
 module Json =
 
     let modeName (m : int) = "V" + string m
@@ -361,6 +363,38 @@ module Json =
               Shap = o.GetProperty("shap").GetDouble()
               Sole = o.GetProperty("sole").GetDouble()
               Joint = o.GetProperty("joint").GetDouble() } |]
+
+    // Levels of the unlocked lights by light id, zone costs in W by zone id.
+    let writeOptimize (w : Utf8JsonWriter) (s : SceneState) (r : OptResult) (zoneCosts : float[] option) =
+        w.WriteStartObject()
+        w.WriteStartObject "d"
+        s.Lights |> Array.iteri (fun j x -> if not x.Locked then w.WriteNumber(x.Id, r.D.[j]))
+        w.WriteEndObject()
+        w.WriteNumber("powerBefore", r.PowerBefore)
+        w.WriteNumber("powerAfter", r.PowerAfter)
+        w.WriteNumber("fulfilmentBefore", r.FulfilmentBefore)
+        w.WriteNumber("fulfilmentAfter", r.FulfilmentAfter)
+        w.WriteNumber("unreachable", r.Unreachable)
+        match zoneCosts with
+        | Some costs ->
+            w.WriteStartObject "zoneCosts"
+            s.Zones |> Array.iteri (fun z zone -> w.WriteNumber(zone.Id, costs.[z]))
+            w.WriteEndObject()
+        | None -> w.WriteNull "zoneCosts"
+        w.WriteEndObject()
+
+    // `Result.D` is empty: the levels come by id.
+    let readOptimize (e : JsonElement) : OptAnswer =
+        let byId (o : JsonElement) = [ for p in o.EnumerateObject() -> p.Name, p.Value.GetDouble() ] |> Map.ofList
+        { Levels = byId (e.GetProperty "d")
+          Result =
+            { D = [||]
+              PowerBefore = e.GetProperty("powerBefore").GetDouble()
+              PowerAfter = e.GetProperty("powerAfter").GetDouble()
+              FulfilmentBefore = e.GetProperty("fulfilmentBefore").GetDouble()
+              FulfilmentAfter = e.GetProperty("fulfilmentAfter").GetDouble()
+              Unreachable = e.GetProperty("unreachable").GetInt32() }
+          ZoneCosts = tryProp e "zoneCosts" |> Option.map byId }
 
     let writeSummary (w : Utf8JsonWriter) (name : string) (m : ScenarioSummary) =
         w.WriteStartObject name

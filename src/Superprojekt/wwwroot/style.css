@@ -518,3 +518,28 @@ body.loaded { background: #f4f6f8; }
     font-size: 13px; font-weight: 700;
     z-index: 950; pointer-events: none;
 }
+
+/* ── Cost tab ──────────────────────────────────────────────────────── */
+
+.co-total-line { font-size: 13px; }
+.co-total-line .ex-v { font-size: 14px; }
+.co-need { background: #2ecc71; }
+.co-over { background: #f39c12; }
+.co-off { background: #94a3b8; }
+.co-total { background: #64748b; height: 100%; }
+.co-result {
+    padding: 4px 8px; border-left: 3px solid #1a56db; background: #eff4ff;
+    font-size: 12px; line-height: 1.35;
+}
+.co-busy { margin-left: 4px; }
+.co-surface-row { grid-template-columns: 76px 1fr; }
+.co-zone-row { grid-template-columns: 1fr 50px 42px 42px 42px 48px 50px; }
+.co-zone-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.co-light-row { grid-template-columns: 58px 62px 44px 1fr 64px 58px; }
+.co-line { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-bottom: 3px; font-size: 10px; }
+.co-pair { display: inline-flex; gap: 4px; white-space: nowrap; }
+.co-pair .ex-k { min-width: 0; }
+.co-parts { flex: 0 0 120px; height: 6px; }
+.co-parts-text { color: #475569; white-space: nowrap; }
+.co .ex-th.co-zone-row, .co .ex-th.co-light-row { margin-top: 0; }
+

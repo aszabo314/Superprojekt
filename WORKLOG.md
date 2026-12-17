@@ -1,25 +1,25 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 02:46
+- Updated: 2026-12-17 03:14
 - Run status: RUNNING
-- Prompt: P7 (report written, commit next), then P8
-- Task: P7 all 8 tasks done and verified; committing
-- Last completed: P7 (all 8 tasks; DONE WITH OPEN PROBLEMS, O1)
+- Prompt: P8 (report written, commit next), then P9
+- Task: P8 all 8 tasks done and verified; committing
+- Last completed: P8 (all 8 tasks; DONE)
 - Build: server OK, client OK
 - Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
-- Check-explain: PASS. Optimize endpoint check: 2 of 3 items PASS, `powerAfter` below `powerBefore` FAIL (O1)
-- Smoke: 22 passed, 1 failed (`office-optimize`: 1359 W is not lower than 1264 W, O1); bench 63.2 ms, limit 100 ms
-- Last commit: d0b723e "P6: Probe and Explain" (the P7 commit follows this entry)
+- Check-explain: PASS. Suggestion endpoint check (P8 verification 3): PASS
+- Smoke: 27 passed, 1 failed (`office-optimize`: 1359 W is not lower than 1264 W, O1); bench 62.4 ms, limit 100 ms
+- Last commit: 4157796 "P7: Cost and optimizer" (the P8 commit follows this entry)
 - Open problems: 3
-- Next step: commit `P7: Cost and optimizer`, then read docs/prompts/P8.md and start its first task
+- Next step: commit `P8: Suggestions`, then read docs/prompts/P9.md and start its first task
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md; P6 added the "LMAP" codec in `Sim.fs` and region / occluder JSON in `Json.fs`, P7 the optimizer answer in `Json.fs`). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain, jointmap, optimize), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
-- Endpoints that exist: `POST /api/sim/columns` (binary LSIM), `POST /api/sim/explain` (JSON; occluders, `"suggestions": null`), `POST /api/sim/jointmap` (binary LMAP), `POST /api/sim/optimize` (JSON; levels, power, fulfilment, unreachable, zone costs or null). Everything else under `/api/` answers 404.
-- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), unit switch (W, kWh/a, EUR/a), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills), probe (click or drag = disc region, Shift + click = zone region, Esc clears; key R); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, probe radius, reflectance sliders, exposure); right panel 420 px with five tab headers, Properties tab (light, box, nothing selected), Explain tab (cause, sentence, header, reference level, balance bar, lights table, occluder table with "Preview without", preview block with Apply / Cancel), Cost tab (total, split bar, "Optimize dimming" with result line, "All lights to 100 %", surface table, zone table with "Compute zone costs", region cost, light table); Suggestions and Scenarios show their name only. Links and box tints of the Explain tab in the viewport; preview banner. V7 shows the selected light, V8 the joint map of the selected box. URL parameters `preset`, `mode`, `tab`, `probe` (P1 to P5, H1, BASE), `bench`, `script` (`edit1`, `paint1`, `previewSB1`, `optimize1`).
-- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 23 cases, 22 PASS, `office-optimize` FAIL (O1).
-- Verified in a browser / not verified: see the prompt reports P3 to P7. Not verified: V3 and V9 pictures (selectable, not looked at), V10 (no reference yet), a preview in the hall, touch input, hi-dpi.
+- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md; `Json.fs` also carries region, occluder shares, suggestions and the optimizer answer). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain with suggestions, jointmap, optimize), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
+- Endpoints that exist: `POST /api/sim/columns` (binary LSIM), `POST /api/sim/explain` (JSON; occluders, suggestions or null), `POST /api/sim/jointmap` (binary LMAP), `POST /api/sim/optimize` (JSON; levels, power, fulfilment, unreachable, zone costs or null). Everything else under `/api/` answers 404.
+- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), unit switch (W, kWh/a, EUR/a), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills), probe (click or drag = disc region, Shift + click = zone region, Esc clears; key R); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, probe radius, reflectance sliders, exposure); right panel 420 px with five tab headers and, above the tabs, the preview block (predicted and simulated gain, Apply, Cancel) while a preview is shown; Properties tab (light, box, nothing selected), Explain tab (cause, sentence, header, reference level, balance bar, lights table, occluder table with "Preview without"), Cost tab (total, split bar, "Optimize dimming" with result line, "All lights to 100 %", surface table, zone table with "Compute zone costs", region cost, light table), Suggestions tab (list 1 "Fix region deficit" with Preview and Apply per row and a ghost on hover, list 2 "Reduce cost" with Run, Preview, Apply, Select); Scenarios shows its name only. Links and box tints of the Explain tab in the viewport; preview banner. V7 shows the selected light, V8 the joint map of the selected box. URL parameters `preset`, `mode`, `tab`, `probe` (P1 to P5, H1, BASE), `bench`, `script` (`edit1`, `paint1`, `previewSB1`, `optimize1`, `applyFirst`).
+- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 28 cases, 27 PASS, `office-optimize` FAIL (O1).
+- Verified in a browser / not verified: see the prompt reports P3 to P8. Not verified: V3 and V9 pictures (selectable, not looked at), V10 (no reference yet), a preview in the hall from the Explain tab, touch input, hi-dpi.
 - Reductions in effect: none
 - Tuning in effect: shelf height 2.1 m instead of 2.2 m
 
@@ -124,6 +124,16 @@
 - [x] 7 Modes V4, V5, V9 against the Cost tab
 - [x] 8 Script `optimize1` and smoke cases
 
+### P8 Suggestions: DONE
+- [x] 1 Server (list 1 in `explain`)
+- [x] 2 Client requests with `suggestions: true`
+- [x] 3 Model (`SuggestVM`), adaptify
+- [x] 4 Suggestions tab (list 1, list 2)
+- [x] 5 Ghost on row hover
+- [x] 6 Preview of a suggestion
+- [x] 7 Apply
+- [x] 8 Script `applyFirst` and smoke cases
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -211,6 +221,17 @@
 | A82 | P7.7 | How "check V4, V5 and V9 against the Cost tab" was done. | With the library, outside the browser (script in the scratch folder, not in the repository): for both presets the area-weighted sums of the texel values that `Display` reads for V4 (c), V5 (over on target texels, off elsewhere) and V9 (status BINDING or SLACK) against the numbers `Panels.cost` shows (surface table, total, overshoot + off target, power and fulfilled share per zone, fulfilment). 28 comparisons, worst relative difference 2.25e-14. In the browser: the cost of the zone region Desks (block D) equals the power of the zone table (129 W). | Add a self-test (T8 already covers total, split and surfaces). | – |
 | A83 | P7.8 | Smoke cases. | `office-cost`: exactly three `.co-zone-row` in `#cost-zones`. `office-optimize`: `#status-power` lower than and `#status-fulfilment` not lower than the values of `office-cost` (run first if not selected), as the prompt says. The power part FAILS (O1) and is left as it is. | – | `tools/smoke.js`. |
 | A84 | P7.4 | Rebuilding table rows. | The zone and light tables keep their row elements: one row per position from a mirrored count (`CostZoneRows`, `CostLightRows`), cells read the view model by index. A recompute (paint stroke, dimming key) replaces texts and bar widths only. | Rebuild the rows from the view model each time (25 rows × 12 nodes per step). | `GuiPanels.rowsByIndex`. |
+| A85 | P8.1 | The `suggestions` flag of `explain`. | Must be present and a boolean; a missing or other value answers 400 (in P6 the handler did not read it). The client and `--check-explain` always send it. | Default `false`. | `QueryHandlers.explain`. |
+| A86 | P8.2 | When the client asks. | Only while a tab reads the answer: the Explain tab (any region), the Suggestions tab (with a region). Opening such a tab asks. The prompt names the events "probe released, Shift + click, `probe` parameter, committed edit"; with both tabs closed these ask nothing, the request goes out when a tab opens. With `suggestions: true` only for a region at rest in a committed scene: `false` during a probe drag and during a live edit (slider or light drag, paint stroke), and one more request with `true` when the drag or the live edit ends. Occluder shares on screen stay while only the list is added. | Ask on every event regardless of the tabs. | `Update.update` (`asksExplain`, `wantsList`). |
+| A87 | P8.2 | Answers of other inputs. | Occluder shares and list 1 are dropped as soon as scene content or region change, also while no tab reads them (before: at the next opening of the Explain tab). | – | `Update.update`. |
+| A88 | P8.2 | How the reducer knows a probe drag. | New message `DragRegion` for the press and the moves of the probe tool, `Model.RegionDrag`, ended by `ToolUp` (or `SetRegion`). `SetRegion` remains the message for a region that is set in one step. | A flag on `SetRegion`. | `Messages.fs`, `View.fs`. |
+| A89 | P8.4 | Ids and form of the tab. | List 1 rows `#sugg-<i>-kind` as specified; list 2 rows `#sugg2-<i>-kind`; `#sugg-note`, `#sugg-list1`, `#sugg-list2`. A row: kind badge and description, then gain, coverage, added power, gain per added watt (hidden when no power is added), side effect (MOVE only), buttons at the lower right. A REMOVE_BOX gain is the range "+378 to +392 lx", one value when both ends round to the same number. "Computing suggestions…" is also shown during a probe drag. | – | `GuiPanels.suggestions`, `Panels.suggestRow`. |
+| A90 | P8.5 | Ghosts. | New ghost `LightOutline of Light`: ADD = a light of that type at the mounting point, MOVE = the light at its target, RAISE and REMOVE_LIGHT = the light itself, REMOVE_BOX = the box outline (`BoxGhost`). LOW_UTIL rows show the outline of their light too (not asked for). No ghost while a preview is shown; Preview and Apply clear it. | – | `Update.suggestionGhost`, `Derive.overlays`. |
+| A91 | P8.6 | One preview flow for "Preview without" and suggestions. | `Preview` holds a label, the edit as Apply commits it (`Apply`, through `Edit.fs`) and the removed box if any. The preview block moved from the Explain tab to the top of the right panel, so it is visible in every tab (ids unchanged; button text "Apply"). The predicted gain is labelled "direct light only" for ADD, MOVE, REMOVE_BOX and plain for RAISE and REMOVE_LIGHT. | A second block in the Suggestions tab (duplicate ids). | `Model.fs`, `Update.startPreview`, `GuiPanels.previewBlock`. |
+| A92 | P8.6 | Predicted gain of a REMOVE_LIGHT preview (list 2 carries no gain). | Minus the contribution of the light to E on the region (probe region, otherwise all texels with a deficit), from its columns on the client. Exact in the linear model, so it equals the simulated gain. | Show no prediction. | `Update.removalGain`. |
+| A93 | P8.7 | Apply. | From a row: `Commit (Suggested g)` with `Suggest.apply`; `Columns.sync` then sends what BINDINGS 4.4 prescribes (ADD, MOVE: that light; REMOVE_BOX: all; RAISE, REMOVE_LIGHT: none). From the preview block: the edit is committed and the columns of the preview are adopted, no request. A row Apply is refused while a preview is shown. The "Select" of a LOW_UTIL row and the "Run" of the OPTIMIZE row are `ApplySuggestion` (selects the light) and `RunOptimize false`. | – | `Update.fs`. |
+| A94 | P8.8 | "Wait for list 1" in a fixed message sequence. | The script runner changed: a script starts once no column request and no other request is in flight (so list 1 of the URL's region has arrived), and it is polled after every message instead of per frame, because an answer that changes only the panel causes no frame. `applyFirst` is `[ApplySuggestion (1, 0)]`. The smoke script waits for `#script-done` and then for an empty `#status-busy`. All earlier script cases were run again. | A message that waits inside the reducer. | `UpdateHelpers.Script`, `tools/smoke.js`. |
+| A95 | P8.8 | Screenshot row "the floor under it brighter than in `hall-V0`". | A rack hides that aisle floor from the default camera. Two more cases show the pair from above: `hall-V0-top`, `hall-H1-apply-top`. | – | `tools/smoke.js`. |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -244,6 +265,8 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 | 13 | The server has a writable `data` folder under its content root. | TRUE. `src/Superserver/data/` exists (with `.gitkeep`); the content root is the project folder under `dotnet run`. | `data/saves` and `data/logs` in P9. |
 | 14 | (found in P6) A click handler of a child can keep the event from its parent. | FALSE. `Dom.OnClick(callback, ?useCapture, ?preventDefault)` has no stopPropagation; a button inside a clickable row fires both handlers. | The clickable part of a row is a sibling of its button (`.ex-cells`, `display: contents`). |
 
+15. **SPEC 9.3, sort order of list 1.** Coverage comes first, so for a region whose deficit is caused by dimmed lights (office P3, cause DIM) the list starts with three MOVE and three ADD rows (coverage 100 %) and the two RAISE rows (71 %, 27 %; no hardware change) come last. Raising both lights together would close the deficit, but suggestions are single edits. Implemented as specified.
+
 ## Open problems
 | # | Where | Symptom | Attempts | Suspected cause | Reduction | Effect on later prompts |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -253,7 +276,7 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 02:41, exit code 1 (T13 FAIL)
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 03:08, exit code 1 (T13 FAIL)
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -271,20 +294,46 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=78.8 ms (budget 3000); one light=2.1 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=99.0 ms (budget 2000); fields+colors after dimming=2.7 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=56.8 ms (budget 3000); one light=1.7 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=2.7 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=90 ms hall=38 ms
+TIMING Sim.buildAll office=68 ms hall=37 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
 ### Last check-explain
-`dotnet run --no-build --project src/Superserver -- --check-explain` against the running server, 2026-12-17 02:42, exit code 0
+`dotnet run --no-build --project src/Superserver -- --check-explain` against the running server, 2026-12-17 03:08, exit code 0
 ```
 CHECK-EXPLAIN PASS zone=Z1 texels=1872 occluders=8 sumShap=38.648215 meanGocc=38.648215 rel=1.02e-009 limit=1e-4 top=SB1 10.25, SB3 8.47, SB2 6.99 suggestions=Null
 ```
+### Last suggestion endpoint check (P8 verification 3)
+Hall and office presets posted to `/api/sim/explain` (script outside the repository), 2026-12-17 03:08
+```
+hall H1 suggestions=true: 200 in 300 ms, 4 occluders, 8 suggestions
+  0 MOVE       gain 254.0 cov 1.00 added 0.0 W side 20 mount (7.0, 8.0) | Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).
+  1 MOVE       gain 254.0 cov 1.00 added 0.0 W side 22 mount (7.0, 8.0) | Move L-4-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).
+  2 MOVE       gain 244.6 cov 1.00 added 0.0 W side 7 mount (7.0, 8.0) | Move L-2-4 (HIGHBAY) to mounting point 39 (7.0, 8.0).
+  3 REMOVE_BOX gain 377.7 cov 1.00 added 0.0 W side None | Remove or relocate R1 (rack).
+  4 REMOVE_BOX gain 377.7 cov 1.00 added 0.0 W side None | Remove or relocate R2 (rack).
+  5 ADD        gain 257.8 cov 1.00 added 100.0 W side None mount (7.0, 8.0) | Add HIGHBAY at mounting point 39 (7.0, 8.0).
+  6 ADD        gain 186.5 cov 1.00 added 100.0 W side None mount (7.0, 6.0) | Add HIGHBAY at mounting point 27 (7.0, 6.0).
+  7 ADD        gain 186.5 cov 1.00 added 100.0 W side None mount (7.0, 10.0) | Add HIGHBAY at mounting point 51 (7.0, 10.0).
+SUGGEST-CHECK first suggestion is MOVE: PASS (MOVE)
+SUGGEST-CHECK its mounting point has x = 7: PASS (x = 7)
+hall H1 suggestions=false: 200 in 108 ms, suggestions=None, occluders equal: True
+office P2: 200 in 87 ms
+  0 MOVE       gain 249.5 cov 1.00 added 0.0 W side 30 | Move L-6-4 (PANEL) to mounting point 76 (16.5, 10.5).
+  1 MOVE       gain 247.4 cov 1.00 added 0.0 W side 151 | Move L-10-2 (PANEL) to mounting point 76 (16.5, 10.5).
+  2 MOVE       gain 246.2 cov 1.00 added 0.0 W side 88 | Move L-6-6 (PANEL) to mounting point 76 (16.5, 10.5).
+  3 ADD        gain 219.7 cov 1.00 added 18.0 W side None | Add SPOT at mounting point 76 (16.5, 10.5).
+  4 ADD        gain 258.2 cov 1.00 added 52.0 W side None | Add PANEL at mounting point 76 (16.5, 10.5).
+  5 ADD        gain 248.9 cov 1.00 added 52.0 W side None | Add PANEL at mounting point 75 (15.0, 10.5).
+office region without deficit candidate (D-K1-00:top): 200, 8 suggestions
+missing flag: 400
+flag not a boolean: 400
+```
 ### Last optimize endpoint check (P7 verification 3)
-Office preset posted to `/api/sim/optimize` with `"zoneCosts": true` (script outside the repository), 2026-12-17 02:42
+Office preset posted to `/api/sim/optimize` with `"zoneCosts": true` (script outside the repository), 2026-12-17 02:42; not run again in P8
 ```
 OPTIMIZE-CHECK levels for every unlocked light: PASS (25 of 25)
 OPTIMIZE-CHECK powerAfter below powerBefore: FAIL (1264.00 W -> 1358.82 W)
@@ -292,7 +341,7 @@ OPTIMIZE-CHECK one cost per zone, none negative: PASS (Z1 1056.30 W, Z2 3.08 W, 
 OPTIMIZE-CHECK fulfilment 0.8746 -> 0.9273, unreachable 432
 ```
 ### Last smoke test
-`sh tools/smoke-run.sh`, 2026-12-17 02:42, exit code 1 (`office-optimize` FAIL, O1)
+`sh tools/smoke-run.sh`, 2026-12-17 03:08, exit code 1 (`office-optimize` FAIL, O1)
 ```
 shell PASS
 office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
@@ -303,7 +352,7 @@ office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
 hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
-office-bench PASS bench=63.2ms (recompute alone 52.9ms) #status-power="1264 W" #status-fulfilment="87 %"
+office-bench PASS bench=62.4ms (recompute alone 52.2ms) #status-power="1264 W" #status-fulfilment="87 %"
 office-edit PASS #status-power="1316 W" #status-fulfilment="91 %" expected 1316 W (office-V0 + 52)
 office-paint PASS #status-power="1264 W" #status-fulfilment="74 %"
 office-P1 PASS #explain-cause="OCC" #status-power="1264 W" #status-fulfilment="87 %"
@@ -317,7 +366,12 @@ office-cost PASS #status-power="1264 W" #status-fulfilment="87 %"
 office-V4 PASS #status-power="1264 W" #status-fulfilment="87 %"
 office-V5 PASS #status-power="1264 W" #status-fulfilment="87 %"
 office-optimize FAIL #status-power="1359 W" #status-fulfilment="93 %" (office-cost: 1264 W, 87 %) | power 1359 W is not lower than 1264 W of office-cost
-SUMMARY passed=22 failed=1
+office-P2-sugg PASS #sugg-0-kind="MOVE" #status-power="1264 W" #status-fulfilment="87 %"
+hall-H1-sugg PASS #sugg-0-kind="MOVE" #status-power="2400 W" #status-fulfilment="77 %"
+hall-H1-apply PASS #status-power="2400 W" #status-fulfilment="85 %" (hall-V0: 77 %)
+hall-V0-top PASS #status-power="2400 W" #status-fulfilment="77 %"
+hall-H1-apply-top PASS #status-power="2400 W" #status-fulfilment="85 %" (hall-V0: 77 %)
+SUMMARY passed=27 failed=1
 ```
 
 ## Prompt reports
@@ -447,6 +501,27 @@ SUMMARY passed=22 failed=1
 - Assumptions: A74 to A84. Deviations: none. Fallbacks: none.
 - Open problems: O1 (now also visible as one failing smoke case, one failing item of verification 3 and one screenshot row), O2, O3 (unchanged).
 
+### P8 Suggestions: DONE
+- Preconditions: P7 DONE WITH OPEN PROBLEMS. "The self-test passes T1 to T20" does not hold since P2 (T13 FAIL, O1); continued under the rule for open problems.
+- Tasks done: 1 to 8.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026. (2) self-test: 19 PASS, T13 FAIL (O1, unchanged); no new failure. (3) hall preset with the region of H1 and `"suggestions": true`: first suggestion MOVE (L-2-0 to mounting point 39), mounting point x = 7: PASS. (4) smoke: 27 of 28 PASS; the three cases of this prompt pass (`office-P2-sugg` MOVE, `hall-H1-sugg` MOVE, `hall-H1-apply` 85 % against 77 %); `office-optimize` FAIL as in P7 (O1). So "passes all cases" is not met, by the inherited failure only. (5) screenshots opened:
+  - `office-P2-sugg`: list 1 with six rows (three MOVE, three ADD) and their numbers; list 2 with the optimizer row first.
+  - `hall-H1-sugg`: first row "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0)", a point in the aisle between R1 and R2.
+  - `hall-H1-apply`: one light marker above the aisle between R1 and R2; the marker of the near row is gone. The aisle floor is hidden by a rack from this camera, so the second half of the row was checked on the pair `hall-V0-top` / `hall-H1-apply-top`: the marker sits in that aisle and the floor around it is lighter than before. Inside the probe disc the 30 % region highlight adds to the brightness; outside the disc the dark patch of `hall-V0-top` is gone as well.
+- Verified by hand in the browser (puppeteer probes, not part of the smoke test), in the last state of the code unless noted:
+  - hall H1: lists, kinds, note line; hover ghost of a MOVE row (outline at the target), of a REMOVE_BOX row (box outline) and of an ADD row in the office (screenshots viewed);
+  - preview of a MOVE row: banner "Preview: Move …", predicted +254 lx, simulated +275 lx, one columns request, rows unchanged; a row Apply under the preview is refused; Cancel restores the status; Apply from the preview sends no columns request, keeps the previewed result (85 %), is one undo step; undo restores 77 % and the first list;
+  - direct Apply of MOVE: one columns request, same result as the preview; of ADD: one columns request, same fulfilment as via the preview; of RAISE and REMOVE_LIGHT: no columns request;
+  - previews of ADD (+220 / +221 lx), RAISE (+165 / +165 lx), REMOVE_BOX (+378 / +386 lx, Apply enabled), REMOVE_LIGHT (equal, power 100 W lower; applied: 23 lights, fulfilment unchanged);
+  - list 2: Select selects the light, Run sends one optimize request; unit switch changes added power and savings to kWh/a;
+  - request rule: seven `explain` requests without the list during a probe drag, one with the list on release; Shift + click on a zone, a committed dimming step and opening the tab from the Cost tab each send one request with the list; switching between Explain and Suggestions sends nothing; without a region list 1 shows "Probe a region to get suggestions for it." and nothing is sent; after an applied fix "The region meets its target.";
+  - no page errors in any probe.
+- Probe checks that failed, and why: (a) "Shift + click sends a request" failed once because the clicked spot had no zone (toast "This spot has no zone."); repeated on a spot with a zone: ok. (b) "a RAISE row leads the list of the dimmed region P3" failed: my expectation was wrong, the list is sorted as SPEC 9.3 says (coverage first), and the two RAISE rows (coverage 71 % and 27 %) follow the MOVE and ADD rows with 100 %. Nothing changed; noted for review as Finding 15.
+- Changes of earlier work that this prompt needed: the preview block moved above the tabs (A91); the script runner no longer depends on frames (A94); `ExplainArrived` carries the list; probe moves emit `DragRegion` (A88).
+- NOT VERIFIED: a suggestion for a zone region with a deficit; the ghost of a batwing light with yaw; list 1 with locked lights; behaviour on a slow connection (a list that arrives after the region changed is dropped by its generation, not observed); touch input; hi-dpi.
+- Assumptions: A85 to A95. Deviations: none. Fallbacks: none.
+- Open problems: none new. O1, O2, O3 unchanged.
+
 ## Log
 - 2026-12-16 23:24 P0.1 START baseline: `dotnet tool restore`, `dotnet paket restore`
 - 2026-12-16 23:26 P0.1 DONE restore OK; client type check OK (0 errors, 25 s); server build OK (0 errors, 33 s). .NET SDK 8.0.413, workload wasm-tools present, Node v22.15.0.
@@ -573,3 +648,17 @@ SUMMARY passed=22 failed=1
 - 2026-12-17 02:46 TEST final state: client type check 0 errors, server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1); `--check-explain` PASS; optimize endpoint check 2 of 3 PASS (power FAIL, O1)
 - 2026-12-17 02:46 SMOKE 22 of 23 PASS, office-optimize FAIL (O1); screenshots office-cost, office-V4, office-V5, office-optimize opened
 - 2026-12-17 02:46 P7 ASSUME A74 to A84; O1 extended with the P7 evidence; CLAUDE.md updated; P7 DONE WITH OPEN PROBLEMS
+- 2026-12-17 02:46 P7 COMMIT 4157796 "P7: Cost and optimizer"
+- 2026-12-17 02:46 P8 START preconditions: P7 is DONE WITH OPEN PROBLEMS, self-test 19 PASS / T13 FAIL (O1), smoke 22 of 23 PASS (office-optimize FAIL, O1)
+- 2026-12-17 02:48 P8.1 START list 1 in the answer of `POST /api/sim/explain`
+- 2026-12-17 03:14 P8.1 DONE list 1 in the answer of `explain` (`Json.writeSuggestions/readSuggestions`, `QueryHandlers.explained`); TEST hall H1: 200 in 317 ms with the list (109 ms without), 8 suggestions, first MOVE L-2-0 to mounting point 39 (7.0, 8.0); office P2: first MOVE L-6-4 to mounting point 76; missing flag or non-boolean flag: 400
+- 2026-12-17 03:14 P8.2 P8.3 DONE request rule (`asksExplain`, `wantsList`, `DragRegion`, `RegionDrag`), model fields `SuggestList1`, `SuggestList2`, `SuggestVM`, `SuggestRows1`, `SuggestRows2`; adaptify without errors
+- 2026-12-17 03:14 P8.4 P8.5 P8.6 P8.7 DONE Suggestions tab, `Derive.suggestStage`, ghost `LightOutline`, preview generalised (`Preview.Apply`, preview block above the tabs), `Commit (Suggested g)`; client type check 0 errors
+- 2026-12-17 03:14 P8 PROBE 1 (hall H1: lists, hover, preview, cancel, apply, undo, direct apply): 15 checks, 15 ok
+- 2026-12-17 03:14 P8 PROBE 2 (list 2, unit switch, box preview, no region): 14 checks, 14 ok; layout of the rows made more compact after viewing the screenshots; "-0 lx" replaced by "+0 lx"
+- 2026-12-17 03:14 P8 PROBE 3 (office P2: ADD ghost, preview, apply; probe drag request rule; tab switches): 11 checks, 10 ok, 1 FAIL = Shift + click on a spot without a zone (mistake of the probe)
+- 2026-12-17 03:14 P8 PROBE 4 (office P3: RAISE; Shift + click on a zone): 6 checks, 5 ok, 1 FAIL = "RAISE leads the list" (expectation of the probe wrong, SPEC sort order; Finding 15)
+- 2026-12-17 03:14 P8.8 DONE script `applyFirst`, script runner polled after every message, smoke cases office-P2-sugg, hall-H1-sugg, hall-H1-apply, hall-V0-top, hall-H1-apply-top
+- 2026-12-17 03:14 TEST final state: client type check 0 errors, server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1); `--check-explain` PASS; suggestion endpoint check PASS
+- 2026-12-17 03:14 SMOKE 27 of 28 PASS, office-optimize FAIL (O1); screenshots office-P2-sugg, hall-H1-sugg, hall-H1-apply, hall-V0-top, hall-H1-apply-top opened
+- 2026-12-17 03:14 P8 ASSUME A85 to A95; Finding 15; CLAUDE.md updated; P8 DONE

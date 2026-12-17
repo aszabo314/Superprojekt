@@ -137,36 +137,36 @@ module UpdateHelpers =
         let landed () = count <- max 0 (count - 1)
         let idle () = count = 0
 
-    // Occluder shares of the Explain tab: at most one request per 80 ms, the
-    // latest inputs win, an older answer is dropped by its generation.
+    // Occluder shares and suggestions of a region: at most one request per
+    // 80 ms, the latest inputs win, an older answer is dropped by its generation.
     module Explain =
         let private minGapMs = 80.0
         let mutable private generation = 0
         let mutable private lastSent = -1e9
         let mutable private waiting = false
-        let mutable private latest : (SceneState * Region) option = None
+        let mutable private latest : (SceneState * Region * bool) option = None
 
         let isCurrent (g : int) = g = generation
 
         let private send (env : Env<Message>) =
             match latest with
             | None -> Requests.landed ()
-            | Some (scene, region) ->
+            | Some (scene, region, suggestions) ->
                 latest <- None
                 lastSent <- Derive.nowMs ()
                 let g = generation
                 async {
                     try
-                        let! r = Query.explain ApiConfig.apiBase.Value scene region false
+                        let! r = Query.explain ApiConfig.apiBase.Value scene region suggestions
                         env.Emit [ExplainArrived(g, r)]
                     with e ->
                         env.Emit [ExplainArrived(g, Result.Error e.Message)]
                 } |> Async.StartImmediate
 
-        let request (env : Env<Message>) (scene : SceneState) (region : Region) =
+        let request (env : Env<Message>) (scene : SceneState) (region : Region) (suggestions : bool) =
             generation <- generation + 1
             let queued = latest.IsSome
-            latest <- Some (scene, region)
+            latest <- Some (scene, region, suggestions)
             // One open request per send: a queued one is replaced, not added.
             if not queued then Requests.started ()
             let wait = minGapMs - (Derive.nowMs () - lastSent)
@@ -247,26 +247,38 @@ module UpdateHelpers =
                   Commit (FillFace (Array.findIndex (fun n -> n = "wall_y1") Layout.roomFaceNames, s.Zones.Length)) ]
             | "previewSB1" -> [ PreviewWithout "SB1" ]
             | "optimize1" -> [ RunOptimize false ]
+            | "applyFirst" -> [ ApplySuggestion (1, 0) ]
             | _ -> []
 
-        // 0 = not started, 1 = dispatched, 2 = processed by the reducer, 3 = reported
+        // 0 = before the first picture, 1 = waiting for the page to settle,
+        // 2 = dispatched, 3 = processed by the reducer, 4 = reported or no script
         let mutable private state = 0
 
+        // Runs after every message, since an answer need not cause a frame.
+        // The script starts from the settled page (what the URL asked for has
+        // its answers, list 1 among them), and #script-done appears once
+        // every request the script caused has landed.
+        let poll (env : Env<Message>) (scene : SceneState) =
+            if (state = 1 || state = 3) && Columns.idle () && Requests.idle () then
+                if state = 1 then
+                    state <- 2
+                    let messages = sequence (ApiConfig.urlParam "script" |> Option.defaultValue "") scene @ [ScriptEnd]
+                    // Deferred: this may run inside the reducer.
+                    task {
+                        do! System.Threading.Tasks.Task.Delay 1
+                        env.Emit messages
+                    } |> ignore
+                else
+                    state <- 4
+                    mark "script-done"
+
+        // The first colours are on screen.
         let start (env : Env<Message>) (scene : SceneState) =
             if state = 0 then
-                match ApiConfig.urlParam "script" with
-                | Some name ->
-                    state <- 1
-                    env.Emit (sequence name scene @ [ScriptEnd])
-                | None -> state <- 3
+                state <- (if (ApiConfig.urlParam "script").IsSome then 1 else 4)
+                poll env scene
 
-        let processed () = if state = 1 then state <- 2
-
-        // #script-done appears once every request the script caused has landed.
-        let frameRendered () =
-            if state = 2 && Columns.idle () && Requests.idle () then
-                state <- 3
-                mark "script-done"
+        let processed () = if state = 2 then state <- 3
 
     // bench=1: ten dimming changes, each timed from its message to the frame
     // that shows the new colours.

@@ -20,9 +20,10 @@ module Query =
             return parse doc.RootElement
         }
 
-    // Occluder shares of a region (shap, sole, joint per box, in lx).
+    // Occluder shares of a region (shap, sole, joint per box, in lx) and,
+    // with `suggestions`, the edits that fix its deficit.
     let explain (serverUrl : string) (scene : Lightsim.SceneState) (region : Lightsim.Region) (suggestions : bool)
-            : Async<Result<Lightsim.OccluderShare[], string>> =
+            : Async<Result<Lightsim.OccluderShare[] * Lightsim.Suggestion[] option, string>> =
         async {
             let json =
                 Lightsim.Json.toText (fun w ->
@@ -31,8 +32,11 @@ module Query =
                     Lightsim.Json.writeRegion w "region" region
                     w.WriteBoolean("suggestions", suggestions)
                     w.WriteEndObject())
-            let! shares = post serverUrl "/sim/explain" json (fun root -> Lightsim.Json.readOccluders (root.GetProperty "occluders"))
-            return Result.Ok shares
+            let! answer =
+                post serverUrl "/sim/explain" json (fun root ->
+                    Lightsim.Json.readOccluders (root.GetProperty "occluders"),
+                    Lightsim.Json.readSuggestions (root.GetProperty "suggestions"))
+            return Result.Ok answer
         }
 
     // Dimming levels of the optimizer and, with `zoneCosts`, the counterfactual cost per zone in W.

@@ -64,24 +64,30 @@ let private binary (bytes : byte[]) : HttpHandler =
 let private json (write : Utf8JsonWriter -> unit) : HttpHandler =
     setHttpHeader "Content-Type" "application/json" >=> setBodyFromString (Json.toText write)
 
-// Occluder attribution of a region: shap, sole and joint per box, in lx.
-let occluders (s : SceneState) (region : Region) : OccluderShare[] =
+// Occluder attribution of a region (shap, sole and joint per box, in lx)
+// and, if asked for, the edits that fix its deficit.
+let explained (s : SceneState) (region : Region) (suggestions : bool) : OccluderShare[] * Suggestion[] option =
     let geo, data = simulate s s.Lights
     let rho = Bounce.patchRho s geo.Layout
     let sim = { Scene = s; Geo = geo; Lights = data; Cols = data |> Array.Parallel.map (Sim.columns geo rho) }
-    let texels = Region.resolve s geo.Layout (Fields.computeFull sim s) region
-    Attribution.shares s (Attribution.region geo.Layout data (s.Lights |> Array.map (fun l -> l.D)) texels)
+    let fields = Fields.computeFull sim s
+    let texels = Region.resolve s geo.Layout fields region
+    let shares = Attribution.shares s (Attribution.region geo.Layout data (s.Lights |> Array.map (fun l -> l.D)) texels)
+    shares, (if suggestions then Some (Suggest.list1 sim s fields (Region.stats s geo.Layout fields texels)) else None)
+
+let occluders (s : SceneState) (region : Region) : OccluderShare[] = fst (explained s region false)
 
 let explain : HttpHandler =
     tryQuery "explain" (fun ctx -> task {
         let! body = ctx.ReadBodyFromRequestAsync()
         use doc = JsonDocument.Parse body
         let s = readScene doc.RootElement
-        let shares = occluders s (Json.readRegion (prop doc.RootElement "region"))
+        let wanted = (prop doc.RootElement "suggestions").GetBoolean()
+        let shares, list = explained s (Json.readRegion (prop doc.RootElement "region")) wanted
         return json (fun w ->
             w.WriteStartObject()
             Json.writeOccluders w "occluders" shares
-            w.WriteNull "suggestions"
+            Json.writeSuggestions w "suggestions" list
             w.WriteEndObject())
     })
 

@@ -50,6 +50,12 @@ const cases = [
   { name: 'office-V5', params: 'preset=office&mode=V5', read: status },
   // The optimizer must save power and keep the fulfilment.
   { name: 'office-optimize', params: 'preset=office&tab=cost&script=optimize1', read: status, powerBelow: 'office-cost' },
+  { name: 'office-P2-sugg', params: 'preset=office&probe=P2&tab=suggestions', read: status, firstKind: ['ADD', 'MOVE'] },
+  { name: 'hall-H1-sugg', params: 'preset=hall&probe=H1&tab=suggestions', read: status, firstKind: ['MOVE'] },
+  { name: 'hall-H1-apply', params: 'preset=hall&probe=H1&tab=suggestions&script=applyFirst', read: status, fulfilmentAbove: 'hall-V0' },
+  // A rack hides the floor of that aisle from the default camera: the same pair from above.
+  { name: 'hall-V0-top', params: 'preset=hall&mode=V0', keys: ['t'], read: status },
+  { name: 'hall-H1-apply-top', params: 'preset=hall&probe=H1&tab=suggestions&script=applyFirst', keys: ['t'], read: status, fulfilmentAbove: 'hall-V0' },
 ];
 
 function findBrowser() {
@@ -110,8 +116,20 @@ async function runCase(browser, baseUrl, c, outDir) {
       for (const k of c.keys) await page.keyboard.press(k);
       await new Promise(r => setTimeout(r, 1500));
     }
+    if (c.firstKind) {
+      // List 1 is filled by a server answer.
+      await page.waitForFunction(() => {
+        const k = document.querySelector('#sugg-0-kind');
+        return k !== null && k.textContent.trim() !== '';
+      }, { timeout: 180000 });
+      await new Promise(r => setTimeout(r, 500));
+      const kind = await page.$eval('#sugg-0-kind', e => e.textContent.trim());
+      detail += (detail ? ' ' : '') + '#sugg-0-kind="' + kind + '"';
+      if (!c.firstKind.includes(kind)) problems.push('#sugg-0-kind is ' + kind + ', expected ' + c.firstKind.join(' or '));
+    }
     if (/(^|&)script=/.test(c.params)) {
       await page.waitForFunction(() => document.querySelector('#script-done') !== null, { timeout: 180000 });
+      await page.waitForFunction(() => document.querySelector('#status-busy').textContent.trim() === '', { timeout: 180000 });
       await new Promise(r => setTimeout(r, 1500));
     }
     if (/(^|&)tab=explain/.test(c.params)) {
@@ -183,7 +201,7 @@ async function runCase(browser, baseUrl, c, outDir) {
   const fulfilments = {};
   for (const c of selected) {
     // A comparison needs the values of its base case, also when that case was not asked for.
-    const baseName = c.powerAbove ? c.powerAbove.base : c.powerBelow;
+    const baseName = c.powerAbove ? c.powerAbove.base : (c.powerBelow || c.fulfilmentAbove);
     if (baseName && !(baseName in powers)) {
       const base = await runCase(browser, baseUrl, cases.find(x => x.name === baseName), outDir);
       powers[baseName] = base.power;
@@ -196,6 +214,11 @@ async function runCase(browser, baseUrl, c, outDir) {
       r.detail += ' (' + c.powerBelow + ': ' + powers[c.powerBelow] + ' W, ' + fulfilments[c.powerBelow] + ' %)';
       if (!(r.power < powers[c.powerBelow])) r.problems.push('power ' + r.power + ' W is not lower than ' + powers[c.powerBelow] + ' W of ' + c.powerBelow);
       if (!(r.fulfilment >= fulfilments[c.powerBelow])) r.problems.push('fulfilment ' + r.fulfilment + ' % is lower than ' + fulfilments[c.powerBelow] + ' % of ' + c.powerBelow);
+    }
+    if (c.fulfilmentAbove) {
+      const base = fulfilments[c.fulfilmentAbove];
+      r.detail += ' (' + c.fulfilmentAbove + ': ' + base + ' %)';
+      if (!(r.fulfilment > base)) r.problems.push('fulfilment ' + r.fulfilment + ' % is not higher than ' + base + ' % of ' + c.fulfilmentAbove);
     }
     if (c.powerAbove) {
       const expected = powers[c.powerAbove.base] + c.powerAbove.by;

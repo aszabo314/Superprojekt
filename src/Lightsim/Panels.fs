@@ -350,8 +350,8 @@ module Panels =
           Text = g.Text
           Gain =
             (match g.GainMax with
-             | Some mx -> sprintf "%.0f to %.0f lx" g.Gain mx
-             | None -> if list1 then sprintf "+%.0f lx" g.Gain else "")
+             | Some mx when sprintf "%.0f" mx <> sprintf "%.0f" g.Gain -> sprintf "+%.0f to +%.0f lx" g.Gain mx
+             | _ -> if list1 then sprintf "+%.0f lx" g.Gain else "")
           Coverage = (if list1 then Fmt.pct g.Coverage else "")
           CoverageShare = g.Coverage
           AddedPower = (if list1 then (if g.AddedPower > 0.0 then "+" + Fmt.power unit g.AddedPower else "none") else "")

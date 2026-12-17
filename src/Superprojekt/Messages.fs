@@ -13,6 +13,7 @@ type EditOp =
     | SetDimming of id : string * d : float
     | AllTo100
     | SetDimmings of Map<string, float>
+    | Suggested of Suggestion
     | AddBox of x0 : float * y0 : float
     | MoveBox of id : string * x0 : float * y0 : float
     | RotateBox of id : string
@@ -83,10 +84,17 @@ type Message =
     | ScriptEnd
 
     | SetRegion of Region option
+    // A step of a probe drag; ToolUp ends it.
+    | DragRegion of Region
     | SetLinkHover of string option
-    | ExplainArrived of generation : int * Result<OccluderShare[], string>
+    | ExplainArrived of generation : int * Result<OccluderShare[] * Suggestion[] option, string>
     | JointMapArrived of generation : int * boxId : string * Result<float32[], string>
     | PreviewWithout of boxId : string
+    // Rows of the Suggestions tab: list 1 or 2, row index.
+    | HoverSuggestion of (int * int) option
+    | PreviewSuggestion of list : int * row : int
+    // Commits the edit of the row; a row without an edit selects its light.
+    | ApplySuggestion of list : int * row : int
     | PreviewColumnsArrived of generation : int * Result<int * (string * Columns)[], string>
     | ApplyPreview
     | CancelPreview

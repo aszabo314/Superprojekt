@@ -506,6 +506,7 @@ body.loaded { background: #f4f6f8; }
 .ex-preview-btn { height: 18px; padding: 0 4px; font-size: 10px; line-height: 16px; }
 .ex-preview {
     display: flex; flex-direction: column; gap: 2px;
+    margin: 8px 10px 0 10px;
     padding: 6px 8px; border: 1px solid #1a56db; border-radius: 3px; background: #eff4ff;
 }
 .ex-preview .ex-k { min-width: 190px; }
@@ -542,4 +543,23 @@ body.loaded { background: #f4f6f8; }
 .co-parts { flex: 0 0 120px; height: 6px; }
 .co-parts-text { color: #475569; white-space: nowrap; }
 .co .ex-th.co-zone-row, .co .ex-th.co-light-row { margin-top: 0; }
+
+/* ── Suggestions tab ───────────────────────────────────────────────── */
+
+/* Text over the full width, numbers left, buttons at the lower right. */
+.sg-row {
+    display: grid; grid-template-columns: 1fr auto; column-gap: 8px; row-gap: 2px; align-items: end;
+    padding: 6px 4px; border-bottom: 1px solid #eef1f5;
+}
+.sg-row:hover { background: #edf0f4; }
+.sg-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 1.35; }
+.sg-numbers, .sg-side { grid-column: 1; }
+.sg-row .rp-buttons { grid-column: 2; grid-row: 2 / span 2; margin-top: 0; flex-wrap: nowrap; }
+.sg-row .tb-btn { height: 20px; padding: 0 6px; font-size: 11px; line-height: 18px; }
+.sg-kind {
+    flex: none; padding: 0 5px; border: 1px solid #64748b; border-radius: 3px; background: #ffffff;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.03em; color: #0f172a;
+}
+.sg-numbers { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 11px; line-height: 16px; }
+.sg-side { font-size: 11px; line-height: 16px; color: #475569; }
 

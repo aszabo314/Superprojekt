@@ -44,6 +44,8 @@ type Ghost =
     | LightGhost of mount : int
     | BoxGhost of x0 : float * y0 : float * size : V3 * valid : bool
     | RingGhost of face : int * centre : V3 * radius : float
+    // A light as a suggestion would place it, or the light a suggestion names.
+    | LightOutline of Light
 
 // The inline form of the zone list.
 type ZoneForm =
@@ -63,18 +65,26 @@ type PropsVM =
     | LightProps of LightPropsVM
     | BoxProps of BoxPropsVM
 
-// A temporary scene without one box, shown instead of the scene once its
-// columns have arrived.
+// A temporary scene with one edit applied, shown instead of the scene once
+// its columns have arrived.
+[<ReferenceEquality>]
 type Preview =
-    { BoxId : string
+    { Label : string
+      // The edit as Apply commits it; an edit that Edit.fs refuses can be looked at only.
+      Apply : SceneState -> Result<SceneState, string>
+      // Box the temporary scene lacks: its texels have no counterpart in the
+      // gain comparison, and its sole value is the prediction once known.
+      RemovedBox : string option
+      PredictedLabel : string
       Scene : SceneState
       Sim : ClientSim option
-      // Gain of E on the region in lx: sole of the box (direct light only),
-      // and the difference of the two simulations.
+      // Gain of E on the region in lx: the prediction, and the difference of
+      // the two simulations.
       Predicted : float option
       Simulated : float option }
 
-type PreviewVM = { Label : string; Predicted : string; Simulated : string; CanApply : bool; Ready : bool }
+type PreviewVM =
+    { Label : string; PredictedLabel : string; Predicted : string; Simulated : string; CanApply : bool; Ready : bool }
 
 // What the reducer keeps between messages to recompute only what changed.
 [<ReferenceEquality>]
@@ -140,6 +150,9 @@ type Model =
         // Region of the probe tool; None = the Explain tab looks at all texels with a deficit.
         [<NonAdaptive>]
         Region : Region option
+        // Between the press and the release of the probe tool.
+        [<NonAdaptive>]
+        RegionDrag : bool
         // None while the Explain tab is closed.
         ExplainVM : ExplainVM option
         // Occluder shares of the server for the current scene and region; None = not yet answered.
@@ -155,12 +168,24 @@ type Model =
         Preview : Preview option
         PreviewVM : PreviewVM option
 
+        // Edits that fix the deficit of the region, from the server, for the
+        // current scene and region; None = not asked for or not yet answered.
+        [<NonAdaptive>]
+        SuggestList1 : Suggestion[] option
+        // List 2 as the Suggestions tab shows it: its row buttons refer to it by index.
+        [<NonAdaptive>]
+        SuggestList2 : Suggestion[]
+        // None while the Suggestions tab is closed.
+        SuggestVM : SuggestVM option
+
         // None while the Cost tab is closed.
         CostVM : CostVM option
-        // Row counts of the Cost tables: their rows are built once per count
-        // and only their texts follow the view model.
+        // Row counts of the Cost and Suggestions tables: their rows are built
+        // once per count and only their texts follow the view model.
         CostZoneRows : int
         CostLightRows : int
+        SuggestRows1 : int
+        SuggestRows2 : int
         // Counterfactual cost in W by zone id, for the current scene; None = not computed.
         [<NonAdaptive>]
         ZoneCosts : Map<string, float> option
@@ -236,6 +261,7 @@ module Model =
             Props = NoProps
 
             Region = None
+            RegionDrag = false
             ExplainVM = None
             ExplainOcc = None
             LinkHover = None
@@ -243,9 +269,15 @@ module Model =
             Preview = None
             PreviewVM = None
 
+            SuggestList1 = None
+            SuggestList2 = [||]
+            SuggestVM = None
+
             CostVM = None
             CostZoneRows = 0
             CostLightRows = 0
+            SuggestRows1 = 0
+            SuggestRows2 = 0
             ZoneCosts = None
             OptResult = None
             OptLine = ""

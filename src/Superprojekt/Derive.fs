@@ -136,6 +136,10 @@ module Derive =
                 let f = sim.Layout.Faces.[face]
                 LineGlyphs.addRing cores (v3d (centre + f.N * 0.01)) (v3d f.U) (v3d f.V) radius white 1.6 40
             | _ -> ()
+        | LightOutline x ->
+            let p = Layout.lightPos s x
+            let struct (hx, hy) = Layout.markerHalf x
+            rect cores (V3d(p.X, p.Y, p.Z - markerDrop)) (hx + 0.06) (hy + 0.06) white 1.6
         | NoGhost -> ()
         under.ToArray(), cores.ToArray()
 
@@ -239,9 +243,13 @@ module Derive =
                             match m.Region with
                             | Some _ -> d.RegionTexels
                             | None -> Region.resolve m.Scene main.Layout d.Fields Deficit
-                        // Texels on the removed box have no counterpart: both means leave them out.
-                        let own = p.BoxId + ":"
-                        let before = region |> Array.filter (fun i -> not (main.Layout.Faces.[main.Layout.FaceOf.[i]].Key.StartsWith own))
+                        // Texels on a removed box have no counterpart: both means leave them out.
+                        let before =
+                            match p.RemovedBox with
+                            | Some id ->
+                                let own = id + ":"
+                                region |> Array.filter (fun i -> not (main.Layout.Faces.[main.Layout.FaceOf.[i]].Key.StartsWith own))
+                            | None -> region
                         let after = Region.remap main.Layout before l
                         let gain = Region.meanOf l after fields.E - Region.meanOf main.Layout before d.Fields.E
                         { m with Preview = Some { p with Simulated = Some gain } }
@@ -343,11 +351,16 @@ module Derive =
         else
             let vm =
                 m.Preview |> Option.map (fun p ->
-                    let gain (x : float option) = match x with Some v -> sprintf "%+.0f lx" v | None -> "computing"
-                    { Label = "without " + p.BoxId
+                    // No "-0 lx" for a loss below half a lux.
+                    let gain (x : float option) =
+                        match x with
+                        | Some v -> sprintf "%+.0f lx" (if abs v < 0.5 then 0.0 else v)
+                        | None -> "computing"
+                    { Label = p.Label
+                      PredictedLabel = p.PredictedLabel
                       Predicted = gain p.Predicted
                       Simulated = gain p.Simulated
-                      CanApply = (match Edit.tryBox m.Scene p.BoxId with Some b -> b.Movable | None -> false)
+                      CanApply = (match p.Apply m.Scene with Result.Ok _ -> true | Result.Error _ -> false)
                       Ready = p.Sim.IsSome })
             if vm = m.PreviewVM then m else { m with PreviewVM = vm }
 
@@ -385,6 +398,37 @@ module Derive =
                         let m = { m with CostVM = Some vm }
                         let m = if m.CostZoneRows = vm.Zones.Length then m else { m with CostZoneRows = vm.Zones.Length }
                         if m.CostLightRows = vm.Lights.Length then m else { m with CostLightRows = vm.Lights.Length }
+            | _ -> m
+
+    // List 2 and the view model of the Suggestions tab. Under a preview the
+    // tab keeps the lists of the scene, whose rows the buttons refer to.
+    let private suggestStage (old : Model) (m : Model) : Model =
+        if m.RightTab <> SuggestionsTab then
+            if m.SuggestVM.IsNone then m
+            else { m with SuggestVM = None; SuggestList2 = [||]; SuggestRows1 = 0; SuggestRows2 = 0 }
+        else
+            let s, _, inPreview = shown m
+            match m.Derived with
+            | Some d when not inPreview && m.SimGeoKey = m.GeoKey && same d.Lights s.Lights ->
+                let unit = s.View.Unit
+                let fieldsSame =
+                    m.SuggestVM.IsSome && old.RightTab = SuggestionsTab && old.Scene.View.Unit = unit
+                    && (match old.Derived with Some o -> same o.Fields d.Fields | None -> false)
+                let regionSame =
+                    same old.Region m.Region
+                    && (match old.Derived with Some o -> same o.RegionTexels d.RegionTexels | None -> false)
+                if fieldsSame && regionSame && same old.SuggestList1 m.SuggestList1 then m
+                else
+                    let list2 = if fieldsSame then m.SuggestList2 else Suggest.list2 s d.Fields
+                    let stats = if m.Region.IsSome then Some (Region.stats s d.Layout d.Fields d.RegionTexels) else None
+                    let vm = Panels.suggestions s stats m.SuggestList1 list2
+                    let m = if same list2 m.SuggestList2 then m else { m with SuggestList2 = list2 }
+                    match m.SuggestVM with
+                    | Some current when current = vm -> m
+                    | _ ->
+                        let m = { m with SuggestVM = Some vm }
+                        let m = if m.SuggestRows1 = vm.List1.Length then m else { m with SuggestRows1 = vm.List1.Length }
+                        if m.SuggestRows2 = vm.List2.Length then m else { m with SuggestRows2 = vm.List2.Length }
             | _ -> m
 
     let private mountsShown (m : Model) =
@@ -425,4 +469,4 @@ module Derive =
 
     // `old` is the model before the message, `m` the model after its own changes.
     let refresh (old : Model) (m : Model) : Model =
-        m |> simStage old |> previewStage old |> costStage old |> overlayStage old |> propsStage old
+        m |> simStage old |> previewStage old |> costStage old |> suggestStage old |> overlayStage old |> propsStage old

@@ -59,6 +59,7 @@ module Update =
         | SetDimming (id, d) -> Edit.setDimming id d
         | AllTo100 -> Edit.allTo100
         | SetDimmings levels -> Edit.setDimmings levels
+        | Suggested g -> Suggest.apply g
         | AddBox (x0, y0) -> Edit.addBox model.ActiveBoxKind x0 y0
         | MoveBox (id, x0, y0) -> Edit.moveBox id x0 y0
         | RotateBox id -> Edit.rotateBox id
@@ -118,6 +119,53 @@ module Update =
         else
             PreviewColumns.cancel ()
             { model with Preview = None }
+
+    let private directOnly = "Predicted gain (direct light only)"
+
+    let private startPreview (env : Env<Message>) (label : string) (removedBox : string option) (predictedLabel : string)
+                             (predicted : float option) (edit : SceneState -> Result<SceneState, string>)
+                             (temporary : Result<SceneState, string>) (model : Model) =
+        let model = dropPreview model
+        if model.Optimizing then showToast env "The optimizer is still running. Try again in a moment." model
+        elif model.Busy || model.Sim.IsNone || model.SimGeoKey <> model.GeoKey then
+            showToast env "The simulation is still running. Try again in a moment." model
+        else
+            match temporary with
+            | Result.Error e -> showToast env e model
+            | Result.Ok scene ->
+                PreviewColumns.request env scene
+                { commitPending model with
+                    Preview =
+                        Some { Label = label; Apply = edit; RemovedBox = removedBox; PredictedLabel = predictedLabel
+                               Scene = scene; Sim = None; Predicted = predicted; Simulated = None }
+                    Ghost = NoGhost
+                    HoverTarget = NoHover }
+
+    let private suggestionAt (model : Model) (list : int) (row : int) : Suggestion option =
+        let rows = if list = 1 then defaultArg model.SuggestList1 [||] else model.SuggestList2
+        if row >= 0 && row < rows.Length then Some rows.[row] else None
+
+    let private suggestionGhost (s : SceneState) (g : Suggestion) : Ghost =
+        match g.Kind, g.Light |> Option.bind (Edit.tryLight s), g.Mount, g.Box |> Option.bind (Edit.tryBox s) with
+        | Add, _, Some mount, _ ->
+            match g.Type |> Option.bind Catalog.tryLightType with
+            | Some t -> LightOutline { Id = ""; Type = t.Key; Mount = mount; Yaw = 0; D = 1.0; Locked = false }
+            | None -> NoGhost
+        | Move, Some light, Some mount, _ -> LightOutline { light with Mount = mount }
+        | (Raise | RemoveLight | LowUtil), Some light, _, _ -> LightOutline light
+        | RemoveBox, _, _, Some b -> BoxGhost (b.X0, b.Y0, b.Size, true)
+        | _ -> NoGhost
+
+    // Change of E on the region when a light goes: minus its contribution,
+    // which the columns give without a simulation.
+    let private removalGain (model : Model) (lightId : string) : float option =
+        match model.Derived with
+        | Some d when same d.Lights model.Scene.Lights ->
+            d.Lights |> Array.tryFindIndex (fun x -> x.Id = lightId) |> Option.map (fun j ->
+                let texels = if model.Region.IsSome then d.RegionTexels else Region.resolve model.Scene d.Layout d.Fields Deficit
+                let adir, aind, _ = Region.lightMeans d.Layout [| d.Cols.[j] |] texels
+                -(d.Lights.[j].D * (adir.[0] + aind.[0])))
+        | _ -> None
 
     // A preview is looked at, then applied or cancelled; the scene under it does not change.
     let private changesScene (msg : Message) =
@@ -257,6 +305,7 @@ module Update =
         | Live op -> live env op model
         | CommitLive -> commitPending model
         | ToolUp ->
+            let model = if model.RegionDrag then { model with RegionDrag = false } else model
             match model.Tool, model.Ghost, model.Selection with
             | SelectTool, BoxGhost (x0, y0, _, valid), BoxSel id ->
                 let model = { model with Ghost = NoGhost }
@@ -285,7 +334,10 @@ module Update =
             model
 
         | SetRegion region ->
-            if model.Region = region then model else { model with Region = region }
+            if model.Region = region && not model.RegionDrag then model else { model with Region = region; RegionDrag = false }
+        | DragRegion region ->
+            if model.RegionDrag && model.Region = Some region then model
+            else { model with Region = Some region; RegionDrag = true }
         | SetLinkHover light ->
             if model.LinkHover = light then model else { model with LinkHover = light }
         | ExplainArrived (generation, result) ->
@@ -293,15 +345,18 @@ module Update =
             if not (Explain.isCurrent generation) then model
             else
                 match result with
-                | Result.Ok shares ->
-                    let model = { model with ExplainOcc = Some shares }
+                | Result.Ok (shares, list) ->
+                    let model = { model with ExplainOcc = Some shares; SuggestList1 = list }
                     // A preview that started before the answer gets its prediction now.
                     match model.Preview with
                     | Some p when p.Predicted.IsNone ->
-                        let sole = shares |> Array.tryFind (fun o -> o.Id = p.BoxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0
+                        let sole =
+                            shares |> Array.tryFind (fun o -> Some o.Id = p.RemovedBox)
+                            |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0
                         { model with Preview = Some { p with Predicted = Some sole } }
                     | _ -> model
-                | Result.Error e -> showToast env ("The occluder request failed: " + e) { model with ExplainOcc = Some [||] }
+                | Result.Error e ->
+                    showToast env ("The explain request failed: " + e) { model with ExplainOcc = Some [||]; SuggestList1 = Some [||] }
         | JointMapArrived (generation, boxId, result) ->
             Requests.landed ()
             if not (JointMap.isCurrent generation) then model
@@ -311,23 +366,40 @@ module Update =
                 | Result.Error e -> showToast env ("The blocked light of the box could not be computed: " + e) model
 
         | PreviewWithout boxId ->
-            let model = dropPreview model
             let s = model.Scene
-            if model.Optimizing then showToast env "The optimizer is still running. Try again in a moment." model
-            elif model.Busy || model.Sim.IsNone || model.SimGeoKey <> model.GeoKey then
-                showToast env "The simulation is still running. Try again in a moment." model
-            elif (Edit.tryBox s boxId).IsNone then showToast env "No such box." model
-            else
-                // A temporary scene, also for a fixed box: Edit.deleteBox refuses those.
-                let without = { s with Boxes = s.Boxes |> Array.filter (fun b -> b.Id <> boxId) }
-                PreviewColumns.request env without
-                let sole =
-                    model.ExplainOcc |> Option.map (fun shares ->
-                        shares |> Array.tryFind (fun o -> o.Id = boxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0)
-                { commitPending model with
-                    Preview = Some { BoxId = boxId; Scene = without; Sim = None; Predicted = sole; Simulated = None }
-                    Ghost = NoGhost
-                    HoverTarget = NoHover }
+            // A temporary scene, also for a fixed box: Edit.deleteBox refuses those.
+            let without =
+                if (Edit.tryBox s boxId).IsNone then Result.Error "No such box."
+                else Result.Ok { s with Boxes = s.Boxes |> Array.filter (fun b -> b.Id <> boxId) }
+            let sole =
+                model.ExplainOcc |> Option.map (fun shares ->
+                    shares |> Array.tryFind (fun o -> o.Id = boxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0)
+            startPreview env ("without " + boxId) (Some boxId) directOnly sole (Edit.deleteBox boxId) without model
+        | HoverSuggestion target ->
+            let ghost =
+                match target with
+                | Some (list, row) when model.Preview.IsNone ->
+                    (match suggestionAt model list row with Some g -> suggestionGhost model.Scene g | None -> NoGhost)
+                | _ -> NoGhost
+            if model.Ghost = ghost then model else { model with Ghost = ghost }
+        | PreviewSuggestion (list, row) ->
+            match suggestionAt model list row with
+            | None -> model
+            | Some g ->
+                let predicted, label =
+                    match g.Kind, g.Light with
+                    | RemoveLight, Some id -> removalGain model id, "Predicted gain"
+                    | (Add | Move | RemoveBox), _ -> Some g.Gain, directOnly
+                    | _ -> Some g.Gain, "Predicted gain"
+                let removed = if g.Kind = RemoveBox then g.Box else None
+                startPreview env g.Text removed label predicted (Suggest.apply g) (Suggest.apply g model.Scene) model
+        | ApplySuggestion (list, row) ->
+            match suggestionAt model list row with
+            | None -> model
+            | Some { Kind = LowUtil; Light = Some id } ->
+                if model.Selection = LightSel id then model else { model with Selection = LightSel id }
+            | Some _ when model.Preview.IsSome -> showToast env "Apply or cancel the preview first." model
+            | Some g -> { commit env (Suggested g) model with Ghost = NoGhost }
         | PreviewColumnsArrived (generation, result) ->
             Requests.landed ()
             match model.Preview, result with
@@ -362,7 +434,7 @@ module Update =
         | ApplyPreview ->
             match model.Preview with
             | Some ({ Sim = Some sim } as p) ->
-                match Edit.deleteBox p.BoxId model.Scene with
+                match p.Apply model.Scene with
                 | Result.Ok s ->
                     // The columns of the preview are the columns of the new scene.
                     Columns.adopt s
@@ -388,7 +460,14 @@ module Update =
         same a.Scene.Lights b.Scene.Lights && same a.Scene.Boxes b.Scene.Boxes && same a.Scene.Room b.Scene.Room
         && same a.Scene.Zones b.Scene.Zones && same a.Scene.RoomPaint b.Scene.RoomPaint && same a.Region b.Region
 
-    let update (env : Env<Message>) (model : Model) (msg : Message) =
+    // The Explain tab reads the occluder shares of any region, the Suggestions
+    // tab list 1, which exists for a probe region only.
+    let private asksExplain (m : Model) = m.RightTab = ExplainTab || (m.RightTab = SuggestionsTab && m.Region.IsSome)
+
+    // List 1 belongs to a region at rest in a committed scene.
+    let private wantsList (m : Model) = m.Region.IsSome && not m.RegionDrag && m.Pending.IsNone
+
+    let private reduce (env : Env<Message>) (model : Model) (msg : Message) =
         let m = step env model msg
         let arrival =
             match msg with
@@ -419,11 +498,19 @@ module Update =
                     let busy = Columns.sync env s m.ColLights
                     if busy = m.Busy then m else { m with Busy = busy }
                 else m
-            // Occluder shares: asked for again whenever what they depend on changed while the tab is open.
+            // Occluder shares and list 1: asked for again whenever what they depend
+            // on changed while a tab reads them, and once more with the list
+            // when a drag or a live edit has ended.
             let m =
-                if m.RightTab = ExplainTab && (model.RightTab <> ExplainTab || not (explainInputsSame model m)) then
-                    Explain.request env s (m.Region |> Option.defaultValue Deficit)
-                    if m.ExplainOcc.IsNone then m else { m with ExplainOcc = None }
+                let inputsChanged = not (explainInputsSame model m)
+                if asksExplain m && (inputsChanged || not (asksExplain model) || (wantsList m && not (wantsList model))) then
+                    Explain.request env s (m.Region |> Option.defaultValue Deficit) (wantsList m)
+                    // Shares of the same inputs stay on screen while only the list is added.
+                    let keepShares = not inputsChanged && asksExplain model && m.ExplainOcc.IsSome
+                    if keepShares && m.SuggestList1.IsNone then m
+                    else { m with ExplainOcc = (if keepShares then m.ExplainOcc else None); SuggestList1 = None }
+                elif inputsChanged && (m.ExplainOcc.IsSome || m.SuggestList1.IsSome) then
+                    { m with ExplainOcc = None; SuggestList1 = None }
                 else m
             let m =
                 match Derive.jointBox m with
@@ -451,8 +538,8 @@ module Update =
                 let m =
                     match m.Region, m.Derived with
                     | Some _, Some d when d.RegionTexels.Length = 0 && m.Preview.IsNone && m.SimGeoKey = m.GeoKey ->
-                        if m.RightTab = ExplainTab then Explain.request env s Deficit
-                        Derive.refresh m { m with Region = None; ExplainOcc = None }
+                        if m.RightTab = ExplainTab then Explain.request env s Deficit false
+                        Derive.refresh m { m with Region = None; RegionDrag = false; ExplainOcc = None; SuggestList1 = None }
                     | _ -> m
                 let m =
                     match msg with
@@ -469,3 +556,8 @@ module Update =
                 else
                     let legend = Display.legendInfo s
                     { m with ViewSettings = s.View; Legend = (if legend = m.Legend then m.Legend else legend) }
+
+    let update (env : Env<Message>) (model : Model) (msg : Message) =
+        let m = reduce env model msg
+        Script.poll env m.Scene
+        m

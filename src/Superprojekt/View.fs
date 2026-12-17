@@ -150,7 +150,7 @@ module View =
                                 | PickRoomFace | PickBoxFace ->
                                     leftDrag <- ProbeDrag
                                     setGhost NoGhost
-                                    env.Emit [SetRegion (Some (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius)))]
+                                    env.Emit [DragRegion (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius))]
                                 | PickNone ->
                                     leftDrag <- Orbit e.OffsetPosition
                                     env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
@@ -227,7 +227,7 @@ module View =
                             let scene = AVal.force model.Scene
                             let hit = pickAt scene (rayAt e.OffsetPosition)
                             match hit.Kind with
-                            | PickRoomFace | PickBoxFace -> env.Emit [SetRegion (Some (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius)))]
+                            | PickRoomFace | PickBoxFace -> env.Emit [DragRegion (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius))]
                             | _ -> ()
                         | Orbit _ -> ()
                         | Idle ->
@@ -264,8 +264,8 @@ module View =
                             // A click, not a drag, on a room face or the background deselects.
                             let d = e.OffsetPosition - start
                             if abs d.X <= 3 && abs d.Y <= 3 && AVal.force model.Selection <> NoSelection then env.Emit [Select NoSelection]
-                        | DragLight _ | DragBox _ | PaintStroke _ -> env.Emit [ToolUp]
-                        | ProbeDrag | Idle -> ()
+                        | DragLight _ | DragBox _ | PaintStroke _ | ProbeDrag -> env.Emit [ToolUp]
+                        | Idle -> ()
                         leftDrag <- Idle
                 ), pointerCapture = true)
 
@@ -286,7 +286,6 @@ module View =
                         UpdateHelpers.markLoadingDone ()
                         UpdateHelpers.Bench.start env
                         UpdateHelpers.Script.start env (AVal.force model.Scene)
-                        UpdateHelpers.Script.frameRendered ()
                 )
 
                 let view = model.Camera.view |> AVal.map CameraView.viewTrafo

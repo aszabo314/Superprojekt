@@ -1,5 +1,5 @@
-//2a73f421-f9e9-bcdf-5edf-19137fedc7d5
-//67f1d10d-3b8f-568f-1cbb-be14d92d5265
+//513f1988-f942-ae5c-adba-2626413e7c4b
+//a8a7254a-b855-faf4-8fc6-11e85a9e9587
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -34,9 +34,12 @@ type AdaptiveModel(value : Model) =
     let _Props_ = FSharp.Data.Adaptive.cval(value.Props)
     let _ExplainVM_ = FSharp.Data.Adaptive.cval(value.ExplainVM)
     let _PreviewVM_ = FSharp.Data.Adaptive.cval(value.PreviewVM)
+    let _SuggestVM_ = FSharp.Data.Adaptive.cval(value.SuggestVM)
     let _CostVM_ = FSharp.Data.Adaptive.cval(value.CostVM)
     let _CostZoneRows_ = FSharp.Data.Adaptive.cval(value.CostZoneRows)
     let _CostLightRows_ = FSharp.Data.Adaptive.cval(value.CostLightRows)
+    let _SuggestRows1_ = FSharp.Data.Adaptive.cval(value.SuggestRows1)
+    let _SuggestRows2_ = FSharp.Data.Adaptive.cval(value.SuggestRows2)
     let _OptLine_ = FSharp.Data.Adaptive.cval(value.OptLine)
     let _Optimizing_ = FSharp.Data.Adaptive.cval(value.Optimizing)
     let _SurfaceGeo_ = FSharp.Data.Adaptive.cval(value.SurfaceGeo)
@@ -82,9 +85,12 @@ type AdaptiveModel(value : Model) =
             _Props_.Value <- value.Props
             _ExplainVM_.Value <- value.ExplainVM
             _PreviewVM_.Value <- value.PreviewVM
+            _SuggestVM_.Value <- value.SuggestVM
             _CostVM_.Value <- value.CostVM
             _CostZoneRows_.Value <- value.CostZoneRows
             _CostLightRows_.Value <- value.CostLightRows
+            _SuggestRows1_.Value <- value.SuggestRows1
+            _SuggestRows2_.Value <- value.SuggestRows2
             _OptLine_.Value <- value.OptLine
             _Optimizing_.Value <- value.Optimizing
             _SurfaceGeo_.Value <- value.SurfaceGeo
@@ -128,15 +134,21 @@ type AdaptiveModel(value : Model) =
     member __.RightTab = _RightTab_ :> FSharp.Data.Adaptive.aval<RightTab>
     member __.Props = _Props_ :> FSharp.Data.Adaptive.aval<PropsVM>
     member __.Region = __value.Region
+    member __.RegionDrag = __value.RegionDrag
     member __.ExplainVM = _ExplainVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.ExplainVM>>
     member __.ExplainOcc = __value.ExplainOcc
     member __.LinkHover = __value.LinkHover
     member __.JointMap = __value.JointMap
     member __.Preview = __value.Preview
     member __.PreviewVM = _PreviewVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<PreviewVM>>
+    member __.SuggestList1 = __value.SuggestList1
+    member __.SuggestList2 = __value.SuggestList2
+    member __.SuggestVM = _SuggestVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.SuggestVM>>
     member __.CostVM = _CostVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.CostVM>>
     member __.CostZoneRows = _CostZoneRows_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
     member __.CostLightRows = _CostLightRows_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
+    member __.SuggestRows1 = _SuggestRows1_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
+    member __.SuggestRows2 = _SuggestRows2_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
     member __.ZoneCosts = __value.ZoneCosts
     member __.OptResult = __value.OptResult
     member __.OptLine = _OptLine_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>

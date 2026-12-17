@@ -24,7 +24,7 @@ A throwaway lighting-design demonstrator (shadow explanation, cost of upkeep, ed
 | Run the application | `dotnet run --project src/Superserver`, then `http://localhost:8002` |
 | Browser smoke test, server running | `node tools/smoke.js` (once: `npm install` in `tools/`) |
 | Browser smoke test, starts and stops the built server itself | `sh tools/smoke-run.sh [case ...]` |
-| Run a message script after load (`UpdateHelpers.Script`), marker `#script-done` | `http://localhost:8002/?preset=office&script=edit1` |
+| Run a message script after load (`UpdateHelpers.Script`: `edit1`, `paint1`, `previewSB1`, `optimize1`, `applyFirst`), marker `#script-done` | `http://localhost:8002/?preset=office&script=edit1` |
 | Scene JSON of a preset | `dotnet run --project src/Superserver -- --dump-preset office` |
 | Occluder shares of the server against the library, server running | `dotnet run --no-build --project src/Superserver -- --check-explain [url]` |
 
@@ -52,10 +52,13 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
 - **Every scene change is an `EditOp` applied through `Edit.fs`**: `Commit op` is one undo step; `Live op` changes the scene without one and `CommitLive` / `ToolUp` close the step (`Model.Pending` holds the scene before the drag). View settings go through `viewEdit` and never enter the history.
 - **Nobody requests columns by hand.** `UpdateHelpers.Columns.sync` runs in `Update.update` after every message that changed lights, boxes or the room and after every response; it compares the scene with `Model.ColLights` (the light each held column set was computed for) and asks for all columns or for single lights. Only preset load, undo and redo call `Columns.requestAll` themselves. Geometry is compared by `Sim.geometryKey`, so a new box record with the same footprint (a zone on a face) stays local.
-- **Occluder shares and joint maps are requested in `Update.update`, never from a handler**: `Explain.request` when the Explain tab is open and lights, boxes, room, zones, paint or the region changed (at most one request per 80 ms, the last region wins); `JointMap.request` when V8 shows a selected box. Both clear the previous answer first, so the panel shows "computing" instead of numbers of another region. `Requests` counts what is in flight for `#script-done`.
+- **Occluder shares, list 1 and joint maps are requested in `Update.update`, never from a handler**: `Explain.request` while a tab reads the answer (Explain; Suggestions with a region) and lights, boxes, room, zones, paint or the region changed (at most one request per 80 ms, the last region wins); `JointMap.request` when V8 shows a selected box. An answer of other inputs is dropped at once, so a panel shows "computing" instead of numbers of another region. `Requests` counts what is in flight for `#script-done`.
+- **List 1 is asked for only for a region at rest in a committed scene** (`suggestions: true`): not during a probe drag (`DragRegion`, `Model.RegionDrag`) and not during a live edit (`Model.Pending`); when either ends, the request goes out once more with the list and the shares on screen stay.
+- **Rows of the Suggestions tab are addressed by (list, index)**: the reducer looks the suggestion up in `SuggestList1` (server answer) or `SuggestList2` (local, `Derive.suggestStage`) and applies it as `Commit (Suggested g)` — one undo step, and `Columns.sync` picks the request for that kind of edit.
 - **A region is `Model.Region`; `None` means the deficit region.** A region that resolves to no texel after a recompute (its box moved or is gone, another preset) is dropped in `Update.update`.
-- **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain panel keeps the numbers of the scene, and every message that would change the scene is refused while it is set. `ApplyPreview` deletes the box as one undo step and adopts the preview's columns.
+- **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain and Suggestions panels keep the numbers of the scene, and every message that would change the scene is refused while it is set. `Preview.Apply` is the previewed edit through `Edit.fs`; `ApplyPreview` commits it as one undo step and adopts the preview's columns. The preview block sits above the tabs, so a preview can be ended from any tab.
 - **One optimizer request at a time** (`UpdateHelpers.Optimize`; `Model.Optimizing` disables the buttons that start one). The answer is compared with the scene it was asked for and dropped if that changed; the levels are applied as one `Commit (SetDimmings …)`, which needs no columns. Zone costs and the result line describe one scene: `Update.update` drops them when the scene content changes.
+- **`Script.poll` runs after every message, not per frame**: an answer that changes only the DOM causes no frame. A script starts once columns and requests are idle and `#script-done` appears when they are idle again.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
 
@@ -112,7 +115,7 @@ Rebuilding an `AList` of sg nodes destroys and recreates GPU resources, therefor
 
 Patterns to maintain:
 
-- **A table whose texts change often keeps its rows**: `GuiPanels.rowsByIndex` builds one row per position from a mirrored count field (`CostZoneRows`, `CostLightRows`, a `cval<int>` that fires only when the number changes); every cell maps the view model by index, so a recompute replaces texts, not elements.
+- **A table whose texts change often keeps its rows**: `GuiPanels.rowsByIndex` builds one row per position from a mirrored count field (`CostZoneRows`, `CostLightRows`, `SuggestRows1`, `SuggestRows2`, a `cval<int>` that fires only when the number changes); every cell maps the view model by index, so a recompute replaces texts, not elements.
 - **Reducer guards before allocation.** The reducer runs on EVERY message, including per-frame `Rendered` and per-mousemove pointer messages: cheap guards first, list building only after. Never let a per-message path scale with session content before its guard. Return the same model instance when nothing changed.
 - **Fades are uniforms, never vertex data**: dims ride the `MarkDim` uniform, presence is `Sg.Active`, many-marks nodes carry a slot attribute + a slot array (`DiscAlpha`). A hover transient must not re-upload buffers.
 - **`AVal.bind`-gate hidden UI.** `showWhen` only toggles CSS — the subtree stays live. Payload-heavy content behind a closed state gates its data avals on the open flag (the legend, inactive tabs).
@@ -147,7 +150,7 @@ Edit.fs              state functions (Result<SceneState, string>) and History
 Suggest.fs           list 1 and preview (server only); list 2 and apply
 Display.fs           legends, value → colour, vertex colours (RGBA bytes, 4 per texel)
 Pick.fs              camera ray, pick, plane hits, snapping
-Json.fs              state and scenario file, region and occluder shares on the wire (Utf8JsonWriter / JsonDocument)
+Json.fs              state and scenario file; region, occluder shares, suggestions and optimizer answer on the wire (Utf8JsonWriter / JsonDocument)
 Presets.fs           office, hall, unit scene U
 Panels.fs            view models: status, hover, Explain, Cost, Suggestions, Scenarios
 SelfTest.fs          T1 to T20                                                            (server only)
@@ -167,13 +170,13 @@ OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark l
 Model.fs / .g.fs       Model
 LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
 Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
-Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, overlays, properties (called by the reducer)
+Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, Suggestions, overlays, properties (called by the reducer)
 Messages.fs            Message DU
 UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, Optimize, PreviewColumns, Script, Bench
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
 GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, unit switch, zones and mounting point toggles
-GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, Properties, Explain, Cost)
+GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, preview block, Properties, Explain, Cost, Suggestions)
 GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, preview banner, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs

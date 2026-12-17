@@ -356,38 +356,9 @@ module GuiPanels =
         let computing = get (fun v -> v.HasRegion && v.Occluders.IsNone) false
         let noOccluders = get (fun v -> match v.Occluders with Some o -> o.Length = 0 | None -> false) false
 
-        let preview = model.PreviewVM
-        let previewText (f : PreviewVM -> string) = preview |> AVal.map (function Some p -> f p | None -> "")
-
         div {
             Class "rp-content ex"
             Primitives.showWhen (model.RightTab |> AVal.map (fun t -> t = ExplainTab))
-
-            div {
-                Class "ex-preview"
-                Primitives.showWhen (preview |> AVal.map Option.isSome)
-                div { Class "rp-head"; previewText (fun p -> "Preview: " + p.Label) }
-                div { Class "ex-kv"; span { Class "ex-k"; "Predicted gain (direct light only)" }; span { Class "ex-v"; Attribute("id", "preview-predicted"); previewText (fun p -> p.Predicted) } }
-                div { Class "ex-kv"; span { Class "ex-k"; "Simulated gain (with bounce)" }; span { Class "ex-v"; Attribute("id", "preview-simulated"); previewText (fun p -> p.Simulated) } }
-                div {
-                    Class "rp-buttons"
-                    button {
-                        Attribute("id", "btn-preview-apply")
-                        Class "tb-btn"
-                        preview |> AVal.map (function
-                            | Some p when p.CanApply && p.Ready -> None
-                            | _ -> Some (Attribute("disabled", "disabled")))
-                        Dom.OnClick(fun _ -> env.Emit [ApplyPreview])
-                        "Apply (delete the box)"
-                    }
-                    button {
-                        Attribute("id", "btn-preview-cancel")
-                        Class "tb-btn"
-                        Dom.OnClick(fun _ -> env.Emit [CancelPreview])
-                        "Cancel"
-                    }
-                }
-            }
 
             div {
                 Class "ex-head"
@@ -619,6 +590,120 @@ module GuiPanels =
             div { Attribute("id", "cost-lights"); Class "ex-table"; rowsByIndex model.CostLightRows lightRow }
         }
 
+    let private suggestions (env : Env<Message>) (model : AdaptiveModel) =
+        let vm = model.SuggestVM
+        let get (f : SuggestVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let busy = model.Optimizing |> AVal.map (fun on -> if on then Some (Attribute("disabled", "disabled")) else None)
+
+        let row (list : int) (i : int) =
+            let r = get (fun v -> let rows = (if list = 1 then v.List1 else v.List2) in if i < rows.Length then Some rows.[i] else None) None
+            let cell (f : SuggestRow -> string) = r |> AVal.map (function Some x -> f x | None -> "")
+            let kindIs (kinds : string list) = r |> AVal.map (function Some x -> List.contains x.Kind kinds | None -> false)
+            let pair (label : string) (f : SuggestRow -> string) =
+                span {
+                    Class "co-pair"
+                    Primitives.showWhen (cell f |> AVal.map (fun t -> t <> ""))
+                    span { Class "ex-k"; label }
+                    span { Class "ex-v"; cell f }
+                }
+            let action (text : string) (title : string) (kinds : string list) (msg : Message) =
+                button {
+                    Class "tb-btn"
+                    Attribute("title", title)
+                    Primitives.showWhen (kindIs kinds)
+                    Dom.OnClick(fun _ -> env.Emit [msg])
+                    text
+                }
+            let edits = [ "RAISE"; "ADD"; "MOVE"; "REMOVE_BOX"; "REMOVE_LIGHT" ]
+            let numbers =
+                div {
+                    Class "sg-numbers"
+                    pair "Gain" (fun x -> x.Gain)
+                    pair "Coverage" (fun x -> x.Coverage)
+                    pair "Added power" (fun x -> x.AddedPower)
+                    pair "Gain per added watt" (fun x -> x.PerWatt)
+                }
+            let side =
+                div {
+                    Class "sg-side"
+                    Primitives.showWhen (cell (fun x -> x.SideEffect) |> AVal.map (fun t -> t <> ""))
+                    cell (fun x -> "Side effect: " + x.SideEffect)
+                }
+            div {
+                Class "sg-row"
+                Dom.OnMouseEnter(fun _ -> env.Emit [HoverSuggestion (Some (list, i))])
+                Dom.OnMouseLeave(fun _ -> env.Emit [HoverSuggestion None])
+                div {
+                    Class "sg-head"
+                    span { Attribute("id", sprintf "%s-%d-kind" (if list = 1 then "sugg" else "sugg2") i); Class "sg-kind"; cell (fun x -> x.Kind) }
+                    span { Class "sg-text"; cell (fun x -> x.Text) }
+                }
+                if list = 1 then numbers
+                if list = 1 then side
+                div {
+                    Class "rp-buttons"
+                    action "Preview" "Simulate the scene with this edit" edits (PreviewSuggestion (list, i))
+                    action "Apply" "Commit this edit as one undo step" edits (ApplySuggestion (list, i))
+                    button {
+                        Class "tb-btn"
+                        Attribute("title", "Find dimming levels with low power that meet every reachable target")
+                        Primitives.showWhen (kindIs [ "OPTIMIZE" ])
+                        busy
+                        Dom.OnClick(fun _ -> env.Emit [RunOptimize false])
+                        "Run"
+                    }
+                    action "Select" "Select this light" [ "LOW_UTIL" ] (ApplySuggestion (list, i))
+                }
+            }
+
+        div {
+            Class "rp-content ex sg"
+            Primitives.showWhen (model.RightTab |> AVal.map (fun t -> t = SuggestionsTab))
+
+            div { Class "pn-title"; "Fix region deficit" }
+            div {
+                Attribute("id", "sugg-note")
+                Class "rp-hint"
+                Primitives.showWhen (get (fun v -> v.Note <> "") false)
+                get (fun v -> v.Note) ""
+            }
+            div { Attribute("id", "sugg-list1"); Class "ex-table"; rowsByIndex model.SuggestRows1 (row 1) }
+
+            div { Class "pn-title"; "Reduce cost" }
+            div { Attribute("id", "sugg-list2"); Class "ex-table"; rowsByIndex model.SuggestRows2 (row 2) }
+        }
+
+    // Shown above every tab: a preview is ended here, whatever tab is open.
+    let private previewBlock (env : Env<Message>) (model : AdaptiveModel) =
+        let preview = model.PreviewVM
+        let text (f : PreviewVM -> string) = preview |> AVal.map (function Some p -> f p | None -> "")
+        div {
+            Class "ex-preview"
+            Primitives.showWhen (preview |> AVal.map Option.isSome)
+            div { Class "rp-head"; text (fun p -> "Preview: " + p.Label) }
+            div { Class "ex-kv"; span { Class "ex-k"; text (fun p -> p.PredictedLabel) }; span { Class "ex-v"; Attribute("id", "preview-predicted"); text (fun p -> p.Predicted) } }
+            div { Class "ex-kv"; span { Class "ex-k"; "Simulated gain (with bounce)" }; span { Class "ex-v"; Attribute("id", "preview-simulated"); text (fun p -> p.Simulated) } }
+            div {
+                Class "rp-buttons"
+                button {
+                    Attribute("id", "btn-preview-apply")
+                    Class "tb-btn"
+                    Attribute("title", "Commit the previewed edit as one undo step")
+                    preview |> AVal.map (function
+                        | Some p when p.CanApply && p.Ready -> None
+                        | _ -> Some (Attribute("disabled", "disabled")))
+                    Dom.OnClick(fun _ -> env.Emit [ApplyPreview])
+                    "Apply"
+                }
+                button {
+                    Attribute("id", "btn-preview-cancel")
+                    Class "tb-btn"
+                    Dom.OnClick(fun _ -> env.Emit [CancelPreview])
+                    "Cancel"
+                }
+            }
+        }
+
     let rightPanel (env : Env<Message>) (model : AdaptiveModel) =
         let tab = model.RightTab
         let header (id : string) (text : string) (t : RightTab) =
@@ -645,9 +730,10 @@ module GuiPanels =
                 header "tab-suggestions" "Suggestions" SuggestionsTab
                 header "tab-scenarios" "Scenarios" ScenariosTab
             }
+            previewBlock env model
             properties env model
             explain env model
             cost env model
-            placeholder "Suggestions" SuggestionsTab
+            suggestions env model
             placeholder "Scenarios" ScenariosTab
         }

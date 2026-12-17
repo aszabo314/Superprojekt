@@ -364,6 +364,48 @@ module Json =
               Sole = o.GetProperty("sole").GetDouble()
               Joint = o.GetProperty("joint").GetDouble() } |]
 
+    // Fields that do not apply to the kind are null.
+    let writeSuggestions (w : Utf8JsonWriter) (name : string) (list : Suggestion[] option) =
+        match list with
+        | None -> w.WriteNull name
+        | Some list ->
+            let text (field : string) (v : string option) =
+                match v with Some x -> w.WriteString(field, x) | None -> w.WriteNull field
+            w.WriteStartArray name
+            for g in list do
+                w.WriteStartObject()
+                w.WriteString("kind", Suggest.kindName g.Kind)
+                text "light" g.Light
+                text "type" g.Type
+                (match g.Mount with Some m -> w.WriteNumber("mount", m) | None -> w.WriteNull "mount")
+                text "box" g.Box
+                w.WriteNumber("gain", g.Gain)
+                (match g.GainMax with Some x -> w.WriteNumber("gainMax", x) | None -> w.WriteNull "gainMax")
+                w.WriteNumber("coverage", g.Coverage)
+                w.WriteNumber("addedPower", g.AddedPower)
+                (match g.SideEffect with Some n -> w.WriteNumber("sideEffect", n) | None -> w.WriteNull "sideEffect")
+                w.WriteString("text", g.Text)
+                w.WriteEndObject()
+            w.WriteEndArray()
+
+    // None for null: the request did not ask for suggestions.
+    let readSuggestions (e : JsonElement) : Suggestion[] option =
+        if e.ValueKind <> JsonValueKind.Array then None
+        else
+            Some [| for o in e.EnumerateArray() ->
+                    let name = o.GetProperty("kind").GetString()
+                    { Kind = (match Suggest.parseKind name with Some k -> k | None -> raise (System.FormatException (sprintf "Unknown suggestion kind \"%s\"." name)))
+                      Light = tryProp o "light" |> Option.map (fun v -> v.GetString())
+                      Type = tryProp o "type" |> Option.map (fun v -> v.GetString())
+                      Mount = tryProp o "mount" |> Option.map (fun v -> v.GetInt32())
+                      Box = tryProp o "box" |> Option.map (fun v -> v.GetString())
+                      Gain = num o "gain" 0.0
+                      GainMax = tryProp o "gainMax" |> Option.map (fun v -> v.GetDouble())
+                      Coverage = num o "coverage" 0.0
+                      AddedPower = num o "addedPower" 0.0
+                      SideEffect = tryProp o "sideEffect" |> Option.map (fun v -> v.GetInt32())
+                      Text = str o "text" "" } |]
+
     // Levels of the unlocked lights by light id, zone costs in W by zone id.
     let writeOptimize (w : Utf8JsonWriter) (s : SceneState) (r : OptResult) (zoneCosts : float[] option) =
         w.WriteStartObject()

@@ -29,17 +29,26 @@ type Tool =
     | SelectTool
     | LightTool
     | BoxTool
+    | PaintTool
 
 type Selection =
     | NoSelection
     | LightSel of string
     | BoxSel of string
 
-// Pending placement (light tool, box tool) or the candidate of a box drag.
+// Pending placement (light tool, box tool), the candidate of a box drag, or
+// the brush on a room face.
 type Ghost =
     | NoGhost
     | LightGhost of mount : int
     | BoxGhost of x0 : float * y0 : float * size : V3 * valid : bool
+    | BrushGhost of slot : int * centre : V3
+
+// The inline form of the zone list.
+type ZoneForm =
+    | NoZoneForm
+    | NewZoneForm
+    | EditZoneForm of id : string
 
 type RightTab =
     | PropertiesTab
@@ -98,6 +107,11 @@ type Model =
         Tool : Tool
         ActiveLightType : string
         ActiveBoxKind   : string
+        // Zone id.
+        ActiveZone : string option
+        ZoneForm : ZoneForm
+        // Bumped whenever the form opens, so that its inputs take their start values again.
+        ZoneFormRev : int
         Selection : Selection
         [<NonAdaptive>]
         Ghost : Ghost
@@ -161,6 +175,9 @@ module Model =
             Tool = SelectTool
             ActiveLightType = "PANEL"
             ActiveBoxKind   = "desk"
+            ActiveZone = None
+            ZoneForm = NoZoneForm
+            ZoneFormRev = 0
             Selection = NoSelection
             Ghost = NoGhost
             RightTab = PropertiesTab

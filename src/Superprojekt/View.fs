@@ -32,6 +32,7 @@ module View =
         | Orbit of start : V2i
         | DragLight of id : string
         | DragBox of id : string * size : V3 * offX : float * offY : float * start : V2i
+        | PaintStroke of slot : int * zone : int
 
     let view (env : Env<Message>) (model : AdaptiveModel) =
 
@@ -107,6 +108,20 @@ module View =
                         BoxGhost (x0, y0, size, scene.Boxes.Length < MAX_OCCLUDERS && Edit.boxFits scene None x0 y0 size)
                     | None -> NoGhost
 
+                // The room face under the pointer: its slot and the hit point.
+                let roomFaceAt (hit : PickResult) : (int * V3) option =
+                    match model.Sim with
+                    | Some sim when hit.Kind = PickRoomFace -> Some (sim.Layout.Faces.[hit.Face].Slot, hit.Point)
+                    | _ -> None
+
+                // Zone index the paint tool writes: -1 erases, None = no active zone.
+                let paintZone (scene : SceneState) (erase : bool) : int option =
+                    if erase then Some -1
+                    else
+                        AVal.force model.ActiveZone
+                        |> Option.map (Edit.zoneIndex scene)
+                        |> Option.filter (fun i -> i >= 0)
+
                 OrbitController.getAttributes (Env.map CameraMessage env)
 
                 Dom.OnPointerDown((fun e ->
@@ -141,6 +156,25 @@ module View =
                                 match placeGhost scene ray with
                                 | BoxGhost (x0, y0, _, _) -> env.Emit [Commit (AddBox (x0, y0))]
                                 | _ -> ()
+                            | PaintTool ->
+                                let hit = pickAt scene ray
+                                match hit.Kind, model.Sim with
+                                | (PickRoomFace | PickBoxFace), Some sim ->
+                                    match paintZone scene e.Alt with
+                                    | None -> env.Emit [ShowToast "Choose a zone in the zone list first."]
+                                    | Some zone ->
+                                        let slot = sim.Layout.Faces.[hit.Face].Slot
+                                        if hit.Kind = PickBoxFace then env.Emit [Commit (SetBoxFaceZone (hit.ObjId, slot, zone))]
+                                        elif e.Shift then env.Emit [Commit (FillFace (slot, zone))]
+                                        else
+                                            leftDrag <- PaintStroke (slot, zone)
+                                            // No brush ring during a stroke: a move that paints nothing must not touch the model.
+                                            setGhost NoGhost
+                                            env.Emit [Live (PaintDisc (slot, hit.Point, zone))]
+                                | PickNone, _ ->
+                                    leftDrag <- Orbit e.OffsetPosition
+                                    env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                                | _ -> ()
                 ), pointerCapture = true)
 
                 Dom.OnPointerMove(fun e ->
@@ -159,6 +193,12 @@ module View =
                                 match Pick.boxCandidate scene size offX offY (rayAt e.OffsetPosition) with
                                 | Some (struct (x0, y0)) -> setGhost (BoxGhost (x0, y0, size, Edit.boxFits scene (Some id) x0 y0 size))
                                 | None -> ()
+                        | PaintStroke (slot, zone) ->
+                            // The stroke stays on the face it started on.
+                            let scene = AVal.force model.Scene
+                            match roomFaceAt (pickAt scene (rayAt e.OffsetPosition)) with
+                            | Some (s, point) when s = slot -> env.Emit [Live (PaintDisc (slot, point, zone))]
+                            | _ -> ()
                         | Orbit _ -> ()
                         | Idle ->
                             if e.Buttons = Buttons.None then
@@ -174,6 +214,7 @@ module View =
                                 | LightTool ->
                                     setGhost (match Pick.snapMount scene None ray with Some mount -> LightGhost mount | None -> NoGhost)
                                 | BoxTool -> setGhost (placeGhost scene ray)
+                                | PaintTool -> setGhost (match roomFaceAt hit with Some (slot, point) -> BrushGhost (slot, point) | None -> NoGhost)
                                 | SelectTool -> ()
                 )
 
@@ -184,7 +225,7 @@ module View =
                             // A click, not a drag, on a room face or the background deselects.
                             let d = e.OffsetPosition - start
                             if abs d.X <= 3 && abs d.Y <= 3 && AVal.force model.Selection <> NoSelection then env.Emit [Select NoSelection]
-                        | DragLight _ | DragBox _ -> env.Emit [ToolUp]
+                        | DragLight _ | DragBox _ | PaintStroke _ -> env.Emit [ToolUp]
                         | Idle -> ()
                         leftDrag <- Idle
                 ), pointerCapture = true)
@@ -272,6 +313,7 @@ module View =
                 | "v" | "V" -> env.Emit [SetTool SelectTool]
                 | "l" | "L" -> env.Emit [SetTool LightTool]
                 | "b" | "B" -> env.Emit [SetTool BoxTool]
+                | "p" | "P" -> env.Emit [SetTool PaintTool]
                 | "Delete" | "Backspace" -> env.Emit [OnSelection DeleteSelected]
                 | "y" | "Y" -> env.Emit [OnSelection RotateSelected]
                 | "k" | "K" -> env.Emit [OnSelection LockSelected]

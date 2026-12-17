@@ -19,6 +19,110 @@ module GuiPanels =
             span { Class "pn-detail"; detail }
         }
 
+    // A text input of the zone form: follows `value` again whenever `rev` changes.
+    let private formField (cls : string) (hint : string) (value : aval<string>) (rev : aval<int>) (onInput : string -> unit) =
+        input {
+            Class cls
+            Attribute("type", "text")
+            Attribute("placeholder", hint)
+            value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
+            rev |> AVal.map (fun r -> Some (Attribute("data-rev", string r)))
+            OnBoot [
+                "(function(){ var el=__THIS__;"
+                "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
+                "new MutationObserver(sync).observe(el,{attributes:true}); sync();"
+                "})();"
+            ]
+            Dom.OnInput(fun e -> onInput e.Value)
+        }
+
+    let private zoneList (env : Env<Message>) (model : AdaptiveModel) =
+        // What the form holds; the inputs live in the DOM until OK.
+        let mutable draftName = ""
+        let mutable draftTarget = ""
+        let editing = model.ZoneForm |> AVal.map (fun f -> f <> NoZoneForm)
+        let hasActive = model.ActiveZone |> AVal.map Option.isSome
+        let activeZone () =
+            AVal.force model.ActiveZone
+            |> Option.bind (fun id -> AVal.force model.Zones |> Array.tryFind (fun z -> z.Id = id))
+        let open' (form : ZoneForm) (name : string) (target : string) =
+            draftName <- name
+            draftTarget <- target
+            env.Emit [SetZoneForm form]
+        // Start values of the form, taken when it opens.
+        let start =
+            (model.ZoneForm, model.Zones) ||> AVal.map2 (fun form zones ->
+                match form with
+                | EditZoneForm id ->
+                    match zones |> Array.tryFind (fun z -> z.Id = id) with
+                    | Some z -> z.Name, sprintf "%g" z.Target
+                    | None -> "", ""
+                | _ -> "", "300")
+        let rows =
+            model.Zones
+            |> AVal.map IndexList.ofArray
+            |> AList.ofAVal
+            |> AList.map (fun z ->
+                button {
+                    Class "pn-item zn-row"
+                    Primitives.classWhen "pn-item-active" (model.ActiveZone |> AVal.map (fun a -> a = Some z.Id))
+                    Dom.OnClick(fun _ -> env.Emit [SetActiveZone (Some z.Id)])
+                    span { Class "pn-swatch"; Style [Background z.Color] }
+                    span { Class "pn-name"; z.Name }
+                    span { Class "pn-detail"; sprintf "%g lx" z.Target }
+                })
+        let zoneButton (id : string) (text : string) (enabled : aval<bool>) (onClick : unit -> unit) =
+            button {
+                Attribute("id", id)
+                Class "tb-btn"
+                enabled |> AVal.map (fun on -> if on then None else Some (Attribute("disabled", "disabled")))
+                Dom.OnClick(fun _ -> onClick ())
+                text
+            }
+        div {
+            Class "zn"
+            div { Class "pn-list zn-list"; rows }
+            div {
+                Class "rp-hint zn-empty"
+                Primitives.showWhen (model.Zones |> AVal.map (fun z -> z.Length = 0))
+                "No zones yet."
+            }
+            div {
+                Class "rp-buttons"
+                zoneButton "zone-add" "Add" (AVal.constant true) (fun () -> open' NewZoneForm "" "300")
+                zoneButton "zone-edit" "Edit" hasActive (fun () ->
+                    match activeZone () with
+                    | Some z -> open' (EditZoneForm z.Id) z.Name (sprintf "%g" z.Target)
+                    | None -> ())
+                zoneButton "zone-delete" "Delete" hasActive (fun () ->
+                    match activeZone () with
+                    | Some z -> env.Emit [Commit (DeleteZone z.Id)]
+                    | None -> ())
+            }
+            div {
+                Class "zn-form"
+                Primitives.showWhen editing
+                div {
+                    Class "is"
+                    span { Class "is-label"; "Name" }
+                    formField "is-value is-text zn-name" "Name" (start |> AVal.map fst) model.ZoneFormRev (fun v -> draftName <- v)
+                }
+                div {
+                    Class "is"
+                    span { Class "is-label"; "Target [lx]" }
+                    formField "is-value zn-target" "lx" (start |> AVal.map snd) model.ZoneFormRev (fun v -> draftTarget <- v)
+                }
+                div {
+                    Class "rp-buttons"
+                    zoneButton "zone-ok" "OK" (AVal.constant true) (fun () ->
+                        match Primitives.parseFloat draftTarget with
+                        | Some target -> env.Emit [SubmitZone (draftName, target)]
+                        | None -> env.Emit [ShowToast "The target must be a number in lx."])
+                    zoneButton "zone-cancel" "Cancel" (AVal.constant true) (fun () -> env.Emit [SetZoneForm NoZoneForm])
+                }
+            }
+        }
+
     let leftPanel (env : Env<Message>) (model : AdaptiveModel) =
         let lights =
             Catalog.lightTypes |> Array.toList |> List.map (fun t ->
@@ -34,12 +138,16 @@ module GuiPanels =
             Primitives.releaseSlider label 0.05 0.90 0.05 2 (model.Reflectance |> AVal.map get) (fun v ->
                 env.Emit [Commit (SetReflectance (set (AVal.force model.Reflectance) v))])
         let exposure = model.ViewSettings |> AVal.map (fun v -> v.Exposure)
+        let brush = model.ViewSettings |> AVal.map (fun v -> v.BrushRadius)
         div {
             Class "left-panel"
             section "Light types"
             div { Class "pn-list"; AList.ofList lights }
             section "Box kinds"
             div { Class "pn-list"; AList.ofList boxes }
+            section "Zones"
+            zoneList env model
+            Primitives.inlineSlider "Brush [m]" 0.1 2.0 0.1 (sprintf "%.1f") brush (fun r -> env.Emit [SetBrushRadius r])
             section "Room reflectance"
             reflectance "Ceiling" (fun r -> r.Ceiling) (fun r v -> { r with Ceiling = v })
             reflectance "Walls" (fun r -> r.Walls) (fun r v -> { r with Walls = v })
@@ -115,7 +223,7 @@ module GuiPanels =
                 Primitives.labelled "Size" (boxText (fun p -> p.Size))
                 Primitives.dropdown "Zone of the top" zoneOptions (box |> AVal.map (function Some p -> string p.TopZone | None -> "-1")) (fun v ->
                     match System.Int32.TryParse v with
-                    | true, zone -> onBox (fun id -> Commit (SetBoxTopZone (id, zone)))
+                    | true, zone -> onBox (fun id -> Commit (SetBoxFaceZone (id, 0, zone)))
                     | _ -> ())
                 div {
                     Class "rp-buttons"

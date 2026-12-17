@@ -50,7 +50,7 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - `Scene` is the source of truth and may be ahead of `Sim` (columns request in flight); nothing derived is recomputed until `SimGeoKey` matches the scene again.
 - GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
 - **Every scene change is an `EditOp` applied through `Edit.fs`**: `Commit op` is one undo step; `Live op` changes the scene without one and `CommitLive` / `ToolUp` close the step (`Model.Pending` holds the scene before the drag). View settings go through `viewEdit` and never enter the history.
-- **Nobody requests columns by hand.** `UpdateHelpers.Columns.sync` runs in `Update.update` after every message that changed lights, boxes or the room and after every response; it compares the scene with `Model.ColLights` (the light each held column set was computed for) and asks for all columns or for single lights. Only preset load, undo and redo call `Columns.requestAll` themselves.
+- **Nobody requests columns by hand.** `UpdateHelpers.Columns.sync` runs in `Update.update` after every message that changed lights, boxes or the room and after every response; it compares the scene with `Model.ColLights` (the light each held column set was computed for) and asks for all columns or for single lights. Only preset load, undo and redo call `Columns.requestAll` themselves. Geometry is compared by `Sim.geometryKey`, so a new box record with the same footprint (a zone on a face) stays local.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
 
@@ -147,7 +147,7 @@ Panels.fs            view models: status, hover, Explain, Cost, Suggestions, Sce
 SelfTest.fs          T1 to T20                                                            (server only)
 ```
 
-A change of dimming levels alone goes through `Fields.redim` (O(texels) per changed light, equal to `Fields.compute` up to rounding); `Derive.refresh` picks it when only `D`/`Locked` differ.
+A change that leaves the columns of every light valid (dimming, lock, zones, paint, zone targets) goes through `Fields.redim` (O(texels) per changed light, equal to `Fields.compute` up to rounding); `Derive.refresh` picks it when the lights differ at most in `D`/`Locked`.
 
 Zones are referenced by index in memory (`Fields.Zone`, `Box.FaceZones`, `RoomPaint`) and by id in JSON. "Target met" is `Fields.met` everywhere (relative tolerance `MET_TOL`).
 
@@ -167,7 +167,7 @@ UpdateHelpers.fs       module-level debounce state, toast, marker elements, Colu
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
 GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, zones and mounting point toggles
-GuiPanels.fs           left panel (palettes, reflectance, exposure), right panel (tabs, Properties)
+GuiPanels.fs           left panel (palettes, zone list, brush, reflectance, exposure), right panel (tabs, Properties)
 GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs

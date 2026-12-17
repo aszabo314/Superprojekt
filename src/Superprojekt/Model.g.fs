@@ -1,5 +1,5 @@
-//da212c82-41e4-9936-c893-76e37d7d7db6
-//788541b1-0a42-5927-6ca6-f6cecb8bea57
+//40ec61e2-c2c9-6dfc-2d04-e932e6214452
+//5528b41f-331c-a568-f217-cded31984f9d
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -26,6 +26,9 @@ type AdaptiveModel(value : Model) =
     let _Tool_ = FSharp.Data.Adaptive.cval(value.Tool)
     let _ActiveLightType_ = FSharp.Data.Adaptive.cval(value.ActiveLightType)
     let _ActiveBoxKind_ = FSharp.Data.Adaptive.cval(value.ActiveBoxKind)
+    let _ActiveZone_ = FSharp.Data.Adaptive.cval(value.ActiveZone)
+    let _ZoneForm_ = FSharp.Data.Adaptive.cval(value.ZoneForm)
+    let _ZoneFormRev_ = FSharp.Data.Adaptive.cval(value.ZoneFormRev)
     let _Selection_ = FSharp.Data.Adaptive.cval(value.Selection)
     let _RightTab_ = FSharp.Data.Adaptive.cval(value.RightTab)
     let _Props_ = FSharp.Data.Adaptive.cval(value.Props)
@@ -64,6 +67,9 @@ type AdaptiveModel(value : Model) =
             _Tool_.Value <- value.Tool
             _ActiveLightType_.Value <- value.ActiveLightType
             _ActiveBoxKind_.Value <- value.ActiveBoxKind
+            _ActiveZone_.Value <- value.ActiveZone
+            _ZoneForm_.Value <- value.ZoneForm
+            _ZoneFormRev_.Value <- value.ZoneFormRev
             _Selection_.Value <- value.Selection
             _RightTab_.Value <- value.RightTab
             _Props_.Value <- value.Props
@@ -100,6 +106,9 @@ type AdaptiveModel(value : Model) =
     member __.Tool = _Tool_ :> FSharp.Data.Adaptive.aval<Tool>
     member __.ActiveLightType = _ActiveLightType_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>
     member __.ActiveBoxKind = _ActiveBoxKind_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>
+    member __.ActiveZone = _ActiveZone_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Microsoft.FSharp.Core.string>>
+    member __.ZoneForm = _ZoneForm_ :> FSharp.Data.Adaptive.aval<ZoneForm>
+    member __.ZoneFormRev = _ZoneFormRev_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.int>
     member __.Selection = _Selection_ :> FSharp.Data.Adaptive.aval<Selection>
     member __.Ghost = __value.Ghost
     member __.RightTab = _RightTab_ :> FSharp.Data.Adaptive.aval<RightTab>

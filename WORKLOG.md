@@ -1,22 +1,22 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 01:34
+- Updated: 2026-12-17 01:44
 - Run status: RUNNING
-- Prompt: P4 Editing tools
-- Task: all 13 done, verification done, commit next
-- Last completed: P4 (all 13 tasks; DONE)
+- Prompt: P5 Zones and paint
+- Task: all 7 done, verification done, commit next
+- Last completed: P5 (all 7 tasks; DONE)
 - Build: server OK, client OK
 - Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
-- Smoke: 11 passed, 0 failed (bench 60.8 ms, limit 100 ms; office-edit 1316 W = 1264 W + 52 W)
-- Last commit: 2ba8e4c "P3: Server API and viewer"
+- Smoke: 12 passed, 0 failed (bench 62.2 ms, limit 100 ms)
+- Last commit: 47c4025 "P4: Editing tools"
 - Open problems: 2
-- Next step: commit "P4: Editing tools", then read docs/prompts/P5.md and start its first task
+- Next step: commit "P5: Zones and paint", then read docs/prompts/P6.md and start its first task
 
 ## Project state
 - Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns), Handlers, Program (`--selftest`, `--dump-preset`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
 - Endpoints that exist: `POST /api/sim/columns` (binary LSIM). Everything else under `/api/` answers 404.
-- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box; undo and redo (buttons and keys); left panel (light type palette, box kind palette, reflectance sliders, exposure); right panel with five tab headers, Properties tab with content (light, box, nothing selected), the other four tabs show their name only. V7 shows the selected light. URL parameters `preset`, `mode`, `tab`, `bench`, `script` (`edit1`).
+- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, reflectance sliders, exposure); right panel with five tab headers, Properties tab with content (light, box, nothing selected), the other four tabs show their name only. V7 shows the selected light. URL parameters `preset`, `mode`, `tab`, `bench`, `script` (`edit1`, `paint1`).
 - Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1).
 - Verified in a browser / not verified: see the P3 and P4 prompt reports. Not verified: V3, V4, V5, V8, V9 pictures (selectable, not looked at), V10 (no reference yet), touch input, hi-dpi.
 - Reductions in effect: none
@@ -92,6 +92,15 @@
 - [x] 12 V7
 - [x] 13 Script `edit1`, smoke case `office-edit`
 
+### P5 Zones and paint: DONE
+- [x] 1 Model: ActiveZone, adaptify
+- [x] 2 Zone list in the left panel (add, edit, delete)
+- [x] 3 Brush radius slider
+- [x] 4 Paint tool (`#tool-paint`, key P)
+- [x] 5 Live update during a stroke, one undo step per stroke
+- [x] 6 Modes V0, V2, V3, V6, V9 react to zone and target changes
+- [x] 7 Script `paint1`, smoke case `office-paint`
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -148,6 +157,12 @@
 | A51 | P4.11 | Reflectance sliders. | 0.05 to 0.90, step 0.05 (the clamp of `Edit.setReflectance`). While dragging only the number beside the thumb changes (DOM); the release is one `Commit (SetReflectance …)` and asks for all columns. | – | `Primitives.releaseSlider`, `GuiPanels.fs`. |
 | A52 | P4.13 | Script runner and the smoke case. | `script=edit1` dispatches, after the first picture: active light type PANEL, add a light at mounting point 6 · Nx + 10 (= 76 at (16.5, 10.5) in the office), select tool. A hidden `#script-done` appears when the script was processed and no request is in flight; the smoke script waits for it. `office-edit` compares `#status-power` with the value of `office-V0` read in the same run (it runs that case itself if it was not asked for). | Fixed expected value 1316 W. | `UpdateHelpers.Script`, `tools/smoke.js`. |
 | A53 | P4.2 | Layout. | Left panel 216 px, right panel 324 px, both between top bar and status bar; the render control is `position: fixed` between them (never hidden, never resized by content). Legend, legend editor, scale bar and orientation indicator moved inside the viewport; the hover readout flips at the viewport edge. The exposure slider moved from the top bar to the left panel ("Shaded view"). | – | `style.css`, `GuiPanels.fs`. |
+| A54 | P5.1 / P5.2 | Active zone and zone form. | `ActiveZone` holds the zone id (indices shift when a zone is deleted or an undo brings one back); it is cleared when its zone disappears. A new zone becomes the active one. The form is inline in the left panel (name, target; OK, Cancel); its open state is `Model.ZoneForm`, the typed text stays in the DOM until OK. A refused input (empty name, target not above 0, not a number) shows a toast and keeps the form open. Edit and Delete act on the active zone. Add, edit and delete are one undo step each. | A browser prompt. | `GuiPanels.zoneList`, `Update.fs`. |
+| A55 | P5.4 | Paint tool details. | The stroke paints where the pointer is over the face it started on (pick through the scene: nothing is painted through a box or on another face). Alt erases (zone −1), also for a click on a box face and for Shift + click (clears the face). Without an active zone every press on a face shows the toast "Choose a zone in the zone list first." and does nothing, also with Alt held, as the prompt says. A press on the background orbits; a press on a light does nothing. | Erasing without an active zone. | `View.fs`. |
+| A56 | P5.4 | Brush ring. | A white single-stroke ring of the brush radius follows the pointer over room faces while the paint tool is idle. It is hidden during a stroke, so that a pointer move that paints nothing sends only the paint message, which returns the same model instance. Not asked for by the prompt; added so that the radius is visible. | – | `Derive.overlays`, `View.fs`. |
+| A57 | P5.5 | Cost of a paint step. | Zone, paint and target changes leave E untouched, so they go through `Fields.redim` like a dimming change (copy of the sums, then the zone-dependent part) instead of `Fields.compute`. Measured in the browser: 43 ms per paint step on the office ("last recompute"). | Full recompute. | `Derive.sameLightColumns`. |
+| A58 | P5.4 | A zone on a box face must not ask the server. | P4 compared the box array by reference to decide on a request for all columns; a zone on a box face replaces the box record. `Columns.sync` now compares `Sim.geometryKey` when the references differ (the key has positions, sizes and kinds only). Found in P5; the P4 dropdown "Zone of the top" had sent an unnecessary request. | – | `UpdateHelpers.Columns.sync`. |
+| A59 | P5.7 | Script and smoke case. | `paint1`: add zone "Test" (300 lx), fill room face `wall_y1` with it. The wall is visible from the default camera, so script and checklist are unchanged. `office-paint` additionally checks in the page that the zone list has four rows and the last one is "Test". | – | `UpdateHelpers.Script`, `tools/smoke.js`. |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -188,7 +203,7 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 01:24, exit code 1 (T13 FAIL)
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 01:40, exit code 1 (T13 FAIL)
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -206,15 +221,15 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=76.2 ms (budget 3000); one light=1.6 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=100.6 ms (budget 2000); fields+colors after dimming=2.7 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=60.2 ms (budget 3000); one light=1.8 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=2.6 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=72 ms hall=51 ms
+TIMING Sim.buildAll office=81 ms hall=48 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
 ### Last smoke test
-`sh tools/smoke-run.sh`, 2026-12-17 01:26, exit code 0
+`sh tools/smoke-run.sh`, 2026-12-17 01:41, exit code 0
 ```
 shell PASS
 office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
@@ -225,9 +240,10 @@ office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
 hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
-office-bench PASS bench=60.8ms (recompute alone 51.5ms) #status-power="1264 W" #status-fulfilment="87 %"
+office-bench PASS bench=62.2ms (recompute alone 52.4ms) #status-power="1264 W" #status-fulfilment="87 %"
 office-edit PASS #status-power="1316 W" #status-fulfilment="91 %" expected 1316 W (office-V0 + 52)
-SUMMARY passed=11 failed=0
+office-paint PASS #status-power="1264 W" #status-fulfilment="74 %"
+SUMMARY passed=12 failed=0
 ```
 
 ## Prompt reports
@@ -292,6 +308,23 @@ SUMMARY passed=11 failed=0
 - Found and fixed during the probes: the reflectance thumbs did not sit at their values (two `OnBoot` on one element, the second replaced the first; merged into one); the hover readout ran under the right panel; the tab headers were cramped at 300 px.
 - NOT VERIFIED: touch input; hi-dpi; a light drag on a slow connection (the "latest position wins" path was exercised only with fast local responses); the pictures of V3, V4, V5, V8, V9; V10.
 - Assumptions: A42 to A53. Deviations: none. Fallbacks: none.
+- Open problems: O1, O2 (both unchanged).
+
+### P5 Zones and paint: DONE
+- Preconditions: P4 DONE. "The self-test passes T1 to T20" does not hold since P2 (T13 FAIL, O1); continued under the rule for open problems.
+- Tasks done: 1 to 7.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026. (2) self-test: 19 PASS, T13 FAIL (O1, unchanged), no new failure. (3) smoke: 12 of 12 PASS, `office-paint` included (zone list check in the page: 4 zones, last "Test"). (4) screenshot `office-paint` opened: the far wall in y is coloured by the diverging map (blue band under the lights, red towards floor and ceiling) instead of grey; the zone list shows Desks, Meeting, Circulation, Test, with Test active; fulfilment 74 %. `wall_y1` is visible from the default camera; script and checklist unchanged. (5) code check: a paint step is `Live (PaintDisc …)` → `Edit.paintDisc`; `Columns.sync` runs only when the light array, the box array or the room record changed, and a zone on a box face leaves `Sim.geometryKey` unchanged, so no request (measured: 0 requests to `/api/` during strokes, fills and box face clicks). `Edit.paintDisc` returns the same state when no texel changes, `Update.live` then returns the same model instance and `update` returns before any derived work; during a stroke the view emits nothing else.
+- Verified by hand in the browser (puppeteer probes, not part of the smoke test), all OK in the last state of the code unless noted:
+  - `#tool-paint` and key P; without an active zone: toast, nothing painted, no undo step;
+  - a stroke on the floor paints the active zone; status follows during the stroke (fulfilment 87 → 86 %, recompute 43 ms); no request; the undo step appears on release; one undo removes the whole stroke, redo paints it again; moves inside the painted area change nothing;
+  - Alt erases; a stroke from the floor up onto the wall leaves the wall alone; Shift + click fills the whole wall (three points checked); Alt + Shift + click clears it; a click on a shelf side assigns the whole face, Alt + click on a desk top clears it; no request, Busy stays off;
+  - Add (Lobby, 200 lx) creates and activates the zone; Edit starts with the values of the zone and changes name and target (Hall, 900 lx); a target of −5 is refused with a toast and the form stays open; Delete removes the zone and its paint; undo brings both back;
+  - modes: after the target change 200 → 900 lx the pictures of V2, V3, V6 and V9 differ and V0 is identical (the zone blend does not depend on the target); after deleting the zone V0, V2, V3, V6 and V9 all differ (viewport screenshots compared byte by byte). V6 with 900 lx opened: the wall is "Coverage" (purple).
+  - brush radius 1.5 m: larger ring, a click paints a disc; Escape leaves the tool.
+  - Before the last change (ring hidden during a stroke) the full probe ran; after it a stroke, the request count and the undo step were probed again.
+- Probe mistakes, not code errors: two checks of the first run sampled a point beside the wall (readout hidden); repeated with points on the wall.
+- NOT VERIFIED: touch input; hi-dpi; painting on the ceiling (not visible from outside) and on the near walls (not drawn); the hall preset with the paint tool.
+- Assumptions: A54 to A59. Deviations: none. Fallbacks: none.
 - Open problems: O1, O2 (both unchanged).
 
 ## Log
@@ -376,3 +409,16 @@ SUMMARY passed=11 failed=0
 - 2026-12-17 01:34 TEST server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1)
 - 2026-12-17 01:34 SMOKE 11 of 11 PASS, bench 60.8 ms, office-edit 1316 W
 - 2026-12-17 01:34 P4 ASSUME A42 to A53 recorded; P4 DONE
+- 2026-12-17 01:37 P4 COMMIT 47c4025 "P4: Editing tools"
+- 2026-12-17 01:37 P5 START preconditions: P4 is DONE, self-test 19 PASS / T13 FAIL (O1), smoke 11 of 11 PASS
+- 2026-12-17 01:44 P5 NOTE the entries from here to "P5 DONE" were written together at 01:44; the order is the order of the work
+- 2026-12-17 01:44 P5.1 DONE model (ActiveZone, ZoneForm, ZoneFormRev, PaintTool, BrushGhost), messages (AddZone, EditZone, DeleteZone, PaintDisc, FillFace, SetBoxFaceZone, SetBrushRadius, SetActiveZone, SetZoneForm, SubmitZone), adaptify
+- 2026-12-17 01:44 P5.5 DONE zone and paint changes go through `Fields.redim` (A57); found and fixed: a zone on a box face asked for all columns (A58)
+- 2026-12-17 01:44 P5.2 P5.3 P5.4 DONE zone list and form, brush slider, paint tool in `View.fs`, brush ring; client type check 0 errors
+- 2026-12-17 01:44 P5.7 DONE script `paint1`, smoke case `office-paint`; SMOKE office-V2 and office-paint PASS
+- 2026-12-17 01:44 P5 PROBE 1 (browser): 27 checks, 25 ok; the two failures sampled a point beside the wall; PROBE 2 repeated them on the wall: 3 of 3 ok
+- 2026-12-17 01:44 P5.6 DONE modes react (screenshot comparison in probe 1)
+- 2026-12-17 01:44 P5 the brush ring is hidden during a stroke (verification 5, A56); PROBE 3 after the change: stroke, 0 requests, one undo step
+- 2026-12-17 01:44 TEST server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1)
+- 2026-12-17 01:44 SMOKE 12 of 12 PASS, bench 62.2 ms
+- 2026-12-17 01:44 P5 ASSUME A54 to A59 recorded; P5 DONE

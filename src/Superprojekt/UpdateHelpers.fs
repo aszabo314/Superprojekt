@@ -103,8 +103,11 @@ module UpdateHelpers =
         let sync (env : Env<Message>) (scene : SceneState) (colLights : Map<string, Light>) : bool =
             let geometryRequested =
                 match fullScene with
-                | Some f -> same f.Boxes scene.Boxes && same f.Room scene.Room && same f.Texel scene.Texel && same f.Mount scene.Mount
-                | None -> false
+                | Some f when same f.Room scene.Room && same f.Texel scene.Texel && same f.Mount scene.Mount ->
+                    same f.Boxes scene.Boxes
+                    // Other box records, same boxes for the simulation (a zone on a face).
+                    || (Sim.geometryKey f = Sim.geometryKey scene && (fullScene <- Some scene; true))
+                | _ -> false
             if not geometryRequested then
                 requestAll env scene
                 true
@@ -125,6 +128,10 @@ module UpdateHelpers =
             match name with
             // A panel at mounting point (ix 10, iy 6).
             | "edit1" -> [ SetActiveLightType "PANEL"; Commit (AddLight (6 * s.Mount.Nx + 10)); SetTool SelectTool ]
+            // A new zone on the far wall in y.
+            | "paint1" ->
+                [ Commit (AddZone ("Test", 300.0))
+                  Commit (FillFace (Array.findIndex (fun n -> n = "wall_y1") Layout.roomFaceNames, s.Zones.Length)) ]
             | _ -> []
 
         // 0 = not started, 1 = dispatched, 2 = processed by the reducer, 3 = reported

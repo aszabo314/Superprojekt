@@ -431,3 +431,14 @@ body.loaded { background: #f4f6f8; }
     background: #ffffff; color: #0f172a; font-size: 12px;
 }
 .is-text-ro { flex: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ── Zone list ─────────────────────────────────────────────────────── */
+
+.zn { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.zn-row .pn-detail { font-size: 11px; font-variant-numeric: tabular-nums; }
+.zn .rp-buttons { margin-top: 0; }
+.zn-form {
+    display: flex; flex-direction: column; gap: 3px;
+    padding: 6px; border: 1px solid #d7dce4; border-radius: 3px; background: #f4f6f8;
+}
+.zn-form .is-value { flex: 1; min-width: 0; width: auto; text-align: left; }

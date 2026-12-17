@@ -20,6 +20,12 @@ const cases = [
   { name: 'office-bench', params: 'preset=office&bench=1', read: status },
   // A panel (52 W) more than the untouched office.
   { name: 'office-edit', params: 'preset=office&script=edit1', read: status, powerAbove: { base: 'office-V0', by: 52, tolerance: 1 } },
+  // A fourth zone "Test" (300 lx) on the far wall in y.
+  { name: 'office-paint', params: 'preset=office&script=paint1&mode=V2', read: status,
+    check: () => {
+      const rows = Array.from(document.querySelectorAll('.zn-row .pn-name')).map(e => e.textContent.trim());
+      return rows.length === 4 && rows[3] === 'Test' ? '' : 'zone list is [' + rows.join(', ') + '], expected 4 zones, the last one "Test"';
+    } },
 ];
 
 function findBrowser() {
@@ -100,6 +106,10 @@ async function runCase(browser, baseUrl, c, outDir) {
         if (t === '<missing>') problems.push('element missing: ' + sel);
         if (sel === '#status-power') power = parseFloat(t);
       }
+    }
+    if (c.check) {
+      const problem = await page.evaluate(c.check);
+      if (problem) problems.push(problem);
     }
     await page.screenshot({ path: path.join(outDir, 'smoke-' + c.name + '.png') });
   } catch (e) {

@@ -62,8 +62,13 @@ module Update =
         | MoveBox (id, x0, y0) -> Edit.moveBox id x0 y0
         | RotateBox id -> Edit.rotateBox id
         | DeleteBox id -> Edit.deleteBox id
-        | SetBoxTopZone (id, zone) -> Edit.setBoxFaceZone id 0 zone
+        | SetBoxFaceZone (id, slot, zone) -> Edit.setBoxFaceZone id slot zone
         | SetReflectance r -> Edit.setReflectance r
+        | AddZone (name, target) -> Edit.addZone name target
+        | EditZone (id, name, target) -> Edit.editZone id name target
+        | DeleteZone id -> Edit.deleteZone id
+        | PaintDisc (slot, hit, zone) -> fun s -> Edit.paintDisc slot hit s.View.BrushRadius zone s
+        | FillFace (slot, zone) -> Edit.fillFace slot zone
 
     // Closes an uncommitted live edit as one undo step.
     let private commitPending (model : Model) =
@@ -71,7 +76,8 @@ module Update =
         | None -> model
         | Some before ->
             let s = model.Scene
-            if before.Lights = s.Lights && same before.Boxes s.Boxes && before.Room = s.Room then { model with Pending = None }
+            if before.Lights = s.Lights && same before.Boxes s.Boxes && before.Room = s.Room
+               && same before.RoomPaint s.RoomPaint && same before.Zones s.Zones then { model with Pending = None }
             else { model with Pending = None; History = History.push before model.History }
 
     // One undo step. A placed object becomes the selection.
@@ -84,6 +90,7 @@ module Update =
             match op with
             | AddLight _ -> { model with Selection = LightSel s.Lights.[s.Lights.Length - 1].Id }
             | AddBox _ -> { model with Selection = BoxSel s.Boxes.[s.Boxes.Length - 1].Id }
+            | AddZone _ -> { model with ActiveZone = Some s.Zones.[s.Zones.Length - 1].Id }
             | _ -> model
         | Result.Error e -> showToast env e model
 
@@ -179,6 +186,7 @@ module Update =
         | SetExposure e -> viewEdit env (Edit.setExposure e) model
         | SetShowZones on -> viewEdit env (Edit.setShowZones on) model
         | SetShowMounts on -> viewEdit env (Edit.setShowMounts on) model
+        | SetBrushRadius r -> viewEdit env (Edit.setBrushRadius r) model
         | SetLegend (mode, legend) ->
             match Display.withLegend mode legend model.Scene with
             | Result.Ok s -> { model with Scene = s }
@@ -199,6 +207,24 @@ module Update =
         | SetActiveBoxKind key ->
             if model.Tool = BoxTool && model.ActiveBoxKind = key then model
             else { commitPending model with ActiveBoxKind = key; Tool = BoxTool; Ghost = NoGhost }
+        | SetActiveZone zone ->
+            if model.ActiveZone = zone then model else { model with ActiveZone = zone }
+        | SetZoneForm form ->
+            if model.ZoneForm = form then model
+            else { model with ZoneForm = form; ZoneFormRev = model.ZoneFormRev + 1 }
+        | SubmitZone (name, target) ->
+            let op =
+                match model.ZoneForm with
+                | NewZoneForm -> Some (AddZone (name, target))
+                | EditZoneForm id -> Some (EditZone (id, name, target))
+                | NoZoneForm -> None
+            match op with
+            | None -> model
+            | Some op ->
+                // A refused input (toast) keeps the form open.
+                match apply model op model.Scene with
+                | Result.Ok _ -> { commit env op model with ZoneForm = NoZoneForm }
+                | Result.Error e -> showToast env e model
         | SetRightTab tab ->
             if model.RightTab = tab then model else { model with RightTab = tab }
         | Select selection ->
@@ -262,6 +288,12 @@ module Update =
                     | LightSel id when (Edit.tryLight s id).IsNone -> { m with Selection = NoSelection }
                     | BoxSel id when (Edit.tryBox s id).IsNone -> { m with Selection = NoSelection }
                     | _ -> m
+            let m =
+                if same s.Zones model.Scene.Zones then m
+                else
+                    let gone (id : string) = Edit.zoneIndex s id < 0
+                    let m = match m.ActiveZone with Some id when gone id -> { m with ActiveZone = None } | _ -> m
+                    match m.ZoneForm with EditZoneForm id when gone id -> { m with ZoneForm = NoZoneForm } | _ -> m
             let m =
                 if arrival || objectsChanged || not (same s.Room model.Scene.Room) then
                     let busy = Columns.sync env s m.ColLights

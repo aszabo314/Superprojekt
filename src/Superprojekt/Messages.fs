@@ -16,8 +16,14 @@ type EditOp =
     | MoveBox of id : string * x0 : float * y0 : float
     | RotateBox of id : string
     | DeleteBox of id : string
-    | SetBoxTopZone of id : string * zone : int
+    | SetBoxFaceZone of id : string * slot : int * zone : int
     | SetReflectance of Reflectance
+    | AddZone of name : string * target : float
+    | EditZone of id : string * name : string * target : float
+    | DeleteZone of id : string
+    // Room face slot, hit point, zone index (-1 erases); the radius is the brush radius of the view settings.
+    | PaintDisc of slot : int * hit : V3 * zone : int
+    | FillFace of slot : int * zone : int
 
 // Keys that act on the selection.
 type SelectionAction =
@@ -48,11 +54,16 @@ type Message =
     | SetLegendEditor of bool
 
     | SetShowMounts of bool
+    | SetBrushRadius of float
     | SetHover of HoverTarget
 
     | SetTool of Tool
     | SetActiveLightType of string
     | SetActiveBoxKind of string
+    | SetActiveZone of string option
+    | SetZoneForm of ZoneForm
+    // Name and target of the open zone form.
+    | SubmitZone of name : string * target : float
     | SetRightTab of RightTab
     | Select of Selection
     | SetGhost of Ghost

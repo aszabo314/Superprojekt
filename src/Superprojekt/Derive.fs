@@ -114,6 +114,9 @@ module Derive =
         | BoxGhost (x0, y0, size, valid) ->
             let h = V3d(size.X, size.Y, size.Z) * 0.5
             LineGlyphs.addBoxOutline cores (V3d(x0, y0, 0.0) + h) h.X h.Y h.Z (if valid then white else invalidRed) 1.6
+        | BrushGhost (slot, centre) ->
+            let f = Layout.roomFace s slot
+            LineGlyphs.addRing cores (v3d (centre + f.N * 0.01)) (v3d f.U) (v3d f.V) s.View.BrushRadius white 1.6 40
         | NoGhost -> ()
         under.ToArray(), cores.ToArray()
 
@@ -138,12 +141,13 @@ module Derive =
     let private sameFieldInputs (a : SceneState) (b : SceneState) =
         same a.Lights b.Lights && same a.Zones b.Zones && same a.RoomPaint b.RoomPaint && same a.Boxes b.Boxes
 
-    // The same lights apart from dimming level and lock; zones, paint and boxes untouched.
-    let private onlyDimming (a : SceneState) (b : SceneState) =
-        same a.Zones b.Zones && same a.RoomPaint b.RoomPaint && same a.Boxes b.Boxes
-        && a.Lights.Length = b.Lights.Length
-        && Array.forall2 (fun (x : Light) (y : Light) -> x.Id = y.Id && x.Type = y.Type && x.Mount = y.Mount && x.Yaw = y.Yaw)
-                         a.Lights b.Lights
+    // The same lights apart from dimming level and lock. Then E differs only
+    // by the dimming deltas, whatever happened to zones and paint.
+    let private sameLightColumns (a : SceneState) (b : SceneState) =
+        same a.Lights b.Lights
+        || (a.Lights.Length = b.Lights.Length
+            && Array.forall2 (fun (x : Light) (y : Light) -> x.Id = y.Id && x.Type = y.Type && x.Mount = y.Mount && x.Yaw = y.Yaw)
+                             a.Lights b.Lights)
 
     let private sameColorView (a : ViewSettings) (b : ViewSettings) =
         same a b || (a.Mode = b.Mode && a.Exposure = b.Exposure && a.ShowZones = b.ShowZones && same a.Legends b.Legends)
@@ -181,7 +185,7 @@ module Derive =
                 let fields, fieldsNew =
                     match prev with
                     | Some d when same d.Cols cols && sameFieldInputs d.FieldScene s -> d.Fields, false
-                    | Some d when same d.Cols cols && onlyDimming d.FieldScene s ->
+                    | Some d when same d.Cols cols && sameLightColumns d.FieldScene s ->
                         Fields.redim d.FieldScene d.Fields s l cols stats, true
                     | _ -> Fields.compute s l cols stats, true
                 let shownLight = contributionLight m
@@ -245,7 +249,8 @@ module Derive =
         let s = m.Scene
         let m =
             if old.Selection = m.Selection && old.Ghost = m.Ghost && old.ActiveLightType = m.ActiveLightType
-               && same old.Scene.Lights s.Lights && same old.Scene.Boxes s.Boxes then m
+               && same old.Scene.Lights s.Lights && same old.Scene.Boxes s.Boxes
+               && old.Scene.View.BrushRadius = s.View.BrushRadius then m
             else
                 let under, cores = overlays m
                 { m with OverlayLines = keepEmpty m.OverlayLines under; OverlayCores = keepEmpty m.OverlayCores cores }

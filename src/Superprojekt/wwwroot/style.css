@@ -221,14 +221,6 @@ body.loaded { background: #f4f6f8; }
     flex-shrink: 0;
     background: #ffffff;
 }
-.is-value-ro {
-    width: 60px;
-    font-family: 'SF Mono', 'Monaco', monospace;
-    font-size: 10px;
-    color: #475569;
-    text-align: right;
-    flex-shrink: 0;
-}
 
 /* ── Primitives: CompactButtonBar ──────────────────────────────────── */
 
@@ -246,7 +238,6 @@ body.loaded { background: #f4f6f8; }
 }
 .cbb-btn:first-child { border-radius: 3px 0 0 3px; }
 .cbb-btn:last-child  { border-radius: 0 3px 3px 0; }
-.cbb-btn:only-child  { border-radius: 3px; }
 .cbb-btn + .cbb-btn  { border-left: none; }
 .cbb-btn:hover { background: #edf0f4; color: #0f172a; }
 .cbb-btn-active {
@@ -266,7 +257,6 @@ body.loaded { background: #f4f6f8; }
     border-radius: 2px;
 }
 .scale-bar .sb-bar {
-    position: relative;
     height: 8px;
     display: flex; align-items: center;
 }
@@ -497,7 +487,6 @@ body.loaded { background: #f4f6f8; }
 .co-pair .ex-k { min-width: 0; }
 .co-parts { flex: 0 0 120px; height: 6px; }
 .co-parts-text { color: #475569; white-space: nowrap; }
-.co .ex-th.co-zone-row, .co .ex-th.co-light-row { margin-top: 0; }
 
 /* ── Suggestions tab ───────────────────────────────────────────────── */
 

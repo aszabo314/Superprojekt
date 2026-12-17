@@ -252,7 +252,7 @@ module Update =
                         V3d(b.X0 + b.Size.X * 0.5, b.Y0 + b.Size.Y * 0.5, b.Size.Z * 0.5))
                 | NoSelection -> None
             let target = target |> Option.defaultValue (V3d(s.Room.Size.X * 0.5, s.Room.Size.Y * 0.5, 1.0))
-            camera env (OrbitMessage.SetTargetCenter(AnimationKind.Tanh, target)) model
+            camera env (OrbitMessage.SetTargetCenter target) model
         | ShowToast s ->
             showToast env s model
         | ClearToast ->

@@ -6,16 +6,9 @@ open Aardvark.Dom
 
 module Primitives =
 
-    let c4bToV3d (c : C4b) = V3d(float c.R / 255.0, float c.G / 255.0, float c.B / 255.0)
-
-    // The near-black warm grey of every 3D mark's dark outline — deliberately
-    // not pure #000 and warmer than the slate UI text.
-    let markInk    = C4b(41uy, 37uy, 36uy)          // #292524
-    let markInkV3d = c4bToV3d markInk
-
     let parseFloat (s : string) =
         match System.Double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture) with
-        | true, v -> Some v
+        | true, v when System.Double.IsFinite v -> Some v
         | _ -> None
 
     let showWhen (v : aval<bool>) =
@@ -23,6 +16,19 @@ module Primitives =
 
     let classWhen (cls : string) (v : aval<bool>) =
         v |> AVal.map (fun on -> if on then Some (Class cls) else None)
+
+    let always = AVal.constant true
+
+    // A button of the bars and panels; an empty id or hint is left out.
+    let tbButton (id : string) (hint : string) (enabled : aval<bool>) (text : string) (onClick : unit -> unit) =
+        button {
+            if id <> "" then Attribute("id", id)
+            if hint <> "" then Attribute("title", hint)
+            Class "tb-btn"
+            enabled |> AVal.map (fun on -> if on then None else Some (Attribute("disabled", "disabled")))
+            Dom.OnClick(fun _ -> onClick ())
+            text
+        }
 
     let compactToggle (labelText : string) (value : aval<bool>) (onToggle : unit -> unit) =
         div {
@@ -36,50 +42,62 @@ module Primitives =
             labelText
         }
 
-    // A range input sanitises its value against min/max/step at the moment it
-    // is assigned, and the framework applies attributes in no fixed order — a
-    // value landing before its step sticks at a wrong thumb position. The
-    // value therefore rides data-v and is re-applied after every attribute
-    // change.
-    let private rangeSyncJs = [
+    // A control sanitises its value at the moment it is assigned (a range
+    // against min/max/step, a select against its options), and the framework
+    // applies attributes in no fixed order — a value landing before its step
+    // sticks at a wrong thumb position. The value therefore rides data-v and
+    // is re-applied after every change of what `observe` names.
+    let private syncJs (observe : string) (extra : string) = [
         "(function(){ var el=__THIS__;"
         "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
-        "new MutationObserver(sync).observe(el,{attributes:true}); sync();"
+        sprintf "new MutationObserver(sync).observe(el,{%s}); sync();" observe
+        extra
         "})();"
     ]
 
+    // An edit the model refused leaves data-v as it was: the control returns to it.
+    let private resyncJs = "el.addEventListener('change', function(){ setTimeout(sync, 300); });"
+
+    // A text input that shows `value`; any attribute change (`rev`) makes it
+    // show the value again. `live` reports every keystroke and keeps what was
+    // typed, otherwise the confirmed text is reported.
+    let textInput (cls : string) (hint : string) (value : aval<string>) (rev : aval<int>) (live : bool) (onText : string -> unit) =
+        input {
+            Class cls
+            Attribute("type", "text")
+            Attribute("placeholder", hint)
+            value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
+            rev |> AVal.map (fun r -> Some (Attribute("data-rev", string r)))
+            OnBoot (syncJs "attributes:true" (if live then "" else resyncJs))
+            if live then Dom.OnInput(fun e -> onText e.Value) else Dom.OnChange(fun e -> onText e.Value)
+        }
+
+    let private noRev = AVal.constant 0
+
+    let private range (minV : float) (maxV : float) (stepV : float) (value : aval<float>) (extra : string)
+                      (onInput : float -> unit) (onChange : float -> unit) =
+        input {
+            Class "is-range"
+            Attribute("type", "range")
+            Attribute("min",  sprintf "%.6g" minV)
+            Attribute("max",  sprintf "%.6g" maxV)
+            Attribute("step", sprintf "%.6g" stepV)
+            value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.6g" v)))
+            OnBoot (syncJs "attributes:true" (extra + resyncJs))
+            Dom.OnInput(fun e -> parseFloat e.Value |> Option.iter onInput)
+            Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onChange)
+        }
+
     // `onChange` fires for every step of a drag, `onRelease` once when the
     // thumb is let go (or a typed value is confirmed).
-    let dragSlider
-            (labelText : string)
-            (minV : float) (maxV : float) (stepV : float)
-            (format : float -> string)
-            (value : aval<float>)
-            (onChange : float -> unit)
-            (onRelease : unit -> unit) =
+    let dragSlider (labelText : string) (minV : float) (maxV : float) (stepV : float) (format : float -> string)
+                   (value : aval<float>) (onChange : float -> unit) (onRelease : unit -> unit) =
         div {
             Class "is"
             span { Class "is-label"; labelText }
-            input {
-                Class "is-range"
-                Attribute("type", "range")
-                Attribute("min",  sprintf "%.6g" minV)
-                Attribute("max",  sprintf "%.6g" maxV)
-                Attribute("step", sprintf "%.6g" stepV)
-                value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.6g" v)))
-                OnBoot rangeSyncJs
-                Dom.OnInput(fun e -> parseFloat e.Value |> Option.iter onChange)
-                Dom.OnChange(fun _ -> onRelease ())
-            }
-            input {
-                Class "is-value"
-                Attribute("type", "text")
-                value |> AVal.map (fun v -> Some (Attribute("value", format v)))
-                Dom.OnChange(fun e ->
-                    match parseFloat e.Value with
-                    | Some v -> onChange v; onRelease ()
-                    | None -> ())
-            }
+            range minV maxV stepV value "" onChange (fun _ -> onRelease ())
+            textInput "is-value" "" (value |> AVal.map format) noRev false (fun text ->
+                parseFloat text |> Option.iter (fun v -> onChange v; onRelease ()))
         }
 
     let inlineSlider labelText minV maxV stepV (format : float -> string) (value : aval<float>) (onChange : float -> unit) =
@@ -87,42 +105,20 @@ module Primitives =
 
     // Reports only the released value; while dragging, the number beside the
     // thumb follows through the DOM alone.
-    let releaseSlider
-            (labelText : string)
-            (minV : float) (maxV : float) (stepV : float) (decimals : int)
-            (value : aval<float>)
-            (onRelease : float -> unit) =
+    let releaseSlider (labelText : string) (minV : float) (maxV : float) (stepV : float) (decimals : int)
+                      (value : aval<float>) (onRelease : float -> unit) =
+        let mirror =
+            sprintf "el.addEventListener('input', function(){ var t = el.parentElement.querySelector('.is-value'); if(t) t.value = parseFloat(el.value).toFixed(%d); });" decimals
+        let text = value |> AVal.map (fun v -> v.ToString("F" + string decimals, System.Globalization.CultureInfo.InvariantCulture))
         div {
             Class "is"
             span { Class "is-label"; labelText }
-            input {
-                Class "is-range"
-                Attribute("type", "range")
-                Attribute("min",  sprintf "%.6g" minV)
-                Attribute("max",  sprintf "%.6g" maxV)
-                Attribute("step", sprintf "%.6g" stepV)
-                value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.6g" v)))
-                // One OnBoot per element: a second one replaces the first.
-                OnBoot [
-                    "(function(){ var el=__THIS__;"
-                    "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
-                    "new MutationObserver(sync).observe(el,{attributes:true}); sync();"
-                    sprintf "el.addEventListener('input', function(){ var t = el.parentElement.querySelector('.is-value'); if(t) t.value = parseFloat(el.value).toFixed(%d); });" decimals
-                    "})();"
-                ]
-                Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onRelease)
-            }
-            input {
-                Class "is-value"
-                Attribute("type", "text")
-                value |> AVal.map (fun v -> Some (Attribute("data-v", v.ToString("F" + string decimals, System.Globalization.CultureInfo.InvariantCulture))))
-                OnBoot rangeSyncJs
-                Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onRelease)
-            }
+            range minV maxV stepV value mirror ignore onRelease
+            textInput "is-value" "" text noRev false (fun t -> parseFloat t |> Option.iter onRelease)
         }
 
-    // options = (value, text). The selected value rides data-v like the
-    // sliders, and is re-applied when the option list changes.
+    // options = (value, text). The select gives up the focus after a choice:
+    // a key typed next is a shortcut, not a search in its options.
     let dropdown (labelText : string) (options : aval<(string * string)[]>) (value : aval<string>) (onChange : string -> unit) =
         div {
             Class "is"
@@ -130,12 +126,7 @@ module Primitives =
             select {
                 Class "is-select"
                 value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
-                OnBoot [
-                    "(function(){ var el=__THIS__;"
-                    "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
-                    "new MutationObserver(sync).observe(el,{attributes:true,childList:true}); sync();"
-                    "})();"
-                ]
+                OnBoot (syncJs "attributes:true,childList:true" (resyncJs + "el.addEventListener('change', function(){ el.blur(); });"))
                 Dom.OnChange(fun e -> onChange e.Value)
                 options
                 |> AVal.map IndexList.ofArray
@@ -151,20 +142,12 @@ module Primitives =
             span { Class "is-text-ro"; value }
         }
 
-    // A text input that follows `value`. An edit the model rejects is undone
-    // by bumping `rev`: any attribute change re-applies data-v.
+    // An edit the model rejects is undone by bumping `rev`.
     let textField (labelText : string) (value : aval<string>) (rev : aval<int>) (onChange : string -> unit) =
         div {
             Class "is"
             span { Class "is-label"; labelText }
-            input {
-                Class "is-value is-text"
-                Attribute("type", "text")
-                value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
-                rev |> AVal.map (fun r -> Some (Attribute("data-rev", string r)))
-                OnBoot rangeSyncJs
-                Dom.OnChange(fun e -> onChange e.Value)
-            }
+            textInput "is-value is-text" "" value rev false onChange
         }
 
     // Drop-down of the top bar; entries = (element id, text, active, action).
@@ -183,7 +166,10 @@ module Primitives =
                 "  if(opening) el.classList.add('open'); else el.classList.remove('open');"
                 "  opening = false;"
                 "});"
-                "document.addEventListener('keydown', function(e){ if(e.key === 'Escape') el.classList.remove('open'); });"
+                // In the capture phase: the Escape that closes a menu does nothing else.
+                "document.addEventListener('keydown', function(e){"
+                "  if(e.key === 'Escape' && el.classList.contains('open')){ el.classList.remove('open'); e.stopPropagation(); }"
+                "}, true);"
                 "})();"
             ]
             button { Class "tb-btn tb-menu-btn"; label }

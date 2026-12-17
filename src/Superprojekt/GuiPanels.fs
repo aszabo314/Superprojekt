@@ -4,7 +4,6 @@ open FSharp.Data.Adaptive
 open Aardvark.Dom
 open Lightsim
 
-// Left panel (palettes, room, view) and right panel (tabs).
 module GuiPanels =
 
     let private section (text : string) = div { Class "pn-title"; text }
@@ -19,22 +18,10 @@ module GuiPanels =
             span { Class "pn-detail"; detail }
         }
 
-    // A text input of the zone form: follows `value` again whenever `rev` changes.
-    let private formField (cls : string) (hint : string) (value : aval<string>) (rev : aval<int>) (onInput : string -> unit) =
-        input {
-            Class cls
-            Attribute("type", "text")
-            Attribute("placeholder", hint)
-            value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
-            rev |> AVal.map (fun r -> Some (Attribute("data-rev", string r)))
-            OnBoot [
-                "(function(){ var el=__THIS__;"
-                "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
-                "new MutationObserver(sync).observe(el,{attributes:true}); sync();"
-                "})();"
-            ]
-            Dom.OnInput(fun e -> onInput e.Value)
-        }
+    // A field of an optional view model, `empty` while there is none.
+    let private field (vm : aval<'V option>) (f : 'V -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+
+    let private optimizeHint = "Find dimming levels with low power that meet every reachable target"
 
     let private zoneList (env : Env<Message>) (model : AdaptiveModel) =
         // What the form holds; the inputs live in the DOM until OK.
@@ -45,10 +32,12 @@ module GuiPanels =
         let activeZone () =
             AVal.force model.ActiveZone
             |> Option.bind (fun id -> AVal.force model.Zones |> Array.tryFind (fun z -> z.Id = id))
+        // The form that is open already keeps its inputs, and so its drafts.
         let open' (form : ZoneForm) (name : string) (target : string) =
-            draftName <- name
-            draftTarget <- target
-            env.Emit [SetZoneForm form]
+            if AVal.force model.ZoneForm <> form then
+                draftName <- name
+                draftTarget <- target
+                env.Emit [SetZoneForm form]
         // Start values of the form, taken when it opens.
         let start =
             (model.ZoneForm, model.Zones) ||> AVal.map2 (fun form zones ->
@@ -72,13 +61,7 @@ module GuiPanels =
                     span { Class "pn-detail"; sprintf "%g lx" z.Target }
                 })
         let zoneButton (id : string) (text : string) (enabled : aval<bool>) (onClick : unit -> unit) =
-            button {
-                Attribute("id", id)
-                Class "tb-btn"
-                enabled |> AVal.map (fun on -> if on then None else Some (Attribute("disabled", "disabled")))
-                Dom.OnClick(fun _ -> onClick ())
-                text
-            }
+            Primitives.tbButton id "" enabled text onClick
         div {
             Class "zn"
             div { Class "pn-list zn-list"; rows }
@@ -89,7 +72,7 @@ module GuiPanels =
             }
             div {
                 Class "rp-buttons"
-                zoneButton "zone-add" "Add" (AVal.constant true) (fun () -> open' NewZoneForm "" "300")
+                zoneButton "zone-add" "Add" Primitives.always (fun () -> open' NewZoneForm "" "300")
                 zoneButton "zone-edit" "Edit" hasActive (fun () ->
                     match activeZone () with
                     | Some z -> open' (EditZoneForm z.Id) z.Name (sprintf "%g" z.Target)
@@ -105,20 +88,20 @@ module GuiPanels =
                 div {
                     Class "is"
                     span { Class "is-label"; "Name" }
-                    formField "is-value is-text zn-name" "Name" (start |> AVal.map fst) model.ZoneFormRev (fun v -> draftName <- v)
+                    Primitives.textInput "is-value is-text zn-name" "Name" (start |> AVal.map fst) model.ZoneFormRev true (fun v -> draftName <- v)
                 }
                 div {
                     Class "is"
                     span { Class "is-label"; "Target [lx]" }
-                    formField "is-value zn-target" "lx" (start |> AVal.map snd) model.ZoneFormRev (fun v -> draftTarget <- v)
+                    Primitives.textInput "is-value zn-target" "lx" (start |> AVal.map snd) model.ZoneFormRev true (fun v -> draftTarget <- v)
                 }
                 div {
                     Class "rp-buttons"
-                    zoneButton "zone-ok" "OK" (AVal.constant true) (fun () ->
+                    zoneButton "zone-ok" "OK" Primitives.always (fun () ->
                         match Primitives.parseFloat draftTarget with
                         | Some target -> env.Emit [SubmitZone (draftName, target)]
                         | None -> env.Emit [ShowToast "The target must be a number in lx."])
-                    zoneButton "zone-cancel" "Cancel" (AVal.constant true) (fun () -> env.Emit [SetZoneForm NoZoneForm])
+                    zoneButton "zone-cancel" "Cancel" Primitives.always (fun () -> env.Emit [SetZoneForm NoZoneForm])
                 }
             }
         }
@@ -159,15 +142,14 @@ module GuiPanels =
             Primitives.inlineSlider "Exposure" -3.0 3.0 0.1 (sprintf "%.1f") exposure (fun e -> env.Emit [SetExposure e])
         }
 
-    let private actionButton (text : string) (onClick : unit -> unit) =
-        button { Class "tb-btn"; Dom.OnClick(fun _ -> onClick ()); text }
+    let private actionButton (text : string) (onClick : unit -> unit) = Primitives.tbButton "" "" Primitives.always text onClick
 
     let private properties (env : Env<Message>) (model : AdaptiveModel) =
         let props = model.Props
         let light = props |> AVal.map (function LightProps p -> Some p | _ -> None)
         let box = props |> AVal.map (function BoxProps p -> Some p | _ -> None)
-        let lightText (f : LightPropsVM -> string) = light |> AVal.map (function Some p -> f p | None -> "")
-        let boxText (f : BoxPropsVM -> string) = box |> AVal.map (function Some p -> f p | None -> "")
+        let lightText (f : LightPropsVM -> string) = field light f ""
+        let boxText (f : BoxPropsVM -> string) = field box f ""
         let onLight (f : string -> Message) =
             match AVal.force props with
             | LightProps p -> env.Emit [f p.Id]
@@ -180,7 +162,7 @@ module GuiPanels =
         let zoneOptions =
             model.Zones |> AVal.map (fun zones ->
                 Array.append [| "-1", "none" |] (zones |> Array.mapi (fun i z -> string i, z.Name)))
-        let movable = box |> AVal.map (function Some p -> p.Movable | None -> false)
+        let movable = field box (fun p -> p.Movable) false
         div {
             Class "rp-content"
             Primitives.showWhen (model.RightTab |> AVal.map (fun t -> t = PropertiesTab))
@@ -198,14 +180,14 @@ module GuiPanels =
                     onLight (fun id -> Commit (SetLightType (id, key))))
                 Primitives.labelled "Mounting point" (lightText (fun p -> p.Mount))
                 Primitives.dragSlider "Dimming [%]" 0.0 100.0 1.0 (sprintf "%.0f")
-                    (light |> AVal.map (function Some p -> p.D * 100.0 | None -> 0.0))
+                    (field light (fun p -> p.D * 100.0) 0.0)
                     (fun v -> onLight (fun id -> Live (SetDimming (id, v / 100.0))))
                     (fun () -> env.Emit [CommitLive])
                 div {
                     Class "rp-toggles"
-                    Primitives.compactToggle "Rotated by 90°" (light |> AVal.map (function Some p -> p.Yaw <> 0 | None -> false)) (fun () ->
+                    Primitives.compactToggle "Rotated by 90°" (field light (fun p -> p.Yaw <> 0) false) (fun () ->
                         onLight (fun id -> Commit (ToggleYaw id)))
-                    Primitives.compactToggle "Locked" (light |> AVal.map (function Some p -> p.Locked | None -> false)) (fun () ->
+                    Primitives.compactToggle "Locked" (field light (fun p -> p.Locked) false) (fun () ->
                         onLight (fun id -> Commit (ToggleLock id)))
                 }
                 Primitives.labelled "Power" (lightText (fun p -> p.Power))
@@ -224,7 +206,7 @@ module GuiPanels =
                 Primitives.labelled "Kind" (boxText (fun p -> if p.Movable then p.Kind else p.Kind + " (fixed)"))
                 Primitives.labelled "Position [m]" (boxText (fun p -> p.Position))
                 Primitives.labelled "Size" (boxText (fun p -> p.Size))
-                Primitives.dropdown "Zone of the top" zoneOptions (box |> AVal.map (function Some p -> string p.TopZone | None -> "-1")) (fun v ->
+                Primitives.dropdown "Zone of the top" zoneOptions (field box (fun p -> string p.TopZone) "-1") (fun v ->
                     match System.Int32.TryParse v with
                     | true, zone -> onBox (fun id -> Commit (SetBoxFaceZone (id, 0, zone)))
                     | _ -> ())
@@ -247,7 +229,7 @@ module GuiPanels =
 
     let private explain (env : Env<Message>) (model : AdaptiveModel) =
         let vm = model.ExplainVM
-        let get (f : ExplainVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let get (f : ExplainVM -> 'T) (empty : 'T) = field vm f empty
         let rows (f : ExplainVM -> 'T[]) = vm |> AVal.map (function Some v -> IndexList.ofArray (f v) | None -> IndexList.empty) |> AList.ofAVal
         let seg (cls : string) (width : aval<string>) =
             div { Class cls; width |> AVal.map (fun w -> Some (Style [Width w])) }
@@ -421,32 +403,32 @@ module GuiPanels =
 
     let private cost (env : Env<Message>) (model : AdaptiveModel) =
         let vm = model.CostVM
-        let get (f : CostVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let get (f : CostVM -> 'T) (empty : 'T) = field vm f empty
         let width (share : aval<float>) = share |> AVal.map (fun x -> Some (Style [Width (pct x 1.0)]))
         let busy = model.Optimizing
-        let disabledWhile (flag : aval<bool>) = flag |> AVal.map (fun on -> if on then Some (Attribute("disabled", "disabled")) else None)
+        let idle = busy |> AVal.map not
 
         let splitPart (k : int) (f : CostVM -> SplitPart[]) = get (fun v -> let a = f v in if k < a.Length then Some a.[k] else None) None
         let splitSeg (cls : string) (k : int) =
-            div { Class cls; width (splitPart k (fun v -> v.Split) |> AVal.map (function Some p -> p.Share | None -> 0.0)) }
+            div { Class cls; width (field (splitPart k (fun v -> v.Split)) (fun p -> p.Share) 0.0) }
         let splitKey (cls : string) (k : int) =
             span {
                 Class "ex-key"
                 span { Class ("ex-swatch " + cls) }
-                splitPart k (fun v -> v.Split) |> AVal.map (function Some p -> p.Name + " " + p.Text | None -> "")
+                field (splitPart k (fun v -> v.Split)) (fun p -> p.Name + " " + p.Text) ""
             }
         let surfaceRow (k : int) =
             let part = splitPart k (fun v -> v.Surfaces)
             div {
                 Class "ex-row co-surface-row"
-                span { Class "ex-id"; part |> AVal.map (function Some p -> p.Name | None -> "") }
-                span { Class "ex-num"; part |> AVal.map (function Some p -> p.Text | None -> "") }
-                div { Class "ex-mini"; div { Class "co-total"; width (part |> AVal.map (function Some p -> p.Share | None -> 0.0)) } }
+                span { Class "ex-id"; field part (fun p -> p.Name) "" }
+                span { Class "ex-num"; field part (fun p -> p.Text) "" }
+                div { Class "ex-mini"; div { Class "co-total"; width (field part (fun p -> p.Share) 0.0) } }
             }
 
         let zoneRow (i : int) =
             let row = get (fun v -> if i < v.Zones.Length then Some v.Zones.[i] else None) None
-            let cell (f : ZoneRow -> string) = row |> AVal.map (function Some r -> f r | None -> "")
+            let cell (f : ZoneRow -> string) = field row f ""
             let pair (label : string) (cls : string) (f : ZoneRow -> string) =
                 span { Class "co-pair"; span { Class "ex-k"; label }; span { Class cls; cell f } }
             div {
@@ -472,9 +454,8 @@ module GuiPanels =
 
         let lightRow (i : int) =
             let row = get (fun v -> if i < v.Lights.Length then Some v.Lights.[i] else None) None
-            let cell (f : CostLightRow -> string) = row |> AVal.map (function Some r -> f r | None -> "")
-            let seg (cls : string) (f : CostLightRow -> float) =
-                div { Class cls; width (row |> AVal.map (function Some r -> f r | None -> 0.0)) }
+            let cell (f : CostLightRow -> string) = field row f ""
+            let seg (cls : string) (f : CostLightRow -> float) = div { Class cls; width (field row f 0.0) }
             div {
                 Class "ex-row co-light-row ex-click"
                 Dom.OnClick(fun _ ->
@@ -495,7 +476,7 @@ module GuiPanels =
             }
 
         let region = get (fun v -> v.Region) None
-        let regionText (f : RegionCost -> string) = region |> AVal.map (function Some r -> f r | None -> "")
+        let regionText (f : RegionCost -> string) = field region f ""
         let regionLights =
             region
             |> AVal.map (function Some r -> IndexList.ofArray r.Lights | None -> IndexList.empty)
@@ -505,7 +486,7 @@ module GuiPanels =
                     Class "ex-row co-surface-row ex-click"
                     Dom.OnClick(fun _ -> env.Emit [Select (LightSel id)])
                     span { Class "ex-id"; id }
-                    span { Class "ex-num"; sprintf "%s (%s)" power (pct share 1.0 |> fun t -> t.Replace(".00%", " %")) }
+                    span { Class "ex-num"; sprintf "%s (%s)" power (Fmt.pct share) }
                     div { Class "ex-mini"; div { Class "co-total"; Style [Width (pct share 1.0)] } }
                 })
 
@@ -519,14 +500,7 @@ module GuiPanels =
 
             div {
                 Class "rp-buttons"
-                button {
-                    Attribute("id", "btn-optimize")
-                    Class "tb-btn"
-                    Attribute("title", "Find dimming levels with low power that meet every reachable target")
-                    disabledWhile busy
-                    Dom.OnClick(fun _ -> env.Emit [RunOptimize false])
-                    "Optimize dimming"
-                }
+                Primitives.tbButton "btn-optimize" optimizeHint idle "Optimize dimming" (fun () -> env.Emit [RunOptimize false])
                 actionButton "All lights to 100 %" (fun () -> env.Emit [Commit AllTo100])
                 span { Class "rp-hint co-busy"; Primitives.showWhen busy; "computing" }
             }
@@ -544,14 +518,8 @@ module GuiPanels =
             div { Attribute("id", "cost-zones"); Class "ex-table"; rowsByIndex model.CostZoneRows zoneRow }
             div {
                 Class "rp-buttons"
-                button {
-                    Attribute("id", "btn-zone-costs")
-                    Class "tb-btn"
-                    Attribute("title", "Power saved by the optimizer if a zone had no target")
-                    disabledWhile busy
-                    Dom.OnClick(fun _ -> env.Emit [RunOptimize true])
-                    "Compute zone costs"
-                }
+                Primitives.tbButton "btn-zone-costs" "Power saved by the optimizer if a zone had no target" idle "Compute zone costs" (fun () ->
+                    env.Emit [RunOptimize true])
             }
 
             div {
@@ -575,13 +543,13 @@ module GuiPanels =
 
     let private suggestions (env : Env<Message>) (model : AdaptiveModel) =
         let vm = model.SuggestVM
-        let get (f : SuggestVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let get (f : SuggestVM -> 'T) (empty : 'T) = field vm f empty
         let busy = model.Optimizing |> AVal.map (fun on -> if on then Some (Attribute("disabled", "disabled")) else None)
 
         let row (list : int) (i : int) =
             let r = get (fun v -> let rows = (if list = 1 then v.List1 else v.List2) in if i < rows.Length then Some rows.[i] else None) None
-            let cell (f : SuggestRow -> string) = r |> AVal.map (function Some x -> f x | None -> "")
-            let kindIs (kinds : string list) = r |> AVal.map (function Some x -> List.contains x.Kind kinds | None -> false)
+            let cell (f : SuggestRow -> string) = field r f ""
+            let kindIs (kinds : string list) = field r (fun x -> List.contains x.Kind kinds) false
             let pair (label : string) (f : SuggestRow -> string) =
                 span {
                     Class "co-pair"
@@ -629,7 +597,7 @@ module GuiPanels =
                     action "Apply" "Commit this edit as one undo step" edits (ApplySuggestion (list, i))
                     button {
                         Class "tb-btn"
-                        Attribute("title", "Find dimming levels with low power that meet every reachable target")
+                        Attribute("title", optimizeHint)
                         Primitives.showWhen (kindIs [ "OPTIMIZE" ])
                         busy
                         Dom.OnClick(fun _ -> env.Emit [RunOptimize false])
@@ -658,18 +626,18 @@ module GuiPanels =
 
     let private scenarios (env : Env<Message>) (model : AdaptiveModel) =
         let vm = model.ScenarioVM
-        let get (f : ScenarioVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let get (f : ScenarioVM -> 'T) (empty : 'T) = field vm f empty
 
         let row (i : int) =
             let r = get (fun v -> if i < v.Rows.Length then Some v.Rows.[i] else None) None
-            let cell (f : ScenarioRow -> string) = r |> AVal.map (function Some x -> f x | None -> "")
+            let cell (f : ScenarioRow -> string) = field r f ""
             let act (f : ScenarioRow -> Message) =
                 match AVal.force vm with
                 | Some v when i < v.Rows.Length -> env.Emit [f v.Rows.[i]]
                 | _ -> ()
             let pair (label : string) (f : ScenarioRow -> string) =
                 span { Class "co-pair"; span { Class "ex-k"; label }; span { Class "ex-v"; cell f } }
-            let isReference = r |> AVal.map (function Some x -> x.IsReference | None -> false)
+            let isReference = field r (fun x -> x.IsReference) false
             let highlighted =
                 (r, model.ScenarioHighlight) ||> AVal.map2 (fun x h ->
                     match x with
@@ -684,12 +652,8 @@ module GuiPanels =
                     Primitives.textField "" (cell (fun x -> x.Name)) model.LegendRev (fun text -> act (fun x -> RenameScenario (x.ScenarioId, text)))
                     div {
                         Class "rp-buttons"
-                        button {
-                            Class "tb-btn"
-                            Attribute("title", "Replace the scene by this scenario (one undo step)")
-                            Dom.OnClick(fun _ -> act (fun x -> RestoreScenario x.ScenarioId))
-                            "Restore"
-                        }
+                        Primitives.tbButton "" "Replace the scene by this scenario (one undo step)" Primitives.always "Restore" (fun () ->
+                            act (fun x -> RestoreScenario x.ScenarioId))
                         button {
                             Class "tb-btn"
                             Attribute("title", "Compare against this scenario in display mode V10")
@@ -697,11 +661,7 @@ module GuiPanels =
                             Dom.OnClick(fun _ -> act (fun x -> SetReference (if x.IsReference then None else Some x.ScenarioId)))
                             "Reference"
                         }
-                        button {
-                            Class "tb-btn"
-                            Dom.OnClick(fun _ -> act (fun x -> DeleteScenario x.ScenarioId))
-                            "Delete"
-                        }
+                        actionButton "Delete" (fun () -> act (fun x -> DeleteScenario x.ScenarioId))
                     }
                 }
                 div {
@@ -719,7 +679,7 @@ module GuiPanels =
             let d = get (fun v -> if i < v.Dots.Length then Some v.Dots.[i] else None) None
             div {
                 Class "sc-dot"
-                Primitives.classWhen "sc-hollow" (d |> AVal.map (function Some x -> x.Hollow | None -> false))
+                Primitives.classWhen "sc-hollow" (field d (fun x -> x.Hollow) false)
                 Primitives.showWhen (d |> AVal.map Option.isSome)
                 d |> AVal.map (function
                     | Some x -> Some (Style [Left (pct x.X 1.0); Bottom (pct x.Y 1.0)])
@@ -728,7 +688,7 @@ module GuiPanels =
                     match AVal.force vm with
                     | Some v when i < v.Dots.Length && not v.Dots.[i].Hollow -> env.Emit [HighlightScenario (Some v.Dots.[i].DotId)]
                     | _ -> ())
-                span { Class "sc-dot-label"; d |> AVal.map (function Some x -> x.Label | None -> "") }
+                span { Class "sc-dot-label"; field d (fun x -> x.Label) "" }
             }
 
         div {
@@ -737,13 +697,7 @@ module GuiPanels =
 
             div {
                 Class "rp-buttons"
-                button {
-                    Attribute("id", "btn-snapshot")
-                    Class "tb-btn"
-                    Attribute("title", "Store the current scene as a scenario")
-                    Dom.OnClick(fun _ -> env.Emit [Snapshot])
-                    "Snapshot"
-                }
+                Primitives.tbButton "btn-snapshot" "Store the current scene as a scenario" Primitives.always "Snapshot" (fun () -> env.Emit [Snapshot])
             }
             div { Class "rp-hint"; Primitives.showWhen (model.ScenarioRows |> AVal.map (fun n -> n = 0)); "No scenarios yet." }
             div { Attribute("id", "scen-table"); Class "ex-table"; rowsByIndex model.ScenarioRows row }
@@ -769,7 +723,7 @@ module GuiPanels =
     // Shown above every tab: a preview is ended here, whatever tab is open.
     let private previewBlock (env : Env<Message>) (model : AdaptiveModel) =
         let preview = model.PreviewVM
-        let text (f : PreviewVM -> string) = preview |> AVal.map (function Some p -> f p | None -> "")
+        let text (f : PreviewVM -> string) = field preview f ""
         div {
             Class "ex-preview"
             Primitives.showWhen (preview |> AVal.map Option.isSome)
@@ -778,22 +732,9 @@ module GuiPanels =
             div { Class "ex-kv"; span { Class "ex-k"; "Simulated gain (with bounce)" }; span { Class "ex-v"; Attribute("id", "preview-simulated"); text (fun p -> p.Simulated) } }
             div {
                 Class "rp-buttons"
-                button {
-                    Attribute("id", "btn-preview-apply")
-                    Class "tb-btn"
-                    Attribute("title", "Commit the previewed edit as one undo step")
-                    preview |> AVal.map (function
-                        | Some p when p.CanApply && p.Ready -> None
-                        | _ -> Some (Attribute("disabled", "disabled")))
-                    Dom.OnClick(fun _ -> env.Emit [ApplyPreview])
-                    "Apply"
-                }
-                button {
-                    Attribute("id", "btn-preview-cancel")
-                    Class "tb-btn"
-                    Dom.OnClick(fun _ -> env.Emit [CancelPreview])
-                    "Cancel"
-                }
+                Primitives.tbButton "btn-preview-apply" "Commit the previewed edit as one undo step"
+                    (field preview (fun p -> p.CanApply && p.Ready) false) "Apply" (fun () -> env.Emit [ApplyPreview])
+                Primitives.tbButton "btn-preview-cancel" "" Primitives.always "Cancel" (fun () -> env.Emit [CancelPreview])
             }
         }
 

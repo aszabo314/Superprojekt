@@ -26,7 +26,7 @@ module Derive =
 
     let edges (l : Layout) : (V3d * V3d * V4d * float)[] =
         let out = ResizeArray<V3d * V3d * V4d * float>()
-        let col = V4d(Primitives.markInkV3d, 0.4)
+        let col = V4d(LineGlyphs.ink, 0.4)
         for k in 0 .. l.BoxMin.Length / 3 - 1 do
             let mn = V3d(l.BoxMin.[3 * k], l.BoxMin.[3 * k + 1], l.BoxMin.[3 * k + 2])
             let mx = V3d(l.BoxMax.[3 * k], l.BoxMax.[3 * k + 1], l.BoxMax.[3 * k + 2])
@@ -51,7 +51,7 @@ module Derive =
         let col = Array.zeroCreate<float32> (4 * max 1 n)
         let idx = Array.zeroCreate<int> (6 * max 1 n)
         let lines = ResizeArray<V3d * V3d * V4d * float>()
-        let ink = V4d(Primitives.markInkV3d, 1.0)
+        let ink = V4d(LineGlyphs.ink, 1.0)
         for j in 0 .. n - 1 do
             let x = s.Lights.[j]
             let p = Layout.lightPos s x
@@ -94,7 +94,7 @@ module Derive =
         let cores = ResizeArray<V3d * V3d * V4d * float>()
         match m.ExplainVM with
         | Some vm ->
-            let ink = Primitives.markInkV3d
+            let ink = LineGlyphs.ink
             for link in vm.Links do
                 let struct (r, g, b) = Catalog.hexRgb link.Color
                 // The link of the row under the pointer stands out, the others step back.

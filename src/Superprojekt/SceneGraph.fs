@@ -15,11 +15,10 @@ module SceneGraph =
     let private boxIdx =
         [| 0;1;2; 0;2;3;  5;4;7; 5;7;6;  4;0;3; 4;3;7;  1;5;6; 1;6;2;  0;4;5; 0;5;1;  3;2;6; 3;6;7 |]
 
-    // Coordinate-cross centre block.
-    let private axisBox (color : V4d) (trafo : aval<Trafo3d>) =
+    let private axisBox (color : V4d) (trafo : Trafo3d) =
         sg {
             Sg.Pass RenderPass.passOne
-            Sg.Trafo trafo
+            Sg.Trafo (AVal.constant trafo)
             Sg.Shader { DefaultSurfaces.trafo; Shader.flatColor }
             Sg.Uniform("FlatColor", AVal.constant (V4f color))
             Sg.DepthTest (AVal.constant DepthTest.None)
@@ -32,96 +31,50 @@ module SceneGraph =
             Sg.Render (AVal.constant boxIdx.Length)
         }
 
-    // Origin-cross geometry constants, shared by the indicator and its labels.
     let private axisLength = 3.0
     let private tickSpacing = 0.25
     let private tickLen = 0.12
-    let private xColor = V4d(0.82, 0.15, 0.10, 1.0)
-    let private yColor = V4d(0.10, 0.72, 0.10, 1.0)
-    let private zColor = V4d(0.15, 0.35, 0.90, 1.0)
+    let private labelSize = 0.15
+    // Axis colour, direction, direction of the ticks, rotation of the labels.
+    let private axes =
+        let upright = Trafo3d.RotationX(Constant.PiHalf)
+        [ "X", V4d(0.82, 0.15, 0.10, 1.0), V3d.IOO, V3d.OOI, upright
+          "Y", V4d(0.10, 0.72, 0.10, 1.0), V3d.OIO, V3d.IOO, upright * Trafo3d.RotationZ(Constant.PiHalf)
+          "Z", V4d(0.15, 0.35, 0.90, 1.0), V3d.OOI, V3d.IOO, upright ]
 
-    let private originIndicator (view : aval<Trafo3d>) (proj : aval<Trafo3d>) (active : aval<bool>) (center : aval<V3d>) =
-        let tickSegs (o : V3d) (color : V4d) (dir : V3d) (perpA : V3d) =
-            let n = int (axisLength / tickSpacing)
-            let half = perpA * (tickLen * 0.5)
-            [| for i in 1 .. n do
-                let c = o + dir * (float i * tickSpacing)
-                yield c - half, c + half, color, 1.5 |]
+    let private axisLabel (text : string) (color : V4d) (trafo : Trafo3d) =
+        sg {
+            Sg.NoEvents
+            Sg.Pass RenderPass.passOne
+            Sg.DepthTest (AVal.constant DepthTest.None)
+            Sg.Trafo (AVal.constant trafo)
+            Sg.Text(text, color = AVal.constant (C4b(byte (color.X * 140.25), byte (color.Y * 140.25), byte (color.Z * 140.25))), align = TextAlignment.Center)
+        }
 
-        let allLineSegs =
-            center |> AVal.map (fun o ->
-                Array.concat [
-                    [| o, o + V3d.IOO * axisLength, xColor, 2.0
-                       o, o + V3d.OIO * axisLength, yColor, 2.0
-                       o, o + V3d.OOI * axisLength, zColor, 2.0 |]
-                    tickSegs o xColor V3d.IOO V3d.OOI
-                    tickSegs o yColor V3d.OIO V3d.IOO
-                    tickSegs o zColor V3d.OOI V3d.IOO
-                ])
-
-        ASet.ofList [
-            sg { Sg.Active active; Sg.View view; Sg.Proj proj
-                 axisBox (V4d(0.88, 0.88, 0.88, 1.0)) (center |> AVal.map (fun o -> Trafo3d.Scale 0.08 * Trafo3d.Translation o)) }
-            sg { Sg.Active active; Sg.View view; Sg.Proj proj
-                 Sg.Pass RenderPass.passOne
-                 Sg.DepthTest (AVal.constant DepthTest.None)
-                 Sg.BlendMode (AVal.constant BlendMode.Blend)
-                 Lines.render allLineSegs }
-        ]
-
-    let private originLabels (view : aval<Trafo3d>) (proj : aval<Trafo3d>) (active : aval<bool>) (center : aval<V3d>) =
-        let labelSize = 0.15
-        let toC4b (c : V4d) = C4b(byte(c.X*255.0), byte(c.Y*255.0), byte(c.Z*255.0))
-        let darken (c : V4d) = toC4b (V4d(c.X * 0.55, c.Y * 0.55, c.Z * 0.55, 1.0))
-
-        let textTrafoX = Trafo3d.RotationX(Constant.PiHalf)
-        let textTrafoY = Trafo3d.RotationX(Constant.PiHalf) * Trafo3d.RotationZ(Constant.PiHalf)
-        let textTrafoZ = Trafo3d.RotationX(Constant.PiHalf)
-
-        let labelNodes (color : V4d) (dir : V3d) (perpA : V3d) (textRot : Trafo3d) =
-            let n = int (axisLength / tickSpacing)
-            let textColor = darken color
-            [ for i in 1 .. n do
-                if i % 4 = 0 then
+    // The coordinate cross at the world origin: axes of 3 m, a tick every
+    // 0.25 m, a number every metre.
+    let private originCross () =
+        let ticks = int (axisLength / tickSpacing)
+        let segments =
+            [| for (_, color, dir, perp, _) in axes do
+                yield V3d.Zero, dir * axisLength, color, 2.0
+                for i in 1 .. ticks do
+                    let c = dir * (float i * tickSpacing)
+                    yield c - perp * (tickLen * 0.5), c + perp * (tickLen * 0.5), color, 1.5 |]
+        let labels =
+            [ for (name, color, dir, perp, rot) in axes do
+                yield axisLabel name color (Trafo3d.Scale(labelSize * 1.5) * rot * Trafo3d.Translation(dir * (axisLength + labelSize * 1.5)))
+                for i in 4 .. 4 .. ticks do
                     let dist = float i * tickSpacing
-                    let labelPos = dir * dist + perpA * (tickLen * 0.5 + labelSize * 1.2)
-                    let trafo = Trafo3d.Scale(labelSize) * textRot * Trafo3d.Translation(labelPos)
-                    yield sg {
-                        Sg.NoEvents
-                        Sg.Active active; Sg.View view; Sg.Proj proj
-                        Sg.Pass RenderPass.passOne
-                        Sg.DepthTest (AVal.constant DepthTest.None)
-                        Sg.Trafo (center |> AVal.map (fun o -> trafo * Trafo3d.Translation o))
-                        Sg.Text(sprintf "%.0f" dist, color = AVal.constant textColor, align = TextAlignment.Center)
-                    } ]
-
-        let tipOffset = axisLength + labelSize * 1.5
-        let tipTrafo (baseT : Trafo3d) = center |> AVal.map (fun o -> baseT * Trafo3d.Translation o)
-        let tipNodes =
-            [ sg { Sg.NoEvents
-                   Sg.Active active; Sg.View view; Sg.Proj proj
-                   Sg.Pass RenderPass.passOne
-                   Sg.DepthTest (AVal.constant DepthTest.None)
-                   Sg.Trafo (tipTrafo (Trafo3d.Scale(labelSize * 1.5) * textTrafoX * Trafo3d.Translation(V3d.IOO * tipOffset)))
-                   Sg.Text("X", color = AVal.constant (darken xColor), align = TextAlignment.Center) }
-              sg { Sg.NoEvents
-                   Sg.Active active; Sg.View view; Sg.Proj proj
-                   Sg.Pass RenderPass.passOne
-                   Sg.DepthTest (AVal.constant DepthTest.None)
-                   Sg.Trafo (tipTrafo (Trafo3d.Scale(labelSize * 1.5) * textTrafoY * Trafo3d.Translation(V3d.OIO * tipOffset)))
-                   Sg.Text("Y", color = AVal.constant (darken yColor), align = TextAlignment.Center) }
-              sg { Sg.NoEvents
-                   Sg.Active active; Sg.View view; Sg.Proj proj
-                   Sg.Pass RenderPass.passOne
-                   Sg.DepthTest (AVal.constant DepthTest.None)
-                   Sg.Trafo (tipTrafo (Trafo3d.Scale(labelSize * 1.5) * textTrafoZ * Trafo3d.Translation(V3d.OOI * tipOffset)))
-                   Sg.Text("Z", color = AVal.constant (darken zColor), align = TextAlignment.Center) } ]
-
+                    let pos = dir * dist + perp * (tickLen * 0.5 + labelSize * 1.2)
+                    yield axisLabel (sprintf "%.0f" dist) color (Trafo3d.Scale(labelSize) * rot * Trafo3d.Translation(pos)) ]
         ASet.ofList (
-            tipNodes
-            @ labelNodes xColor V3d.IOO V3d.OOI textTrafoX
-            @ labelNodes yColor V3d.OIO V3d.IOO textTrafoY
-            @ labelNodes zColor V3d.OOI V3d.IOO textTrafoZ)
+            axisBox (V4d(0.88, 0.88, 0.88, 1.0)) (Trafo3d.Scale 0.08)
+            :: sg { Sg.Pass RenderPass.passOne
+                    Sg.DepthTest (AVal.constant DepthTest.None)
+                    Sg.BlendMode (AVal.constant BlendMode.Blend)
+                    Lines.render (AVal.constant segments) }
+            :: labels)
 
     let private packedAttributes (positions : aval<IBuffer>) (colors : aval<IBuffer>) =
         HashMap.ofList [
@@ -190,7 +143,6 @@ module SceneGraph =
         }
 
     let build
-        (env : Env<Message>)
         (info : Aardvark.Dom.RenderControlInfo)
         (view : aval<Trafo3d>)
         (proj : aval<Trafo3d>)
@@ -199,12 +151,7 @@ module SceneGraph =
         // Sg.DepthMask is intentionally NEVER set: it is buggy in this
         // Aardvark/WebGL build and silently breaks the depth pipeline. Every node
         // writes depth from its shader; ordering is steered via Sg.DepthTest +
-        // Sg.Pass alone. Cross + labels run in passOne (DepthTest.None) on top.
-
-        let crossCenter = AVal.constant V3d.Zero
-        let crossActive = AVal.constant true
-        let cross       = originIndicator view proj crossActive crossCenter
-        let labels      = originLabels    view proj crossActive crossCenter
+        // Sg.Pass alone. The coordinate cross runs in passOne (DepthTest.None) on top.
 
         // Orbit-centre cue: a small ring+cross at the rotation centre, shown
         // only while the camera is MOVING (orbit drag, pan, zoom easing, fly-to).
@@ -213,15 +160,13 @@ module SceneGraph =
             let active =
                 AVal.custom (fun t ->
                     let cam = model.Camera
-                    let drags = cam.dragStarts.GetValue t
+                    let buttons = cam.dragStarts.GetValue t |> MapExt.toSeq |> Seq.map (fun (_, (_, b)) -> b) |> Seq.toList
+                    let pans (b : Button) = b = cam.panButton || b = Button.Button4
                     let rotating =
-                        (drags |> MapExt.toSeq
-                         |> Seq.exists (fun (_, (_, b)) -> b = cam.rotateButton || b = Button.None))
+                        List.exists (pans >> not) buttons
                         && (abs (cam.targetPhi.GetValue t - cam.phi.GetValue t) > 1e-4
                             || abs (cam.targetTheta.GetValue t - cam.theta.GetValue t) > 1e-4)
-                    let panning =
-                        drags |> MapExt.toSeq
-                        |> Seq.exists (fun (_, (_, b)) -> b = cam.panButton || b = Button.Button4)
+                    let panning = List.exists pans buttons
                     let zooming =
                         let r = cam.radius.GetValue t
                         abs (cam.targetRadius.GetValue t - r) > 1e-3 * max 1e-6 r
@@ -235,7 +180,7 @@ module SceneGraph =
                     let s = model.Camera.radius.GetValue t * 0.02
                     let out = ResizeArray<V3d * V3d * V4d * float>()
                     LineGlyphs.duplex (fun col w ->
-                        LineGlyphs.addRingXY out c s col w 32
+                        LineGlyphs.addRing out c V3d.IOO V3d.OIO s col w 32
                         out.Add(c - V3d.IOO * (s * 1.5), c + V3d.IOO * (s * 1.5), col, w)
                         out.Add(c - V3d.OIO * (s * 1.5), c + V3d.OIO * (s * 1.5), col, w)
                         out.Add(c - V3d.OOI * (s * 1.5), c + V3d.OOI * (s * 1.5), col, w)) 0.9 1.6
@@ -261,9 +206,8 @@ module SceneGraph =
                 depthTestedLines model
                 overlayLines RenderPass.passOne model.OverlayLines
                 overlayLines RenderPass.passTwo model.OverlayCores
-                cross
+                originCross ()
                 orbitCue
-                labels
             }
 
         ASet.single viewportUni

@@ -4,8 +4,7 @@ open Aardvark.Base
 open Aardvark.Rendering
 
 module RenderPass =
-    let passMinusOne = RenderPass.main
-    let passZero = RenderPass.after "zero" RenderPassOrder.Arbitrary passMinusOne
+    let passZero = RenderPass.after "zero" RenderPassOrder.Arbitrary RenderPass.main
     let passOne = RenderPass.after "one" RenderPassOrder.Arbitrary passZero
     // Deterministic layer above passOne (ordering within one pass is arbitrary):
     // a core that must sit over its own passOne outline copies.
@@ -58,12 +57,6 @@ module Lines =
         [<Color>]                 col   : V4f
         [<VertexId>]              id    : int
     }
-
-    // Whole-node alpha multiplier (default 1): hover/scope dims ride this
-    // uniform instead of the vertex colours, so a hover transient costs
-    // one uniform update instead of a full buffer re-tessellation.
-    type UniformScope with
-        member x.MarkDim : float32 = x?MarkDim
 
     let line (v : Vertex) =
         vertex {
@@ -168,7 +161,7 @@ module Lines =
         }
 
     let fragment (v : Vertex) =
-        fragment { return V4f(v.col.X, v.col.Y, v.col.Z, v.col.W * uniform.MarkDim) }
+        fragment { return v.col }
 
     let private buildBuffers (segments : aval<(V3d * V3d * V4d * float)[]>) =
         let buffers =
@@ -211,12 +204,11 @@ module Lines =
     // Alpha-blended lines; callers steer ordering via Sg.DepthTest/Sg.Pass.
     // Sg.DepthMask is never used (buggy here), so line fragments also write
     // depth — see SceneGraph.build.
-    let renderWith (dim : aval<float32>) (segments : aval<(V3d * V3d * V4d * float)[]>) =
+    let render (segments : aval<(V3d * V3d * V4d * float)[]>) =
         let p0Arr, p1Arr, colArr, widthArr, idxArr, count = buildBuffers segments
         sg {
             Sg.Shader { line; fragment }
             Sg.NoEvents
-            Sg.Uniform("MarkDim", dim)
             Sg.VertexAttributes(
                 HashMap.ofList [
                     "P0",        BufferView(p0Arr,    typeof<V3f>)
@@ -228,13 +220,12 @@ module Lines =
             Sg.Render count
         }
 
-    let render (segments : aval<(V3d * V3d * V4d * float)[]>) =
-        renderWith (AVal.constant 1.0f) segments
-
-// Shared line-glyph builders — segments appended as (a, b, colour, width) for
-// Lines.render. ONE home so the conventions (dash phase, ring segment counts,
-// arrowhead shape) cannot fork between views.
+// Segments (a, b, colour, width) for Lines.render.
 module LineGlyphs =
+
+    // The near-black warm grey of every 3D mark's dark outline (#292524) —
+    // deliberately not pure #000 and warmer than the slate UI text.
+    let ink = V3d(41.0, 37.0, 36.0) / 255.0
 
     // High-contrast mark convention: a WHITE core over a dark ink under-stroke,
     // readable on light and dark texture alike. `draw` renders one
@@ -244,8 +235,7 @@ module LineGlyphs =
     // pure white (thinner, no under-stroke) so committed vs preview remain
     // separable.
     let duplex (draw : V4d -> float -> unit) (alpha : float) (coreWidth : float) =
-        // #292524 = Primitives.markInk (defined later in compile order).
-        draw (V4d(41.0 / 255.0, 37.0 / 255.0, 36.0 / 255.0, alpha)) (coreWidth + 2.4)
+        draw (V4d(ink, alpha)) (coreWidth + 2.4)
         draw (V4d(1.0, 1.0, 1.0, alpha)) coreWidth
 
     let addRing (out : ResizeArray<V3d * V3d * V4d * float>)
@@ -254,8 +244,6 @@ module LineGlyphs =
             let a0 = float i / float segs * Constant.PiTimesTwo
             let a1 = float (i + 1) / float segs * Constant.PiTimesTwo
             out.Add(c + (u * cos a0 + v * sin a0) * r, c + (u * cos a1 + v * sin a1) * r, col, width)
-
-    let addRingXY out c r col w segs = addRing out c V3d.IOO V3d.OIO r col w segs
 
     let addBoxOutline (out : ResizeArray<V3d * V3d * V4d * float>)
                       (c : V3d) (hx : float) (hy : float) (hz : float) (col : V4d) (width : float) =

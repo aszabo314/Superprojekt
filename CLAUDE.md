@@ -32,7 +32,7 @@ A throwaway lighting-design demonstrator (shadow explanation, cost of upkeep, ed
 
 - Light theme, high contrast, print-appropriate. GUI readable to a non-expert at first glance.
 - Concise code, no unnecessary abstractions, no premature helpers.
-- **3D marks are duplex**: white core + near-black ink outline (`LineGlyphs.duplex`, ink = `Primitives.markInk`), readable on light and dark surfaces alike. Single-stroke white is the convention for an uncommitted preview.
+- **3D marks are duplex**: white core + near-black ink outline (`LineGlyphs.duplex`, ink = `LineGlyphs.ink`), readable on light and dark surfaces alike. Single-stroke white is the convention for an uncommitted preview.
 
 ## Comment discipline
 
@@ -44,7 +44,7 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 
 - One `[<ModelType>]` `Model` (Model.fs); Adaptify generates the `.g.fs` files. **Never edit `.g.fs` by hand** — run `./adaptify.sh` / `adaptify.cmd` after editing a model file.
 - One `Message` union (Messages.fs), one reducer (`Update.update`), one view function (`View.view`). The view never mutates state except through `env.Emit`.
-- Debounce and generation state (cancellation sources, counters, timers) lives at module level in `UpdateHelpers`, never in the model. `showToast` is the template.
+- Debounce and generation state (counters, timers) lives at module level in `UpdateHelpers`, never in the model. `showToast` is the template for a delay, `Latest` for a request of which only the last answer counts (`jointMap`, `previewColumns`, `reference`).
 - Server traffic starts from `UpdateHelpers` or from a view-side event handler, and lands as a message.
 - Purely presentational, non-persistent layout state stays in the DOM, not in the model.
 - **Derived data has one place**: `Derive.refresh old new` runs after every message that changed the model and recomputes only the stages whose inputs changed (reference comparisons). Refresh order: `simStage` (columns alignment → fields → status → colours → markers → hover → region → Explain) → `previewStage` → `costStage` → `suggestStage` → `scenarioStage` → `overlayStage` → `propsStage`. Its cache is the non-adaptive `Model.Derived`. A new derived value gets a stage there, not an `aval` in the view.
@@ -52,15 +52,15 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
 - **Every scene change is an `EditOp` applied through `Edit.fs`**: `Commit op` is one undo step; `Live op` changes the scene without one and `CommitLive` / `ToolUp` close the step (`Model.Pending` holds the scene before the drag). View settings go through `viewEdit` and never enter the history.
 - **Nobody requests columns by hand.** `UpdateHelpers.Columns.sync` runs in `Update.update` after every message that changed lights, boxes or the room and after every response; it compares the scene with `Model.ColLights` (the light each held column set was computed for) and asks for all columns or for single lights. Only preset load, undo and redo call `Columns.requestAll` themselves. Geometry is compared by `Sim.geometryKey`, so a new box record with the same footprint (a zone on a face) stays local.
-- **Occluder shares, list 1 and joint maps are requested in `Update.update`, never from a handler**: `Explain.request` while a tab reads the answer (Explain; Suggestions with a region) and lights, boxes, room, zones, paint or the region changed (at most one request per 80 ms, the last region wins); `JointMap.request` when V8 shows a selected box. An answer of other inputs is dropped at once, so a panel shows "computing" instead of numbers of another region. `Requests` counts what is in flight for `#script-done`.
+- **Occluder shares, list 1 and joint maps are requested in `Update.update`, never from a handler**: `Explain.request` while a tab reads the answer (Explain; Suggestions with a region) and lights, boxes, room, zones, paint or the region changed (at most one request per 80 ms, the last region wins); `requestJointMap` when V8 shows a selected box. An answer of other inputs is dropped at once, so a panel shows "computing" instead of numbers of another region. `Requests` counts what is in flight for `#script-done`.
 - **List 1 is asked for only for a region at rest in a committed scene** (`suggestions: true`): not during a probe drag (`DragRegion`, `Model.RegionDrag`) and not during a live edit (`Model.Pending`); when either ends, the request goes out once more with the list and the shares on screen stay.
 - **Rows of the Suggestions tab are addressed by (list, index)**: the reducer looks the suggestion up in `SuggestList1` (server answer) or `SuggestList2` (local, `Derive.suggestStage`) and applies it as `Commit (Suggested g)` — one undo step, and `Columns.sync` picks the request for that kind of edit.
 - **A region is `Model.Region`; `None` means the deficit region.** A region that resolves to no texel after a recompute (its box moved or is gone, another preset) is dropped in `Update.update`.
-- **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain and Suggestions panels keep the numbers of the scene, and every message that would change the scene is refused while it is set. `Preview.Apply` is the previewed edit through `Edit.fs`; `ApplyPreview` commits it as one undo step and adopts the preview's columns. The preview block sits above the tabs, so a preview can be ended from any tab.
-- **One optimizer request at a time** (`UpdateHelpers.Optimize`; `Model.Optimizing` disables the buttons that start one). The answer is compared with the scene it was asked for and dropped if that changed; the levels are applied as one `Commit (SetDimmings …)`, which needs no columns. Zone costs and the result line describe one scene: `Update.update` drops them when the scene content changes.
+- **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain and Suggestions panels keep the numbers of the scene (`Preview.Base`, read through `Derive.sceneData`), and every message that would change the scene is refused while it is set. `Preview.Apply` is the previewed edit through `Edit.fs`; `ApplyPreview` commits it as one undo step and adopts the preview's columns. The preview block sits above the tabs, so a preview can be ended from any tab.
+- **One optimizer request at a time** (`UpdateHelpers.requestOptimize`; `Model.Optimizing` disables the buttons that start one). The answer is compared with the scene it was asked for and dropped if that changed; the levels are applied as one `Commit (SetDimmings …)`, which needs no columns. Zone costs and the result line describe one scene: `Update.update` drops them when the scene content changes.
 - **`Script.poll` runs after every message, not per frame**: an answer that changes only the DOM causes no frame. A script is a list of stages; a stage is dispatched once columns and requests are idle, and `#script-done` appears when they are idle after the last one.
 - **A scenario is a stored `SceneState` with its summary** (`Model.Scenarios`, ids `S` + `ScenarioCounter`). `Snapshot` and Save first copy the camera of the viewport into the view settings of the scene. `RestoreScenario` is `Commit (Restore state)`: one undo step, the view settings and the camera stay, all columns are requested.
-- **The reference of V10 is simulated once, when it is marked** (`UpdateHelpers.Reference`, generation counter, counted in `Requests`). `Model.ReferenceE` holds E per face key with its grid size; `Derive.simStage` maps it onto the shown layout only in mode 10, and a changed `ReferenceE` recolours.
+- **The reference of V10 is simulated once, when it is marked** (`UpdateHelpers.requestReference`, counted in `Requests`). `Model.ReferenceE` holds E per face key with its grid size; `Derive.simStage` maps it onto the shown layout only in mode 10, and a changed `ReferenceE` recolours.
 - **Save, load, self-test and log export go through `UpdateHelpers.Files`** and land as messages. A loaded file replaces the scene and the scenario list, clears the history, applies the stored camera and asks for the reference again. The server refuses a save name outside `[A-Za-z0-9_-]{1,64}`; its text is shown as the toast.
 - **The session log is written in one place**: `Log.record before after msg` runs in `Update.update` after every message that changed the model and derives the events from the difference. Texts the user typed (scenario and file names) never enter it.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
@@ -96,8 +96,8 @@ Buggy in this Aardvark/Aardworx WebGL build — it silently breaks the depth pip
 
 ### 3D marks (`LineShader.fs`)
 
-- `Lines.render` — alpha-blended, pixel-constant-width segments `(p0, p1, colour, widthPx)[]` in render space. `Lines.renderWith dim` adds the `MarkDim` uniform fade.
-- `LineGlyphs` — CPU builders into a segment list: `duplex`, rings, box outline.
+- `Lines.render` — alpha-blended, pixel-constant-width segments `(p0, p1, colour, widthPx)[]` in render space.
+- `LineGlyphs` — CPU builders into a segment list: `duplex`, ring, box outline.
 
 ## Picking
 
@@ -133,17 +133,17 @@ Patterns to maintain:
 
 - **A table whose texts change often keeps its rows**: `GuiPanels.rowsByIndex` builds one row per position from a mirrored count field (`CostZoneRows`, `CostLightRows`, `SuggestRows1`, `SuggestRows2`, `ScenarioRows`, a `cval<int>` that fires only when the number changes); every cell maps the view model by index, so a recompute replaces texts, not elements.
 - **Reducer guards before allocation.** The reducer runs on EVERY message, including per-frame `Rendered` and per-mousemove pointer messages: cheap guards first, list building only after. Never let a per-message path scale with session content before its guard. Return the same model instance when nothing changed.
-- **Fades are uniforms, never vertex data**: dims ride the `MarkDim` uniform, presence is `Sg.Active`. A hover transient must not re-upload buffers.
+- **Presence is `Sg.Active`, a fade would be a uniform, never vertex data.** A hover transient must not re-upload buffers.
 - **`AVal.bind`-gate hidden UI.** `showWhen` only toggles CSS — the subtree stays live. Payload-heavy content behind a closed state gates its data avals on the open flag (the legend, inactive tabs).
 - **JS bridges re-parse only changed attributes** (`Primitives.observedRender`); large payloads carry no derivable redundancy.
 - **`JsonDocument` is pooled — always dispose** (`Query.post`'s parser callback or a local `use doc`); parsers fully materialise.
-- Debounces use a tokenless `Task.Delay` + an `IsCancellationRequested` check — cancellation exceptions are expensive on Mono WASM.
+- Debounces use a tokenless `Task.Delay` + a generation counter compared afterwards — cancellation exceptions are expensive on Mono WASM.
 - **Event handlers force only stable avals** (cmap/clist via `.Content`). Never build a transient adaptive object inside an event callback.
 
 ## Server
 
-- The server is stateless per request apart from bounded caches (`SimCache`: geometry by `Sim.geometryKey`, columns per light by `Sim.lightKey`, least recently used first; a value is computed once, outside the lock).
-- A malformed or incomplete scene must surface as `FormatException`, `KeyNotFoundException` or `InvalidOperationException` so that `tryQuery` answers 400.
+- The server is stateless per request apart from bounded caches (`SimCache`: geometry by `Sim.geometryKey` (room, texel sizes, mounting grid, boxes with their ids; no reflectance), columns per light by `Sim.lightKey`, least recently used first; a value is computed once, outside the lock).
+- A malformed or incomplete scene must surface as `FormatException`, `JsonException` or `InvalidOperationException` so that `tryQuery` answers 400: `QueryHandlers.readScene` converts what the reader trips over, and `Json.readState` validates sizes, texel count (`MAX_TEXELS`), mounting points, light types, reflectances and unique ids. A `KeyNotFoundException` outside the reader is a missing item (404).
 - `QueryHandlers.tryQuery` is the one error shell: malformed body → 400, missing item → 404, anything else → 500. Wrap every new query handler in it.
 - For queries that scale with scene size: batch instead of issuing per-item requests, parallelise the inner loop on the server (`Parallel.For`, every iteration writes only its own slots), and debounce user-driven triggers with a generation counter — at most one fetch in flight per invalidation.
 - Endpoints without consumers get deleted; don't add one without a consumer.
@@ -151,10 +151,10 @@ Patterns to maintain:
 
 | Endpoint | Body → answer | Consumer |
 | --- | --- | --- |
-| `POST /api/sim/columns` | scene JSON, optional light ids → binary `LSIM` (texel count, columns per light) | `Columns`, `PreviewColumns`, `Reference` |
+| `POST /api/sim/columns` | scene, light ids or null for all → binary `LSIM` (texel count, columns per light) | `Columns`, `requestPreview`, `requestReference` |
 | `POST /api/sim/explain` | scene, region, `suggestions` flag → occluder shares, list 1 or null | `Explain` |
-| `POST /api/sim/jointmap` | scene, box id → binary `LMAP` | `JointMap` |
-| `POST /api/sim/optimize` | scene, `zoneCosts` flag → levels, power and fulfilment before and after, zone costs or null | `Optimize` |
+| `POST /api/sim/jointmap` | scene, box id → binary `LMAP` | `requestJointMap` |
+| `POST /api/sim/optimize` | scene, `zoneCosts` flag → levels, power and fulfilment before and after, zone costs or null | `requestOptimize` |
 | `GET /api/saves` | → array of stored file names | `Files.list` |
 | `GET /api/saves/{name}` | → the stored scenario file | `Files.load` |
 | `PUT /api/saves/{name}` | scenario file (validated, stored as received) → 204 | `Files.save` |
@@ -198,10 +198,10 @@ CameraModel.fs / .g.fs OrbitState [<ModelType>]
 OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark library one)
 Model.fs / .g.fs       Model
 LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, LineGlyphs
-Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
+Primitives.fs          widgets: tbButton, sliders, textInput, dropdown, menu; showWhen, observedRender
 Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, Suggestions, Scenarios, overlays, properties (called by the reducer)
 Messages.fs            Message DU
-UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, Optimize, PreviewColumns, Reference, Log, Files, Script, Bench
+UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, Latest (joint map, preview columns, reference), optimizer request, Log, Files, Script, Bench
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
 GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, unit switch, zones and mounting point toggles, save, load, help
@@ -241,7 +241,7 @@ Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --chec
 
 - `Attribute("for", "...")` on `<label>` is silently dropped — nest `<input>` inside `<label>`.
 - `Attribute("checked", "")` is dropped — use `Attribute("checked", "checked")`.
-- **Attributes are applied in no fixed order.** A range input sanitises its value against min/max/step when assigned, so a value landing before its step sticks at a wrong thumb position — `Primitives.inlineSlider` routes the value through `data-v` and re-applies it after every attribute change.
+- **Attributes are applied in no fixed order.** A range input sanitises its value against min/max/step when assigned, so a value landing before its step sticks at a wrong thumb position — the sliders and text inputs of `Primitives` route the value through `data-v` and re-apply it after every attribute change (`syncJs`). After a `change` they re-apply it once more, so an edit the reducer refused falls back to the model value.
 - CSS `~` sibling combinator breaks (Aardvark inserts wrapper nodes) — use `:has()` on a known ancestor.
 - `RenderControlInfo` and `TraversalState` both have `.Runtime` — annotate `(info : Aardvark.Dom.RenderControlInfo)` when ambiguous.
 - **One `OnBoot` per element** — a second one replaces the first. Put everything the element needs at boot into one script.
@@ -265,7 +265,7 @@ Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --chec
 - All styles in `wwwroot/style.css`; no inline styles except model-dependent ones (positions, data-driven colours, widths of bars, cursor).
 - Conditional visibility uses `Primitives.showWhen` → `.hidden` (`display: none !important`), not inline display styles.
 - Toggle-active states: `.tb-btn-active` (top bar and panel buttons), `.cbb-btn-active` (button bars).
-- Dialogs (`.dlg`: save, load, help) are fixed-position overlays hidden with `showWhen`; each joins the one `Esc` handler.
+- Dialogs (`.dlg`: save, load, help) are fixed-position overlays hidden with `showWhen`; each joins the one `Esc` handler, which closes one thing per press: help → dialog → legend editor → zone form → preview → region → tool. An open top-bar menu takes the key first (capture phase in `Primitives.menu`). An open dialog or help swallows the other keys.
 
 ## Extending
 

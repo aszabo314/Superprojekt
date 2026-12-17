@@ -183,6 +183,11 @@ async function runCase(browser, baseUrl, c, outDir) {
 (async () => {
   const args = process.argv.slice(2);
   const baseUrl = args.length > 0 && /^https?:/.test(args[0]) ? args.shift() : 'http://localhost:8002';
+  const unknown = args.filter(a => !cases.some(c => c.name === a));
+  if (unknown.length > 0) {
+    console.log('SMOKE NOT RUN: unknown case ' + unknown.join(', '));
+    process.exit(2);
+  }
   const selected = args.length > 0 ? cases.filter(c => args.includes(c.name)) : cases;
   const outDir = path.join(__dirname, '..', 'out');
   fs.mkdirSync(outDir, { recursive: true });

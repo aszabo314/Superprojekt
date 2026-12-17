@@ -217,6 +217,9 @@ module Json =
         let r = s.Room.Size
         if not (positive r.X && positive r.Y && positive r.Z) then bad "The room size must be positive."
         if not (positive s.Texel.Room && positive s.Texel.Furniture) then bad "The texel sizes must be positive."
+        let rho = s.Room.Reflectance
+        if not ([ rho.Ceiling; rho.Walls; rho.Floor ] |> List.forall (fun x -> x >= 0.0 && x <= 1.0)) then
+            bad "The room reflectances must lie between 0 and 1."
         if s.Boxes.Length > MAX_OCCLUDERS then bad (sprintf "More than %d boxes." MAX_OCCLUDERS)
         for b in s.Boxes do
             if not (positive b.Size.X && positive b.Size.Y && positive b.Size.Z && System.Double.IsFinite b.X0 && System.Double.IsFinite b.Y0) then
@@ -228,6 +231,7 @@ module Json =
         if not (texels <= MAX_TEXELS) then bad "The texel grid is too fine for this room."
         if s.Mount.Nx < 1 || s.Mount.Ny < 1 then bad "The mounting grid is empty."
         for l in s.Lights do
+            if (Catalog.tryLightType l.Type).IsNone then bad (sprintf "Light %s has the unknown type %s." l.Id l.Type)
             if l.Mount < 0 || l.Mount >= Layout.mountCount s.Mount then bad (sprintf "Light %s has no mounting point." l.Id)
             if not (l.D >= 0.0 && l.D <= 1.0) then bad (sprintf "Light %s has no valid dimming level." l.Id)
         for z in s.Zones do

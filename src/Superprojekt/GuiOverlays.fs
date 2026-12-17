@@ -8,29 +8,15 @@ open Lightsim
 
 module GuiOverlays =
 
-    let private formatMeters (m : float) =
-        if m >= 1000.0 then sprintf "%g km" (m / 1000.0)
-        elif m >= 1.0 then sprintf "%g m" m
-        else sprintf "%g cm" (m * 100.0)
+    let private formatMeters (m : float) = if m >= 1.0 then sprintf "%g m" m else sprintf "%g cm" (m * 100.0)
 
-
+    // The nearest of 1, 2 and 5 times a power of ten.
     let private niceRoundDistance (d : float) =
-        if d <= 0.0 || System.Double.IsNaN d || System.Double.IsInfinity d then 1.0
+        if not (d > 0.0) || System.Double.IsInfinity d then 1.0
         else
-            let steps = [| 0.1; 0.2; 0.5; 1.0; 2.0; 5.0; 10.0; 20.0; 50.0; 100.0; 200.0; 500.0; 1000.0 |]
             let mag = 10.0 ** floor (log10 d)
             let norm = d / mag
-            let picked =
-                if norm < 0.15 then 0.1
-                elif norm < 0.35 then 0.2
-                elif norm < 0.75 then 0.5
-                elif norm < 1.5 then 1.0
-                elif norm < 3.5 then 2.0
-                elif norm < 7.5 then 5.0
-                else 10.0
-            let v = picked * mag
-            steps |> Array.minBy (fun s -> abs (log (s / v)))
-
+            mag * (if norm < 1.5 then 1.0 elif norm < 3.5 then 2.0 elif norm < 7.5 then 5.0 else 10.0)
 
     let toast (model : AdaptiveModel) =
         div {
@@ -168,27 +154,34 @@ module GuiOverlays =
             match Display.legendOfView v v.Mode with
             | Some l -> env.Emit [SetLegend(v.Mode, f l)]
             | None -> ()
+        // The numbers of the editor are in the unit the legend shows.
+        let factor = model.ViewSettings |> AVal.map Display.legendFactor
+        let stored (x : float) = x / AVal.force factor
         let number (apply : float -> Legend -> Legend) (text : string) =
             match Primitives.parseFloat text with
-            | Some x -> change (apply x)
+            | Some x -> change (apply (stored x))
             | None -> env.Emit [RejectLegendInput]
         let breakpoints (text : string) =
             let parts =
                 text.Split([| ','; ';' |], System.StringSplitOptions.RemoveEmptyEntries)
                 |> Array.map (fun p -> Primitives.parseFloat (p.Trim()))
             if parts.Length >= 2 && Array.forall Option.isSome parts then
-                let b = Array.map Option.get parts
+                let b = Array.map (Option.get >> stored) parts
                 change (fun l -> { l with Breakpoints = b; Min = b.[0]; Max = b.[b.Length - 1] })
             else env.Emit [RejectLegendInput]
-        let fmt (x : float) = x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+        let shown (f : Legend -> float[]) =
+            (legend, factor) ||> AVal.map2 (fun l k ->
+                match l with
+                | Some l -> f l |> Array.map (fun x -> (x * k).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)) |> String.concat ", "
+                | None -> "")
         let isContinuous = field (fun l -> l.Kind = Continuous) true
         let isBanded = isContinuous |> AVal.map not
         let visible = (model.LegendEditorOpen, legend) ||> AVal.map2 (fun o l -> o && l.IsSome)
         let title = model.Legend |> AVal.map (fun l -> "Legend · " + l.Title)
-        let minText = field (fun l -> fmt l.Min) ""
-        let maxText = field (fun l -> fmt l.Max) ""
+        let minText = shown (fun l -> [| l.Min |])
+        let maxText = shown (fun l -> [| l.Max |])
         let isLog = field (fun l -> l.Log) false
-        let breakText = field (fun l -> l.Breakpoints |> Array.map fmt |> String.concat ", ") ""
+        let breakText = shown (fun l -> l.Breakpoints)
         let colormaps =
             [ for (name, _) in Catalog.colormaps ->
                 name, field (fun l -> l.Colormap = name) false, (fun () -> change (fun l -> { l with Colormap = name })) ]
@@ -225,11 +218,7 @@ module GuiOverlays =
             }
             div {
                 Class "le-row"
-                button {
-                    Class "tb-btn"
-                    Dom.OnClick(fun _ -> env.Emit [ResetLegend (AVal.force model.ViewSettings).Mode])
-                    "Reset"
-                }
+                Primitives.tbButton "" "" Primitives.always "Reset" (fun () -> env.Emit [ResetLegend (AVal.force model.ViewSettings).Mode])
             }
         }
 
@@ -306,8 +295,8 @@ module GuiOverlays =
                 div { Class "rp-hint"; "Letters, digits, _ and -, at most 64. Stored on the server as <name>.json." }
                 div {
                     Class "rp-buttons"
-                    button { Attribute("id", "btn-save-ok"); Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [SaveFile]); "Save" }
-                    button { Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [CloseFileDialog]); "Cancel" }
+                    Primitives.tbButton "btn-save-ok" "" Primitives.always "Save" (fun () -> env.Emit [SaveFile])
+                    Primitives.tbButton "" "" Primitives.always "Cancel" (fun () -> env.Emit [CloseFileDialog])
                 }
             }
             div {
@@ -318,7 +307,7 @@ module GuiOverlays =
                 div { Class "rp-hint"; "Loading replaces the scene and the scenarios and clears the undo history." }
                 div {
                     Class "rp-buttons"
-                    button { Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [CloseFileDialog]); "Cancel" }
+                    Primitives.tbButton "" "" Primitives.always "Cancel" (fun () -> env.Emit [CloseFileDialog])
                 }
             }
         }
@@ -327,7 +316,7 @@ module GuiOverlays =
         [ "Right drag", "Orbit"
           "Left drag", "Orbit, with the select tool on a room face or the background"
           "Middle drag", "Pan in the view plane"
-          "Shift + drag", "Pan in the floor plane"
+          "Shift + right drag", "Pan in the floor plane"
           "Wheel", "Zoom"
           "Double-click", "Move the orbit centre to the surface under the pointer"
           "F", "Centre on the selection"
@@ -342,7 +331,7 @@ module GuiOverlays =
           "[ and ]", "Dimming of the selected light −5 % and +5 %"
           "0 to 9", "Display modes V0 to V9 (V10 in the Display menu)"
           "Ctrl+Z, Ctrl+Y", "Undo, redo"
-          "Escape", "Close a dialog, cancel a preview, clear the region, leave a tool"
+          "Escape", "Close a dialog or form, cancel a preview, clear the region, leave a tool"
           "H", "This help" ]
 
     let help (env : Env<Message>) (model : AdaptiveModel) =
@@ -364,8 +353,8 @@ module GuiOverlays =
             }
             div {
                 Class "rp-buttons"
-                button { Attribute("id", "btn-selftest"); Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [RunSelfTest]); "Run self-test" }
-                button { Attribute("id", "btn-export-log"); Class "tb-btn"; Dom.OnClick(fun _ -> env.Emit [ExportLog]); "Export log" }
+                Primitives.tbButton "btn-selftest" "" Primitives.always "Run self-test" (fun () -> env.Emit [RunSelfTest])
+                Primitives.tbButton "btn-export-log" "" Primitives.always "Export log" (fun () -> env.Emit [ExportLog])
                 span {
                     Attribute("id", "log-file")
                     Class "rp-hint"

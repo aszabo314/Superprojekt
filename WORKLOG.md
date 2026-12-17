@@ -1,7 +1,7 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 04:52
+- Updated: 2026-12-17 (audit after the run, see the section "Audit")
 - Run status: FINISHED
 - Prompt: P9
 - Task: none; all prompts P0 to P9 are done
@@ -266,6 +266,7 @@
 | --- | --- | --- | --- | --- |
 | D1 | P2.5 | BINDINGS 3.3 lists `Edit.fs` after `Suggest.fs` and `Display.fs` in the compile order. | `Edit.fs` is compiled before `Suggest.fs`. Order: Types, Catalog, Emission, Layout, Rays, Bounce, Sim, Fields, Region, Attribution, Optimizer, Edit, Suggest, Display, Pick, Json, Presets, Panels, SelfTest. | P2 task 5 requires `Suggest.apply` to go through `Edit.fs`, and the candidate search needs `Edit.mountFree`. F# compiles in file order. |
 | D2 | P2.1 | SPEC 6.2, 6.4, 6.5, 6.6: a target is met if E >= Tgt. | "Met" is E >= Tgt · (1 − 1e−6) (`MET_TOL` in `Types.fs`, `Fields.met`). Used for fulfilled share, cause class, target status, removal check and the side effect of MOVE. | The repair step of the optimizer (SPEC 6.6 step 4) guarantees only E >= T' · (1 − 1e−6). With the strict comparison every binding texel of an optimized state would count as UNMET and the fulfilment would drop after "Optimize dimming". No test threshold is affected. |
+| D3 | Audit | BINDINGS 4.3 lists the fields of the geometry key: room size, texel sizes, mounting grid, boxes (position, size, kind). | `Sim.geometryKey` also holds the box ids. | A layout names its faces by box id. With the key as specified, a box that was deleted and added again at the same place got the cached layout of the old id and no occluder shares. |
 
 ## Tuning changes
 | # | Where | Knob (SPEC 11.3) | From | To | Reason | Result |
@@ -811,6 +812,97 @@ SUMMARY passed=28 failed=1
 - 2026-12-17 04:52 P9 COMMIT 69e1513 "P9: Scenarios and finish"
 - 2026-12-17 04:52 TEST after the commit build (one unused library function removed after the full run): self-test 19 PASS / T13 FAIL (O1); smoke `shell office-V0 office-scenarios` 3 of 3 PASS
 - 2026-12-17 04:52 RUN FINISHED; final summary appended
+
+## Audit (2026-12-17, after the final summary)
+
+Asked for after the build was finished: reduce redundancy and file size, remove what is not needed, find and fix bugs. Four commits on top of `e45269e`: scaffold leftovers, library and server, client state and reducer, client view. The tables above this section describe the build as it was; where the audit changed a rule, `CLAUDE.md` holds the current one.
+
+### Size
+
+| Part | Lines before | Lines after |
+| --- | --- | --- |
+| `src/Lightsim` | 4346 | 4234 |
+| `src/Superserver` | 439 | 346 |
+| `src/Superprojekt` without `.g.fs` | 5371 | 4997 |
+| `wwwroot/style.css` | 576 | 565 |
+| `tools/smoke.js` | 240 | 245 |
+
+`git diff --shortstat e45269e`: 50 files, 1141 insertions, 2122 deletions (documentation and the lock file included).
+
+### Removed
+
+- Packages nothing references (Embree, Wavefront and five that only they needed); every other version in `paket.lock` is unchanged.
+- The single-file bundle target with `tools/publish-bundle.sh` and the `#if BUNDLE` code of the server, `tools/decimate.py`, the `aardpack` tool entry, the https launch profile, the launch profile of the client, the copy of `META-PROMPT.md` in the repository root.
+- The open cross-origin policy of the server (the client is served from the same origin).
+- Library: `Fields.illuminance`, `Sim.indirect`, `Display.colors`, `Layout.Room`, the mount branch of `Pick.pick`, `PreviewResult`, per-texel attribution arrays nobody read, unused fields of view models.
+- Client: the `MarkDim` uniform and `Lines.renderWith` (no mark is ever dimmed), `addRingXY`, the animation kinds, sky vector and speed of the orbit state, the messages `SetSpeed` and `SetTargetRadius`, `Derived.ColorRegion`, the per-request modules `JointMap`, `PreviewColumns`, `Reference`, `Optimize` (now one class `Latest` and four functions), three dead style rules.
+
+### Bugs fixed
+
+Library and server:
+
+1. A box deleted and added again at the same place got no occluder shares (D3).
+2. Rotating a box left its side zones on the old sides.
+3. NaN and infinity passed the clamps of the edit functions, the zone target check and the legend check.
+4. `setDimmings` without a change made an empty undo step.
+5. A scene that parses but cannot be simulated (empty mounting grid, texel size 0, light without mounting point or with an unknown type, reflectance outside 0..1, duplicate ids, more than `MAX_TEXELS` = 500 000 texels) was accepted and failed later or gave numbers of another scene; `Json.readState` now refuses it, the server answers 400.
+6. The server answered 400 for defects of its own code (any `KeyNotFoundException`); now 400 only for reader errors, 404 for a missing item, 500 for the rest.
+7. The save name pattern accepted a trailing line break.
+
+Client state:
+
+8. An Explain answer that arrived after the region was cleared filled the Suggestions tab with rows that could be applied.
+9. A failed request for all columns blocked every later request.
+10. Under a preview, a tab opened later (or a moved region) showed numbers of the preview scene as numbers of the scene; the predicted gain of a second preview came from the first.
+11. Snapshot and preview could start while columns were on their way.
+12. An unknown preset in the URL left an empty application; it loads the office and says so.
+13. A columns error left the status bar on "busy".
+14. Restoring the scenario that is the scene made an empty undo step; an open zone edit form survived the deletion of its zone; list 1 was not asked for again after a change of the reference level.
+15. The session log missed edits made by keys, zone edits and the edit a drag made.
+
+Client view:
+
+16. The number box of a slider stopped following the slider once a value had been typed into it.
+17. An edit the reducer refused (for example under a preview) left the slider or text field at the refused value.
+18. A drop-down kept the keyboard focus, so the next shortcut key changed its selection.
+19. `Esc` with an open top-bar menu also left the tool; shortcut keys worked under the help and the file dialogs and during a tool drag; `Home` on a focused slider moved the slider and the camera.
+20. A mouse button released outside the window left the orbit or the tool drag stuck until the next click.
+21. The orbit-centre cue was missing when orbiting with the right button.
+22. "Add" on an already open zone form kept the typed text on screen but created the zone from the old values.
+23. The legend editor showed and stored W while the legend of V4 and V5 showed kWh/a or EUR/a.
+24. `tools/smoke.js` with a misspelt case name ran nothing and exited 0; it now prints `SMOKE NOT RUN` and exits 2.
+
+### Changed without a change of behaviour
+
+One slab test instead of three copies; one per-light accumulation for `Fields.compute` and `Fields.redim`; one runner for all server requests of the client; the query wrappers share body and POST; one function opens a scene from outside (preset, file); the layout is kept when columns arrive for the same geometry (no surface upload after a reflectance change, an undo or a light preview); one button helper (`Primitives.tbButton`) and one value-sync script for sliders and text inputs; the coordinate cross is built from one table; the self-tests share their set-up (checks, thresholds and output lines unchanged).
+
+### Assumptions and deviations added
+
+- D3 (table above). `docs/BINDINGS.md` was not edited: its section 4.3 (geometry key) and the lines that say the package references and the bundle and decimation tooling are untouched no longer describe the repository.
+- A111 — `MAX_TEXELS` = 500 000: the largest texel count a scene file may ask for (the hall has 27 872). The SPEC names no limit; without one a file with a texel size of 1 mm takes the server down.
+- A112 — a scene file must hold `camera` and `counters`, and a light type of the catalogue. An unknown box kind still falls back to the desk material.
+
+### Looked at and left
+
+- O1 is unchanged: the optimizer as specified raises the power of the office. A fix changes the specified algorithm or the expectation of the planted case and is a decision for a human.
+- A light with S_j = 0 is not counted as off target; `occluders` and `anyOccluder` stay two functions; defensive length checks stay.
+- Undo, redo, scenario restore and file load still request all columns (BINDINGS 4.4), although `Columns.sync` could find the difference.
+- The Explain tables and the hover readout rebuild their few rows (allowed by `CLAUDE.md` for small lists).
+- Two log exports in the same second overwrite each other.
+- Line widths and labels on a display with a device pixel ratio of 2 were not looked at.
+
+### Checks of the audit (final state)
+
+- `dotnet build src/Superserver`: 0 errors; no FS0049, FS0025, FS0026.
+- Self-test: `SUMMARY passed=19 failed=1 notrun=0` (T13, O1). Every T line is equal to the run before the audit except the timings of T17: `all columns=80.6 ms (budget 3000); one light=1.6 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=3.1 ms (budget 50)`.
+- Smoke, all 29 cases: `SUMMARY passed=28 failed=1`; `office-optimize` FAIL (1359 W is not lower than 1264 W, O1); `office-bench` 67 ms (recompute alone 52.5 ms), before the audit 67.5 ms.
+- `--check-explain`: PASS (`rel=1.02e-009`, limit 1e-4).
+- Save, log and self-test endpoints with the content root in a scratch folder: store and read back byte-equal, list, names `../x` and `a b` refused with 400, missing file 404, log stored, a log that is no array 400.
+- 24 request bodies against each of the four simulation endpoints (96 requests; broken JSON, missing fields, wrong types, the scenes of fix 5, unknown region kind, unknown box): 73 answers 200, 21 answers 400, 2 answers 404, none 500.
+- Browser probe 1 (headless Chrome, office, 29 checks, all ok, no page error): wheel zoom, right-drag orbit with its cue, keys `t` and `Home`, fixes 16 to 19 and 22 to 23, `Esc` on menu, help, load dialog, zone form and legend editor, a new zone under its typed name.
+- Browser probe 2 (office, P1, preview without SB1, 11 checks, all ok, no page error): fixes 8, 10 and 17, a second preview with its own prediction, the Explain numbers equal before, under and after the previews.
+- The viewport of `office-V1` after the changes to the line shader and the coordinate cross is byte-equal to the screenshot from before them.
+- Not verified in a browser: touch and pinch input of the orbit controller, fix 20 (a release outside the window cannot be produced by the probe), fix 2 and fix 21 beyond one screenshot of the cue.
 
 ## Final summary
 

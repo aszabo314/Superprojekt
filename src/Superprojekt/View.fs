@@ -51,10 +51,12 @@ module View =
                 "const l = document.getElementById('loader');"
                 "if(l) l.remove();"
                 "document.body.classList.add('loaded');"
-                // Keys typed into a text field must not reach the key handler below.
+                // Keys typed into a text field must not reach the key handler below,
+                // and Home is the camera key, not the minimum of a focused slider.
                 "window.addEventListener('keydown', function(e){"
                 "  var t = e.target; if(!t || !t.tagName || e.key === 'Escape') return;"
                 "  var ty = (t.type || '').toLowerCase();"
+                "  if(t.tagName === 'INPUT' && ty === 'range' && e.key === 'Home') e.preventDefault();"
                 "  if(t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && ty !== 'range' && ty !== 'checkbox'))"
                 "    e.stopPropagation();"
                 "}, true);"
@@ -123,6 +125,21 @@ module View =
                         |> Option.map (Edit.zoneIndex scene)
                         |> Option.filter (fun i -> i >= 0)
 
+                // `click` is where a release still counts as a click.
+                let orbit (pointerId : int) (p : V2i) (click : V2i) =
+                    leftDrag <- Orbit click
+                    env.Emit [CameraMessage (OrbitMessage.PointerDown(pointerId, Button.Left, p))]
+
+                let endLeftDrag (p : V2i) =
+                    match leftDrag with
+                    | Orbit start ->
+                        // A click, not a drag, on a room face or the background deselects.
+                        let d = p - start
+                        if abs d.X <= 3 && abs d.Y <= 3 && AVal.force model.Selection <> NoSelection then env.Emit [Select NoSelection]
+                    | DragLight _ | DragBox _ | PaintStroke _ | ProbeDrag -> env.Emit [ToolUp]
+                    | Idle -> ()
+                    leftDrag <- Idle
+
                 OrbitController.getAttributes (Env.map CameraMessage env)
 
                 Dom.OnPointerDown((fun e ->
@@ -130,8 +147,7 @@ module View =
                         setHover NoHover
                         if e.Button = Button.Left && model.Preview.IsSome then
                             // The picture is the preview, not the scene the tools work on: orbit only.
-                            leftDrag <- Orbit (V2i(-100, -100))
-                            env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                            orbit e.PointerId e.OffsetPosition (V2i(-100, -100))
                         elif e.Button = Button.Left then
                             let scene = AVal.force model.Scene
                             let ray = rayAt e.OffsetPosition
@@ -151,9 +167,7 @@ module View =
                                     leftDrag <- ProbeDrag
                                     setGhost NoGhost
                                     env.Emit [DragRegion (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius))]
-                                | PickNone ->
-                                    leftDrag <- Orbit e.OffsetPosition
-                                    env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                                | PickNone -> orbit e.PointerId e.OffsetPosition e.OffsetPosition
                                 | _ -> ()
                             | SelectTool ->
                                 let hit = pickAt scene ray
@@ -168,10 +182,8 @@ module View =
                                             DragBox (b.Id, b.Size, floor.X - b.X0, floor.Y - b.Y0, e.OffsetPosition)
                                         | _ -> Idle
                                     env.Emit [Select (BoxSel hit.ObjId)]
-                                | _ ->
-                                    // A left drag from a room face or the background orbits.
-                                    leftDrag <- Orbit e.OffsetPosition
-                                    env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                                // A left drag from a room face or the background orbits.
+                                | _ -> orbit e.PointerId e.OffsetPosition e.OffsetPosition
                             | LightTool ->
                                 match Pick.snapMount scene None ray with
                                 | Some mount -> env.Emit [Commit (AddLight mount)]
@@ -195,14 +207,14 @@ module View =
                                             // No brush ring during a stroke: a move that paints nothing must not touch the model.
                                             setGhost NoGhost
                                             env.Emit [Live (PaintDisc (slot, hit.Point, zone))]
-                                | PickNone, _ ->
-                                    leftDrag <- Orbit e.OffsetPosition
-                                    env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                                | PickNone, _ -> orbit e.PointerId e.OffsetPosition e.OffsetPosition
                                 | _ -> ()
                 ), pointerCapture = true)
 
                 Dom.OnPointerMove(fun e ->
                     if e.PointerType = PointerType.Mouse then
+                        // A release the control never saw (capture lost) ends the drag here.
+                        if leftDrag <> Idle && e.Buttons = Buttons.None then endLeftDrag e.OffsetPosition
                         match leftDrag with
                         | DragLight id ->
                             let scene = AVal.force model.Scene
@@ -258,15 +270,7 @@ module View =
                 )
 
                 Dom.OnPointerUp((fun e ->
-                    if e.PointerType = PointerType.Mouse && e.Button = Button.Left then
-                        match leftDrag with
-                        | Orbit start ->
-                            // A click, not a drag, on a room face or the background deselects.
-                            let d = e.OffsetPosition - start
-                            if abs d.X <= 3 && abs d.Y <= 3 && AVal.force model.Selection <> NoSelection then env.Emit [Select NoSelection]
-                        | DragLight _ | DragBox _ | PaintStroke _ | ProbeDrag -> env.Emit [ToolUp]
-                        | Idle -> ()
-                        leftDrag <- Idle
+                    if e.PointerType = PointerType.Mouse && e.Button = Button.Left then endLeftDrag e.OffsetPosition
                 ), pointerCapture = true)
 
                 Dom.OnMouseLeave(fun _ ->
@@ -293,7 +297,7 @@ module View =
 
                 let recentreOn (frontmost : V3d option) =
                     match frontmost with
-                    | Some p -> env.Emit [CameraMessage (OrbitMessage.SetTargetCenter(AnimationKind.Tanh, p))]
+                    | Some p -> env.Emit [CameraMessage (OrbitMessage.SetTargetCenter p)]
                     | None -> ()
 
                 Sg.View view
@@ -326,13 +330,26 @@ module View =
                             recentreOn (if e.Location.Depth < 0.9999 then Some e.WorldPosition else None)
                 )
 
-                SceneGraph.build env info view proj model
+                SceneGraph.build info view proj model
             }
 
             // The one key handler. Escape closes the innermost open overlay,
-            // then leaves a place tool.
+            // then leaves a place tool. A dialog takes every other key, the help
+            // all but its own, and a tool drag is not interrupted by a key.
             Dom.OnKeyDown(fun e ->
+                let help = AVal.force model.HelpOpen
+                let dialog = AVal.force model.FileDialog <> NoFileDialog
                 match e.Key with
+                | _ when (match leftDrag with Idle | Orbit _ -> false | _ -> true) -> ()
+                | "Escape" ->
+                    if help then env.Emit [SetHelp false]
+                    elif dialog then env.Emit [CloseFileDialog]
+                    elif AVal.force model.LegendEditorOpen && (AVal.force model.Legend).Editable then env.Emit [SetLegendEditor false]
+                    elif AVal.force model.ZoneForm <> NoZoneForm then env.Emit [SetZoneForm NoZoneForm]
+                    elif model.Preview.IsSome then env.Emit [CancelPreview]
+                    elif model.Region.IsSome then env.Emit [SetRegion None]
+                    elif AVal.force model.Tool <> SelectTool then env.Emit [SetTool SelectTool]
+                | key when dialog || (help && key <> "h" && key <> "H") -> ()
                 // AltGr characters on some layouts: accepted with any modifier.
                 | "[" -> env.Emit [OnSelection (DimSelected -0.05)]
                 | "]" -> env.Emit [OnSelection (DimSelected 0.05)]
@@ -342,13 +359,6 @@ module View =
                     | "y" | "Y" -> env.Emit [Redo]
                     | _ -> ()
                 | _ when e.Alt -> ()
-                | "Escape" ->
-                    if AVal.force model.HelpOpen then env.Emit [SetHelp false]
-                    elif AVal.force model.FileDialog <> NoFileDialog then env.Emit [CloseFileDialog]
-                    elif AVal.force model.LegendEditorOpen then env.Emit [SetLegendEditor false]
-                    elif model.Preview.IsSome then env.Emit [CancelPreview]
-                    elif model.Region.IsSome then env.Emit [SetRegion None]
-                    elif AVal.force model.Tool <> SelectTool then env.Emit [SetTool SelectTool]
                 | "Home" -> env.Emit [CameraHome]
                 | "t" | "T" -> env.Emit [CameraTop]
                 | "f" | "F" -> env.Emit [CameraFocus]
@@ -357,7 +367,7 @@ module View =
                 | "b" | "B" -> env.Emit [SetTool BoxTool]
                 | "p" | "P" -> env.Emit [SetTool PaintTool]
                 | "r" | "R" -> env.Emit [SetTool ProbeTool]
-                | "h" | "H" -> env.Emit [SetHelp (not (AVal.force model.HelpOpen))]
+                | "h" | "H" -> env.Emit [SetHelp (not help)]
                 | "Delete" | "Backspace" -> env.Emit [OnSelection DeleteSelected]
                 | "y" | "Y" -> env.Emit [OnSelection RotateSelected]
                 | "k" | "K" -> env.Emit [OnSelection LockSelected]

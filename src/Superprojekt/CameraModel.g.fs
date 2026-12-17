@@ -1,5 +1,5 @@
-//79abd2c8-81f2-2d34-6951-8a4c12685307
-//58d15998-b6cf-2a2f-b381-f0751c8a0c3f
+//c7d5221e-0673-c482-b7a0-e96cfdb4bf85
+//1436709d-0a26-723c-b5da-75f6f501d592
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -12,7 +12,6 @@ open Adaptify
 open Superprojekt
 [<System.Diagnostics.CodeAnalysis.SuppressMessage("NameConventions", "*")>]
 type AdaptiveOrbitState(value : OrbitState) =
-    let _sky_ = FSharp.Data.Adaptive.cval(value.sky)
     let _center_ = FSharp.Data.Adaptive.cval(value.center)
     let _phi_ = FSharp.Data.Adaptive.cval(value.phi)
     let _theta_ = FSharp.Data.Adaptive.cval(value.theta)
@@ -26,7 +25,6 @@ type AdaptiveOrbitState(value : OrbitState) =
     let _view_ = FSharp.Data.Adaptive.cval(value.view)
     let _radiusRange_ = FSharp.Data.Adaptive.cval(value.radiusRange)
     let _thetaRange_ = FSharp.Data.Adaptive.cval(value.thetaRange)
-    let _speed_ = FSharp.Data.Adaptive.cval(value.speed)
     let mutable __value = value
     let __adaptive = FSharp.Data.Adaptive.AVal.custom((fun (token : FSharp.Data.Adaptive.AdaptiveToken) -> __value))
     static member Create(value : OrbitState) = AdaptiveOrbitState(value)
@@ -35,7 +33,6 @@ type AdaptiveOrbitState(value : OrbitState) =
         if Microsoft.FSharp.Core.Operators.not((FSharp.Data.Adaptive.ShallowEqualityComparer<OrbitState>.ShallowEquals(value, __value))) then
             __value <- value
             __adaptive.MarkOutdated()
-            _sky_.Value <- value.sky
             _center_.Value <- value.center
             _phi_.Value <- value.phi
             _theta_.Value <- value.theta
@@ -49,15 +46,13 @@ type AdaptiveOrbitState(value : OrbitState) =
             _view_.Value <- value.view
             _radiusRange_.Value <- value.radiusRange
             _thetaRange_.Value <- value.thetaRange
-            _speed_.Value <- value.speed
     member __.Current = __adaptive
-    member __.sky = _sky_ :> FSharp.Data.Adaptive.aval<Aardvark.Base.V3d>
     member __.center = _center_ :> FSharp.Data.Adaptive.aval<Aardvark.Base.V3d>
     member __.phi = _phi_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.theta = _theta_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.radius = _radius_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
-    member __.centerAnimation = _centerAnimation_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.Option<Animation<Aardvark.Base.V3d>>>
-    member __.locationAnimation = _locationAnimation_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.Option<Animation<Aardvark.Base.V3d>>>
+    member __.centerAnimation = _centerAnimation_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.Option<Animation>>
+    member __.locationAnimation = _locationAnimation_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.Option<Animation>>
     member __.targetPhi = _targetPhi_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.targetTheta = _targetTheta_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
     member __.targetRadius = _targetRadius_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
@@ -68,5 +63,4 @@ type AdaptiveOrbitState(value : OrbitState) =
     member __.view = _view_ :> FSharp.Data.Adaptive.aval<Aardvark.Rendering.CameraView>
     member __.radiusRange = _radiusRange_ :> FSharp.Data.Adaptive.aval<Aardvark.Base.V2d>
     member __.thetaRange = _thetaRange_ :> FSharp.Data.Adaptive.aval<Aardvark.Base.V2d>
-    member __.speed = _speed_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.float>
 

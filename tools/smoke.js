@@ -18,6 +18,8 @@ const cases = [
   // The racks hide most of the aisle floors from the default camera.
   { name: 'hall-V1-top', params: 'preset=hall&mode=V1', keys: ['t'], read: status },
   { name: 'office-bench', params: 'preset=office&bench=1', read: status },
+  // A panel (52 W) more than the untouched office.
+  { name: 'office-edit', params: 'preset=office&script=edit1', read: status, powerAbove: { base: 'office-V0', by: 52, tolerance: 1 } },
 ];
 
 function findBrowser() {
@@ -56,6 +58,7 @@ async function runCase(browser, baseUrl, c, outDir) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
   const problems = [];
+  let power = NaN;
   page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));
   page.on('requestfailed', r => problems.push('requestfailed: ' + r.url() + ' ' + (r.failure() ? r.failure().errorText : '')));
@@ -76,6 +79,10 @@ async function runCase(browser, baseUrl, c, outDir) {
       for (const k of c.keys) await page.keyboard.press(k);
       await new Promise(r => setTimeout(r, 1500));
     }
+    if (/(^|&)script=/.test(c.params)) {
+      await page.waitForFunction(() => document.querySelector('#script-done') !== null, { timeout: 180000 });
+      await new Promise(r => setTimeout(r, 1500));
+    }
     if (/(^|&)bench=1/.test(c.params)) {
       await page.waitForFunction(() => {
         const b = document.querySelector('#bench');
@@ -91,6 +98,7 @@ async function runCase(browser, baseUrl, c, outDir) {
         const t = await page.$eval(sel, e => e.textContent.trim()).catch(() => '<missing>');
         detail += (detail ? ' ' : '') + sel + '="' + t + '"';
         if (t === '<missing>') problems.push('element missing: ' + sel);
+        if (sel === '#status-power') power = parseFloat(t);
       }
     }
     await page.screenshot({ path: path.join(outDir, 'smoke-' + c.name + '.png') });
@@ -99,7 +107,7 @@ async function runCase(browser, baseUrl, c, outDir) {
     try { await page.screenshot({ path: path.join(outDir, 'smoke-' + c.name + '.png') }); } catch (e2) { /* ignore */ }
   }
   await page.close();
-  return { problems, detail };
+  return { problems, detail, power };
 }
 
 (async () => {
@@ -121,8 +129,20 @@ async function runCase(browser, baseUrl, c, outDir) {
     args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=default', '--window-size=1600,900'],
   });
   let passed = 0, failed = 0;
+  const powers = {};
   for (const c of selected) {
+    // A comparison needs the value of its base case, also when that case was not asked for.
+    if (c.powerAbove && !(c.powerAbove.base in powers)) {
+      const base = cases.find(x => x.name === c.powerAbove.base);
+      powers[base.name] = (await runCase(browser, baseUrl, base, outDir)).power;
+    }
     const r = await runCase(browser, baseUrl, c, outDir);
+    powers[c.name] = r.power;
+    if (c.powerAbove) {
+      const expected = powers[c.powerAbove.base] + c.powerAbove.by;
+      r.detail += ' expected ' + expected + ' W (' + c.powerAbove.base + ' + ' + c.powerAbove.by + ')';
+      if (!(Math.abs(r.power - expected) <= c.powerAbove.tolerance)) r.problems.push('power ' + r.power + ' W is not ' + expected + ' W');
+    }
     if (r.problems.length === 0) { passed++; console.log(c.name + ' PASS ' + r.detail); }
     else { failed++; console.log(c.name + ' FAIL ' + r.detail + ' | ' + r.problems.slice(0, 6).join(' | ')); }
   }

@@ -24,35 +24,127 @@ module UpdateHelpers =
         } |> ignore
         { model with Toast = Some text }
 
-    let mutable private loadingDone = false
+    let private marked = System.Collections.Generic.HashSet<string>()
 
-    // The hidden marker the smoke and shader-precompile scripts wait for.
-    let markLoadingDone () =
-        if not loadingDone then
-            loadingDone <- true
+    // A hidden marker element that scripts outside the page wait for.
+    let private mark (id : string) =
+        if marked.Add id then
             let d = Window.Document.CreateElement("div")
-            d.Id <- "loading-done"
+            d.Id <- id
             d.Style.Visibility <- "hidden"
             d.Style.Position <- "fixed"
             d.Style.PointerEvents <- "none"
             Window.Document.Body.AppendChild(d) |> ignore
 
-    let mutable private columnsGeneration = 0
+    // The smoke and shader-precompile scripts wait for this one.
+    let markLoadingDone () = mark "loading-done"
 
-    let isCurrentColumns (generation : int) = generation = columnsGeneration
+    // Column requests. All columns: a newer request outdates the response of
+    // an older one. One light: at most one request in flight per light; when
+    // its response lands, `sync` asks again if the light has moved on.
+    module Columns =
 
-    // All columns of a scene. A newer request outdates the response of an older one.
-    let requestColumns (env : Env<Message>) (scene : SceneState) =
-        columnsGeneration <- columnsGeneration + 1
-        let generation = columnsGeneration
-        let t0 = Derive.nowMs ()
-        async {
-            try
-                let! r = Query.columns ApiConfig.apiBase.Value scene None
-                env.Emit [ColumnsArrived(generation, t0, r)]
-            with e ->
-                env.Emit [ColumnsArrived(generation, t0, Result.Error e.Message)]
-        } |> Async.StartImmediate
+        let private same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
+
+        let mutable private generation = 0
+        // Scene of the latest request for all columns, and whether it is still
+        // in flight / has landed with a result.
+        let mutable private fullScene : SceneState option = None
+        let mutable private fullPending = false
+        let mutable private fullOk = false
+        let private inFlight = System.Collections.Generic.HashSet<string>()
+        // Light configurations whose request failed: not asked for again.
+        let private failed = System.Collections.Generic.HashSet<string>()
+
+        let private configKey (l : Light) = sprintf "%s/%s/%d/%d" l.Id l.Type l.Mount l.Yaw
+
+        let isCurrent (g : int) = g = generation
+
+        let idle () = not fullPending && inFlight.Count = 0
+
+        let requestAll (env : Env<Message>) (scene : SceneState) =
+            generation <- generation + 1
+            fullScene <- Some scene
+            fullPending <- true
+            fullOk <- false
+            failed.Clear()
+            let g = generation
+            let t0 = Derive.nowMs ()
+            async {
+                try
+                    let! r = Query.columns ApiConfig.apiBase.Value scene None
+                    env.Emit [ColumnsArrived(g, t0, scene, r)]
+                with e ->
+                    env.Emit [ColumnsArrived(g, t0, scene, Result.Error e.Message)]
+            } |> Async.StartImmediate
+
+        let allLanded (ok : bool) =
+            fullPending <- false
+            fullOk <- ok
+
+        let lightLanded (light : Light) (ok : bool) =
+            inFlight.Remove light.Id |> ignore
+            if not ok then failed.Add (configKey light) |> ignore
+
+        let private requestLight (env : Env<Message>) (scene : SceneState) (light : Light) =
+            if not (failed.Contains (configKey light)) && inFlight.Add light.Id then
+                let g = generation
+                async {
+                    try
+                        let! r = Query.columns ApiConfig.apiBase.Value scene (Some [| light.Id |])
+                        env.Emit [LightColumnsArrived(g, light, r)]
+                    with e ->
+                        env.Emit [LightColumnsArrived(g, light, Result.Error e.Message)]
+                } |> Async.StartImmediate
+
+        // Requests what `scene` needs beyond the columns the client holds;
+        // `colLights` says which light each held column set belongs to.
+        // Returns whether a request for all columns is in flight.
+        let sync (env : Env<Message>) (scene : SceneState) (colLights : Map<string, Light>) : bool =
+            let geometryRequested =
+                match fullScene with
+                | Some f -> same f.Boxes scene.Boxes && same f.Room scene.Room && same f.Texel scene.Texel && same f.Mount scene.Mount
+                | None -> false
+            if not geometryRequested then
+                requestAll env scene
+                true
+            elif fullPending then true
+            else
+                if fullOk then
+                    for l in scene.Lights do
+                        match Map.tryFind l.Id colLights with
+                        | Some c when c.Type = l.Type && c.Mount = l.Mount && c.Yaw = l.Yaw -> ()
+                        | _ -> requestLight env scene l
+                false
+
+    // script=<name>: a fixed message sequence, dispatched once after the first
+    // load. The sequences double as demo scripts.
+    module Script =
+
+        let private sequence (name : string) (s : SceneState) : Message list =
+            match name with
+            // A panel at mounting point (ix 10, iy 6).
+            | "edit1" -> [ SetActiveLightType "PANEL"; Commit (AddLight (6 * s.Mount.Nx + 10)); SetTool SelectTool ]
+            | _ -> []
+
+        // 0 = not started, 1 = dispatched, 2 = processed by the reducer, 3 = reported
+        let mutable private state = 0
+
+        let start (env : Env<Message>) (scene : SceneState) =
+            if state = 0 then
+                match ApiConfig.urlParam "script" with
+                | Some name ->
+                    state <- 1
+                    env.Emit (sequence name scene @ [ScriptEnd])
+                | None -> state <- 3
+
+        let processed () = if state = 1 then state <- 2
+
+        // #script-done appears once every request the script caused has landed.
+        let frameRendered () =
+            if state = 2 && Columns.idle () then
+                state <- 3
+                mark "script-done"
 
     // bench=1: ten dimming changes, each timed from its message to the frame
     // that shows the new colours.

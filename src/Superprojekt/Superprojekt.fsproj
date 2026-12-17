@@ -30,6 +30,7 @@
     <Compile Include="Update.fs" />
     <Compile Include="SceneGraph.fs" />
     <Compile Include="GuiTopBar.fs" />
+    <Compile Include="GuiPanels.fs" />
     <Compile Include="GuiOverlays.fs" />
     <Compile Include="View.fs" />
     <Compile Include="ShaderCache.fs" />

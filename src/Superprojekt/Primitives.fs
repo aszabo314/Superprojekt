@@ -53,12 +53,15 @@ module Primitives =
         "})();"
     ]
 
-    let inlineSlider
+    // `onChange` fires for every step of a drag, `onRelease` once when the
+    // thumb is let go (or a typed value is confirmed).
+    let dragSlider
             (labelText : string)
             (minV : float) (maxV : float) (stepV : float)
             (format : float -> string)
             (value : aval<float>)
-            (onChange : float -> unit) =
+            (onChange : float -> unit)
+            (onRelease : unit -> unit) =
         div {
             Class "is"
             span { Class "is-label"; labelText }
@@ -71,13 +74,86 @@ module Primitives =
                 value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.6g" v)))
                 OnBoot rangeSyncJs
                 Dom.OnInput(fun e -> parseFloat e.Value |> Option.iter onChange)
+                Dom.OnChange(fun _ -> onRelease ())
             }
             input {
                 Class "is-value"
                 Attribute("type", "text")
                 value |> AVal.map (fun v -> Some (Attribute("value", format v)))
-                Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onChange)
+                Dom.OnChange(fun e ->
+                    match parseFloat e.Value with
+                    | Some v -> onChange v; onRelease ()
+                    | None -> ())
             }
+        }
+
+    let inlineSlider labelText minV maxV stepV (format : float -> string) (value : aval<float>) (onChange : float -> unit) =
+        dragSlider labelText minV maxV stepV format value onChange ignore
+
+    // Reports only the released value; while dragging, the number beside the
+    // thumb follows through the DOM alone.
+    let releaseSlider
+            (labelText : string)
+            (minV : float) (maxV : float) (stepV : float) (decimals : int)
+            (value : aval<float>)
+            (onRelease : float -> unit) =
+        div {
+            Class "is"
+            span { Class "is-label"; labelText }
+            input {
+                Class "is-range"
+                Attribute("type", "range")
+                Attribute("min",  sprintf "%.6g" minV)
+                Attribute("max",  sprintf "%.6g" maxV)
+                Attribute("step", sprintf "%.6g" stepV)
+                value |> AVal.map (fun v -> Some (Attribute("data-v", sprintf "%.6g" v)))
+                // One OnBoot per element: a second one replaces the first.
+                OnBoot [
+                    "(function(){ var el=__THIS__;"
+                    "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
+                    "new MutationObserver(sync).observe(el,{attributes:true}); sync();"
+                    sprintf "el.addEventListener('input', function(){ var t = el.parentElement.querySelector('.is-value'); if(t) t.value = parseFloat(el.value).toFixed(%d); });" decimals
+                    "})();"
+                ]
+                Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onRelease)
+            }
+            input {
+                Class "is-value"
+                Attribute("type", "text")
+                value |> AVal.map (fun v -> Some (Attribute("data-v", v.ToString("F" + string decimals, System.Globalization.CultureInfo.InvariantCulture))))
+                OnBoot rangeSyncJs
+                Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onRelease)
+            }
+        }
+
+    // options = (value, text). The selected value rides data-v like the
+    // sliders, and is re-applied when the option list changes.
+    let dropdown (labelText : string) (options : aval<(string * string)[]>) (value : aval<string>) (onChange : string -> unit) =
+        div {
+            Class "is"
+            span { Class "is-label"; labelText }
+            select {
+                Class "is-select"
+                value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
+                OnBoot [
+                    "(function(){ var el=__THIS__;"
+                    "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
+                    "new MutationObserver(sync).observe(el,{attributes:true,childList:true}); sync();"
+                    "})();"
+                ]
+                Dom.OnChange(fun e -> onChange e.Value)
+                options
+                |> AVal.map IndexList.ofArray
+                |> AList.ofAVal
+                |> AList.map (fun (v, text) -> option { Attribute("value", v); text })
+            }
+        }
+
+    let labelled (labelText : string) (value : aval<string>) =
+        div {
+            Class "is"
+            span { Class "is-label"; labelText }
+            span { Class "is-text-ro"; value }
         }
 
     // A text input that follows `value`. An edit the model rejects is undone

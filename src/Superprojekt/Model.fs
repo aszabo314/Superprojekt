@@ -25,6 +25,34 @@ type HoverTarget =
     | TexelHover of int
     | LightHover of string
 
+type Tool =
+    | SelectTool
+    | LightTool
+    | BoxTool
+
+type Selection =
+    | NoSelection
+    | LightSel of string
+    | BoxSel of string
+
+// Pending placement (light tool, box tool) or the candidate of a box drag.
+type Ghost =
+    | NoGhost
+    | LightGhost of mount : int
+    | BoxGhost of x0 : float * y0 : float * size : V3 * valid : bool
+
+type RightTab =
+    | PropertiesTab
+    | ExplainTab
+    | CostTab
+    | SuggestionsTab
+    | ScenariosTab
+
+type PropsVM =
+    | NoProps
+    | LightProps of LightPropsVM
+    | BoxProps of BoxPropsVM
+
 // What the reducer keeps between messages to recompute only what changed.
 [<ReferenceEquality>]
 type Derived =
@@ -33,7 +61,8 @@ type Derived =
       Stats : ColStats
       Fields : Fields
       FieldScene : SceneState     // scene of the last fields computation
-      ColorScene : SceneState }   // scene of the last colour computation
+      ColorScene : SceneState     // scene of the last colour computation
+      ColorLight : string option } // light whose contribution the colours show (V7)
 
 [<ModelType>]
 type Model =
@@ -46,17 +75,44 @@ type Model =
         ViewSettings : ViewSettings
         Legend : LegendInfo
 
+        Reflectance : Reflectance
+        Zones : Zone[]
+
         // Megabytes of columns: non-adaptive, so that no cval ever compares it.
         [<NonAdaptive>]
         Sim  : ClientSim option
+        // Per light id: the light (type, mounting point, yaw) its columns in Sim were computed for.
+        [<NonAdaptive>]
+        ColLights : Map<string, Light>
         Busy : bool
         Hover : HoverVM option
+
+        [<NonAdaptive>]
+        History : History
+        CanUndo : bool
+        CanRedo : bool
+        // Scene before the first step of an uncommitted live edit (light drag, slider drag).
+        [<NonAdaptive>]
+        Pending : SceneState option
+
+        Tool : Tool
+        ActiveLightType : string
+        ActiveBoxKind   : string
+        Selection : Selection
+        [<NonAdaptive>]
+        Ghost : Ghost
+        RightTab : RightTab
+        Props : PropsVM
 
         SurfaceGeo    : SurfaceGeo
         SurfaceColors : float32[]
         MarkerGeo     : MarkerGeo
         EdgeLines     : (V3d * V3d * V4d * float)[]
         MarkerLines   : (V3d * V3d * V4d * float)[]
+        MountLines    : (V3d * V3d * V4d * float)[]
+        // Ink under-strokes (drawn first) and cores (drawn above them) of selection and ghosts.
+        OverlayLines  : (V3d * V3d * V4d * float)[]
+        OverlayCores  : (V3d * V3d * V4d * float)[]
 
         StatusVM    : StatusVM
         RecomputeMs : float
@@ -89,9 +145,26 @@ module Model =
             ViewSettings = scene.View
             Legend = Display.legendInfo scene
 
+            Reflectance = scene.Room.Reflectance
+            Zones = scene.Zones
+
             Sim  = None
+            ColLights = Map.empty
             Busy = false
             Hover = None
+
+            History = History.empty
+            CanUndo = false
+            CanRedo = false
+            Pending = None
+
+            Tool = SelectTool
+            ActiveLightType = "PANEL"
+            ActiveBoxKind   = "desk"
+            Selection = NoSelection
+            Ghost = NoGhost
+            RightTab = PropertiesTab
+            Props = NoProps
 
             // Never zero-length: the backend rejects empty buffers.
             SurfaceGeo    = { Positions = Array.zeroCreate 3; Indices = [| 0 |]; Count = 0 }
@@ -99,6 +172,9 @@ module Model =
             MarkerGeo     = { Positions = Array.zeroCreate 3; Colors = [| 0.0f |]; Indices = [| 0 |]; Count = 0 }
             EdgeLines     = [||]
             MarkerLines   = [||]
+            MountLines    = [||]
+            OverlayLines  = [||]
+            OverlayCores  = [||]
 
             StatusVM    = { Power = ""; Fulfilment = ""; Lights = ""; Investment = ""; Scenario = "" }
             RecomputeMs = 0.0

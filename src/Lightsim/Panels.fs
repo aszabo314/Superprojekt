@@ -5,6 +5,15 @@ type StatusVM =
 
 type HoverVM = { Title : string; Lines : (string * string)[] }
 
+type LightPropsVM =
+    { Id : string; Type : string; Mount : string; Yaw : int; D : float; Locked : bool
+      Power : string; Utilisation : string; Removal : string }
+
+type BoxPropsVM =
+    { Id : string; Kind : string; Position : string; Size : string
+      TopZone : int      // zone index, -1 = none
+      Movable : bool }
+
 type ExplainLightRow =
     { LightId : string           // "" on the row "other (n)"
       Label : string
@@ -123,6 +132,32 @@ module Panels =
               Lines =
                 [| "Dimming", sprintf "%.0f %%%s" (x.D * 100.0) (if x.Locked then " (locked)" else "")
                    "Power", Fmt.power s.View.Unit (Emission.power (Catalog.lightType x.Type) x.D) |] })
+
+    // `f` must be aligned with s.Lights; without it the derived rows stay empty.
+    let lightProps (s : SceneState) (f : Fields option) (id : string) : LightPropsVM option =
+        s.Lights |> Array.tryFindIndex (fun x -> x.Id = id) |> Option.map (fun j ->
+            let x = s.Lights.[j]
+            let struct (mx, my) = Layout.mountPos s.Mount x.Mount
+            let util, removal =
+                match f with
+                | Some f when f.Util.Length = s.Lights.Length ->
+                    Fmt.pct f.Util.[j],
+                    (if f.Removal.[j] = 0 then "safe"
+                     else sprintf "%d target texels fall below their level" f.Removal.[j])
+                | _ -> "", ""
+            { Id = x.Id; Type = x.Type
+              Mount = sprintf "%d (%.2f, %.2f)" x.Mount mx my
+              Yaw = x.Yaw; D = x.D; Locked = x.Locked
+              Power = Fmt.power s.View.Unit (Emission.power (Catalog.lightType x.Type) x.D)
+              Utilisation = util; Removal = removal })
+
+    let boxProps (s : SceneState) (id : string) : BoxPropsVM option =
+        s.Boxes |> Array.tryFind (fun b -> b.Id = id) |> Option.map (fun b ->
+            { Id = b.Id; Kind = b.Kind
+              Position = sprintf "%.2f, %.2f" b.X0 b.Y0
+              Size = sprintf "%.2f × %.2f × %.2f m" b.Size.X b.Size.Y b.Size.Z
+              TopZone = b.FaceZones.[0]
+              Movable = b.Movable })
 
     let private sentence (rs : RegionStats) =
         match rs.Cause with

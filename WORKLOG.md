@@ -1,24 +1,24 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 01:06
+- Updated: 2026-12-17 01:34
 - Run status: RUNNING
-- Prompt: P3 Server API and viewer
-- Task: all 13 done, verification done, commit pending
-- Last completed: P3 (all 13 tasks; DONE WITH OPEN PROBLEMS, O2)
+- Prompt: P4 Editing tools
+- Task: all 13 done, verification done, commit next
+- Last completed: P4 (all 13 tasks; DONE)
 - Build: server OK, client OK
 - Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
-- Smoke: 10 passed, 0 failed (bench 60.7 ms, limit 100 ms)
-- Last commit: 0bbc338 "P2: Core B"
+- Smoke: 11 passed, 0 failed (bench 60.8 ms, limit 100 ms; office-edit 1316 W = 1264 W + 52 W)
+- Last commit: 2ba8e4c "P3: Server API and viewer"
 - Open problems: 2
-- Next step: commit "P3: Server API and viewer", then read docs/prompts/P4.md and start its first task
+- Next step: commit "P4: Editing tools", then read docs/prompts/P5.md and start its first task
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns), Handlers, Program (`--selftest`, `--dump-preset`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Bench), Update, SceneGraph, GuiTopBar, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
+- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns), Handlers, Program (`--selftest`, `--dump-preset`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
 - Endpoints that exist: `POST /api/sim/columns` (binary LSIM). Everything else under `/api/` answers 404.
-- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, exposure slider (top bar), legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). URL parameters `preset`, `mode`, `bench`.
+- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box; undo and redo (buttons and keys); left panel (light type palette, box kind palette, reflectance sliders, exposure); right panel with five tab headers, Properties tab with content (light, box, nothing selected), the other four tabs show their name only. V7 shows the selected light. URL parameters `preset`, `mode`, `tab`, `bench`, `script` (`edit1`).
 - Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1).
-- Verified in a browser / not verified: see the P3 prompt report. Not verified: V3, V4, V5, V8, V9 pictures (selectable, not looked at), V7 and V10 (no selection and no reference yet, grey rule not looked at), touch input.
+- Verified in a browser / not verified: see the P3 and P4 prompt reports. Not verified: V3, V4, V5, V8, V9 pictures (selectable, not looked at), V10 (no reference yet), touch input, hi-dpi.
 - Reductions in effect: none
 - Tuning in effect: shelf height 2.1 m instead of 2.2 m
 
@@ -77,6 +77,21 @@
 - [x] 12 Bench
 - [x] 13 Smoke cases
 
+### P4 Editing tools: DONE
+- [x] 1 Model and messages, adaptify
+- [x] 2 Layout: tool buttons, undo/redo, mounting points toggle, left panel, right panel with tabs
+- [x] 3 Every edit through Edit.fs, History
+- [x] 4 Select tool, selection outline
+- [x] 5 Move a light
+- [x] 6 Move a box
+- [x] 7 Place tools
+- [x] 8 Properties tab
+- [x] 9 Keys
+- [x] 10 Undo and redo
+- [x] 11 Reflectance sliders
+- [x] 12 V7
+- [x] 13 Script `edit1`, smoke case `office-edit`
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -121,6 +136,18 @@
 | A39 | P3.12 | What the bench measures and how a dimming change is recomputed. | `#bench` = median over 10 steps of the time from the dimming message to the end of the next rendered frame; `data-compute` = median of the recompute alone. A change of dimming levels only goes through `Fields.redim` (new in `Fields.fs`): it updates the four sums for the changed lights and reuses the rest of `Fields.compute`. Checked against `Fields.compute`: after 2000 random dimming steps on the office the largest difference of E is 4e-12 lx and cause, status and removal counts are identical. | Full `Fields.compute` per step (measured: 137 ms per step in the browser, over the limit). | `Derive.refresh` (drop the `onlyDimming` case). |
 | A40 | P3.13 | Smoke cases beyond the table of P3. | `shell` is kept. Added `office-V6-top` and `hall-V1-top`: same URL as the base case, then key T (see O2 and the P3 report). The cases of the table are unchanged. | – | `tools/smoke.js`. |
 | A41 | P3.1 | Size of the server cache and the error codes. | Geometry: 4 entries. Columns per light: 256 MB, least recently used first. A body that is not a complete scene answers 400 (`Json.readState` raises `FormatException`; `tryQuery` also maps `InvalidOperationException`). More than MAX_OCCLUDERS boxes answers 400. | – | `SimCache.fs`, `QueryHandlers.fs`. |
+| A42 | P4.5 | How the client knows which columns it has to ask for. | `UpdateHelpers.Columns.sync scene colLights`, called by the reducer after every message that changed lights, boxes or the room and after every response. The model keeps `ColLights`: for every held column set the light (type, mounting point, yaw) it was computed for. Geometry (boxes, room, texel size, mount grid, by reference) other than that of the latest request for all columns → all columns, Busy. Otherwise one request per light whose columns are missing or belong to another configuration, at most one in flight per light; when it lands and the light has moved on, the next one goes out ("latest position wins"). A failed configuration is not asked for again. Until a response arrives the picture keeps the old columns of that light. | Explicit request per edit kind in the reducer. | `UpdateHelpers.fs`, `Update.update`. |
+| A43 | P4.10 | Undo, redo and preset load. | Undo and redo ask for all columns (BINDINGS 4.4), also when only a light changed. A preset load is an undo step (the first load at start is not). Undo and redo keep the current view settings and the selection if its object still exists. | Per-light requests after undo. | `Update.restore`, `Update.loadPreset`. |
+| A44 | P4.5 / P4.8 | One undo step per drag. | Messages `Live op` (applied, not in the history), `CommitLive` / `ToolUp` (close the step). The scene before the first live change is kept in `Model.Pending`; a drag that ends where it started leaves no step. Used by the light drag and the dimming slider. Every other edit is `Commit op`. | – | `Update.fs`. |
+| A45 | P4.6 / P4.7 | Ghost colours and what an invalid candidate does. | White single stroke when valid, #e74c3c when invalid (BINDINGS and the mark convention of CLAUDE.md; SPEC 8.3 says green and red). Moving: releasing over an invalid place leaves the box where it was, without a message. Placing: a click on an invalid place adds nothing and shows the reason of `Edit.addBox` as a toast (SPEC 8.3 says "the status bar shows the reason"; the prompt says Error → `showToast`). A box drag starts after 3 px of movement. | Green ghost. | `Derive.overlays`, `View.fs`. |
+| A46 | P4.7 | Details of the place tools. | A click on a palette entry selects the type or kind and activates its place tool. The tool stays active after a placement; the placed object becomes the selection. Escape returns to the select tool (after closing the legend editor, if open). The hover readout stays on in all tools. | – | `Update.fs`, `View.fs`. |
+| A47 | P4.4 | Deselecting. | A left click (movement of at most 3 px) on a room face or the background with the select tool clears the selection; a drag from there orbits and keeps it. A fixed box (column) can be selected; it has no Rotate and Delete. | – | `View.fs`. |
+| A48 | P4.5 | Mounting point crosses. | 0.15 m, #777777, 1 px, 1 cm under the ceiling, depth tested; blocked points are not drawn. Shown while the light tool is active, a light is selected or the "Mounting points" toggle is on. | – | `Derive.mounts`, `Derive.overlayStage`. |
+| A49 | P4.8 | Properties tab. | View models `Panels.lightProps` and `Panels.boxProps` (new in `Panels.fs`). Light: dimming in percent, step 1; removal check "safe" or "n target texels fall below their level"; utilisation and power from the fields of the current picture. Box: zone of the top face as a dropdown of the zone names and "none". "Show contribution" sets V7, "Show blocked light" sets V8 (its picture needs the joint map of P6). The tab content is computed only while the tab is open. | – | `Panels.fs`, `GuiPanels.fs`, `Derive.propsStage`. |
+| A50 | P4.9 | Keys. | `[` and `]`: ±5 % of the selected light, one undo step per key press, accepted with any modifier (AltGr layouts). Ctrl or Cmd + Z undo; Ctrl + Y or Ctrl/Cmd + Shift + Z redo. Y: rotate the selected box or toggle the yaw of the selected light. K: lock. Delete and Backspace: delete the selection. F: focus on the selected light (its emitting point) or box (its centre), otherwise the room centre at z = 1 m. Keys typed into a text field or a dropdown do not reach the handler. | – | `View.fs`. |
+| A51 | P4.11 | Reflectance sliders. | 0.05 to 0.90, step 0.05 (the clamp of `Edit.setReflectance`). While dragging only the number beside the thumb changes (DOM); the release is one `Commit (SetReflectance …)` and asks for all columns. | – | `Primitives.releaseSlider`, `GuiPanels.fs`. |
+| A52 | P4.13 | Script runner and the smoke case. | `script=edit1` dispatches, after the first picture: active light type PANEL, add a light at mounting point 6 · Nx + 10 (= 76 at (16.5, 10.5) in the office), select tool. A hidden `#script-done` appears when the script was processed and no request is in flight; the smoke script waits for it. `office-edit` compares `#status-power` with the value of `office-V0` read in the same run (it runs that case itself if it was not asked for). | Fixed expected value 1316 W. | `UpdateHelpers.Script`, `tools/smoke.js`. |
+| A53 | P4.2 | Layout. | Left panel 216 px, right panel 324 px, both between top bar and status bar; the render control is `position: fixed` between them (never hidden, never resized by content). Legend, legend editor, scale bar and orientation indicator moved inside the viewport; the hover readout flips at the viewport edge. The exposure slider moved from the top bar to the left panel ("Shaded view"). | – | `style.css`, `GuiPanels.fs`. |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -161,7 +188,7 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 00:52, exit code 1 (T13 FAIL)
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 01:24, exit code 1 (T13 FAIL)
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -179,15 +206,15 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=55.7 ms (budget 3000); one light=1.6 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=99.9 ms (budget 2000); fields+colors after dimming=2.6 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=76.2 ms (budget 3000); one light=1.6 ms (budget 150); attribution P1=0.2 ms (budget 50); optimizer=100.6 ms (budget 2000); fields+colors after dimming=2.7 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=58 ms hall=45 ms
+TIMING Sim.buildAll office=72 ms hall=51 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
 ### Last smoke test
-`sh tools/smoke-run.sh`, 2026-12-17 01:02, exit code 0
+`sh tools/smoke-run.sh`, 2026-12-17 01:26, exit code 0
 ```
 shell PASS
 office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
@@ -198,8 +225,9 @@ office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
 hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
-office-bench PASS bench=60.7ms (recompute alone 51.5ms) #status-power="1264 W" #status-fulfilment="87 %"
-SUMMARY passed=10 failed=0
+office-bench PASS bench=60.8ms (recompute alone 51.5ms) #status-power="1264 W" #status-fulfilment="87 %"
+office-edit PASS #status-power="1316 W" #status-fulfilment="91 %" expected 1316 W (office-V0 + 52)
+SUMMARY passed=11 failed=0
 ```
 
 ## Prompt reports
@@ -248,6 +276,23 @@ SUMMARY passed=10 failed=0
 - Assumptions: A31 to A41. Deviations: none. Fallbacks: none.
 - Findings: rows 2, 4, 5, 6, 7, 8, 9 of "Findings for BINDINGS section 9" updated (cull mode: winding mirrored, `CullMode.Front`).
 - Open problems: O1 (unchanged), O2 (K5 hidden in the `office-V6` screenshot).
+
+### P4 Editing tools: DONE
+- Tasks done: 1 to 13.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026. (2) self-test: 19 PASS, T13 FAIL (O1, unchanged), no new failure. (3) smoke: 11 of 11 PASS; `office-edit` 1316 W against 1264 W of `office-V0` (+52 W, tolerance 1 W); bench 60.8 ms. (4) screenshot `office-edit` opened: the new panel marker in the north-east corner at mounting point 76 (16.5, 10.5), selected (duplex outline), mounting point crosses on the ceiling; left panel with the light type palette (5) and the box kind palette (8); right panel with the five tab headers and the properties of L26; Select, Light, Box, Undo, Redo in the top bar. `office-V1` opened after the layout change: legend inside the viewport. (5) code check: every scene change in the client comes from `Edit.*`, `History.undo/redo`, `Presets.byName` or `Display.withLegend` (which ends in `Edit.setLegend`); the URL mode goes through `Edit.setMode` now. Pointer-move messages (`SetHover`, `SetGhost`, camera) compare first and return the same model instance; `update` returns before any derived work when the instance is the same; the view emits a hover, ghost or live move only when its value changed.
+- Verified by hand in the browser (three puppeteer probe runs, not part of the smoke test), all OK in the last state of the code:
+  - select a light, a desk, a column (fixed: no Rotate and Delete); click on the floor deselects;
+  - drag a light to another mounting point: follows during the drag, per-light columns arrive (status "last recompute" 135 ms), one undo step; Ctrl+Z, Ctrl+Y;
+  - dimming slider: live, one undo step for the whole drag; keys `[`, `]`, K, Y on a light; type dropdown (PANEL → SPOT, 16.4 W at 90 %); "Show contribution" → V7 shows the spot of that light alone, everything else at 0 lx; Delete and undo;
+  - drag a desk over free floor: white ghost, the box stays until release, then all columns (Busy) and the new position; red ghost over another desk, release leaves the box; rotate by key Y and by the button (1.60 × 0.80 → 0.80 × 1.60 around the centre; "The rotated box does not fit here." inside a desk cluster); zone of the top set to none; "Show blocked light" → V8; Backspace deletes;
+  - light tool by key L and by the palette: ghost marker at the snapped mounting point, click places (26 lights), the tool stays active; box tool by key B and by the palette: ghost, click places `desk-1`, a click on an occupied place shows "The box overlaps another box."; Escape and `#tool-select` return to the select tool;
+  - undo down to the start restores 1264 W and disables `#btn-undo`; `#btn-redo`, `#btn-undo`;
+  - reflectance: thumbs at 0.70 / 0.50 / 0.20; while dragging only the number changes; release → undo step and all columns (walls 0.85: fulfilment 87 → 88 %); undo restores value and thumb;
+  - "All lights to 100 %" (1264 → 1380 W); Mounting points toggle; F focuses the selected light; hover readout flips at the right viewport edge; preset Hall is an undo step, undo returns to the office; the five tab headers switch the content.
+- Found and fixed during the probes: the reflectance thumbs did not sit at their values (two `OnBoot` on one element, the second replaced the first; merged into one); the hover readout ran under the right panel; the tab headers were cramped at 300 px.
+- NOT VERIFIED: touch input; hi-dpi; a light drag on a slow connection (the "latest position wins" path was exercised only with fast local responses); the pictures of V3, V4, V5, V8, V9; V10.
+- Assumptions: A42 to A53. Deviations: none. Fallbacks: none.
+- Open problems: O1, O2 (both unchanged).
 
 ## Log
 - 2026-12-16 23:24 P0.1 START baseline: `dotnet tool restore`, `dotnet paket restore`
@@ -317,3 +362,17 @@ SUMMARY passed=10 failed=0
 - 2026-12-17 01:00 P3 hall screenshots measured: aisle floors against rack tops in V0, band histogram in V1. Added case `hall-V1-top`
 - 2026-12-17 01:02 SMOKE 10 of 10 PASS, bench 60.7 ms
 - 2026-12-17 01:06 P3 ASSUME A31 to A41 recorded; P3 DONE WITH OPEN PROBLEMS
+- 2026-12-17 01:08 P3 COMMIT 2ba8e4c "P3: Server API and viewer"
+- 2026-12-17 01:09 P4 START preconditions: P3 is DONE WITH OPEN PROBLEMS, self-test 19 PASS / T13 FAIL (O1), smoke 10 of 10 PASS
+- 2026-12-17 01:34 P4 NOTE the entries from here to "P4 DONE" were written together at 01:34; the order is the order of the work
+- 2026-12-17 01:34 P4.1 DONE model (Tool, Selection, Ghost, RightTab, PropsVM, History, Pending, ColLights, overlay line fields), messages (EditOp, Commit, Live, CommitLive, ToolUp, OnSelection, Undo, Redo, …), adaptify; `Panels.lightProps`, `Panels.boxProps`
+- 2026-12-17 01:34 P4.3 P4.5 P4.10 DONE reducer rewritten: commit / live / commitPending, History, `Columns.sync` (A42), LightColumnsArrived, Undo, Redo; client type check 0 errors
+- 2026-12-17 01:34 P4.2 P4.8 P4.11 DONE top bar (tools, undo, redo, Mounting points), `GuiPanels.fs` (left panel, right panel, Properties), `Primitives.dragSlider` / `releaseSlider` / `dropdown` / `labelled`, CSS; type check 0 errors
+- 2026-12-17 01:34 P4.4 P4.6 P4.7 P4.9 P4.12 DONE pointer handling per tool, keys, overlays (selection, ghosts, mounting point crosses) in `Derive` and `SceneGraph`, V7 with the selected light; one type error (`model.Selection` is adaptive in the view) fixed
+- 2026-12-17 01:34 P4.13 DONE `UpdateHelpers.Script`, smoke case `office-edit`; SMOKE office-V0 and office-edit PASS (1264 W, 1316 W)
+- 2026-12-17 01:34 P4 PROBE 1 (browser): 30 checks, 28 ok; the two failures were wrong expectations of the probe (`]` at 100 % is a no-op, so `] [ [` ends at 90 %; a desk at the wall cannot rotate, the toast says so)
+- 2026-12-17 01:34 P4 PROBE 2: found the reflectance thumbs off their values (two OnBoot on one input), the hover readout under the right panel, cramped tab headers; all three fixed
+- 2026-12-17 01:34 P4 PROBE 3: 16 checks ok (rotate on free floor, box move, reflectance while dragging and after release, readout edge, preset undo)
+- 2026-12-17 01:34 TEST server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1)
+- 2026-12-17 01:34 SMOKE 11 of 11 PASS, bench 60.8 ms, office-edit 1316 W
+- 2026-12-17 01:34 P4 ASSUME A42 to A53 recorded; P4 DONE

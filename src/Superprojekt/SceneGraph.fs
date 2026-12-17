@@ -167,8 +167,9 @@ module SceneGraph =
             Sg.Render count
         }
 
-    // Box edges, pendant lines, lock outlines. passOne, so that the blended
-    // lines are drawn over surfaces that already exist in the framebuffer.
+    // Box edges, pendant lines, lock outlines, mounting point crosses.
+    // passOne, so that the blended lines are drawn over surfaces that already
+    // exist in the framebuffer.
     let private depthTestedLines (model : AdaptiveModel) =
         sg {
             Sg.Pass RenderPass.passOne
@@ -176,6 +177,16 @@ module SceneGraph =
             Sg.BlendMode (AVal.constant BlendMode.Blend)
             Lines.render model.EdgeLines
             Lines.render model.MarkerLines
+            Lines.render model.MountLines
+        }
+
+    // Selection and ghosts, never hidden by the scene.
+    let private overlayLines (pass : RenderPass) (segments : aval<(V3d * V3d * V4d * float)[]>) =
+        sg {
+            Sg.Pass pass
+            Sg.DepthTest (AVal.constant DepthTest.None)
+            Sg.BlendMode (AVal.constant BlendMode.Blend)
+            Lines.render segments
         }
 
     let build
@@ -248,6 +259,8 @@ module SceneGraph =
                 surface model
                 lightMarkers model
                 depthTestedLines model
+                overlayLines RenderPass.passOne model.OverlayLines
+                overlayLines RenderPass.passTwo model.OverlayCores
                 cross
                 orbitCue
                 labels

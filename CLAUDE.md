@@ -24,6 +24,7 @@ A throwaway lighting-design demonstrator (shadow explanation, cost of upkeep, ed
 | Run the application | `dotnet run --project src/Superserver`, then `http://localhost:8002` |
 | Browser smoke test, server running | `node tools/smoke.js` (once: `npm install` in `tools/`) |
 | Browser smoke test, starts and stops the built server itself | `sh tools/smoke-run.sh [case ...]` |
+| Run a message script after load (`UpdateHelpers.Script`), marker `#script-done` | `http://localhost:8002/?preset=office&script=edit1` |
 | Scene JSON of a preset | `dotnet run --project src/Superserver -- --dump-preset office` |
 
 ## Style
@@ -48,6 +49,8 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - **Derived data has one place**: `Derive.refresh old new` runs after every message that changed the model and recomputes only the stages whose inputs changed (reference comparisons): columns alignment → fields → status → colours → markers → hover. Its cache is the non-adaptive `Model.Derived`. A new derived value gets a stage there, not an `aval` in the view.
 - `Scene` is the source of truth and may be ahead of `Sim` (columns request in flight); nothing derived is recomputed until `SimGeoKey` matches the scene again.
 - GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
+- **Every scene change is an `EditOp` applied through `Edit.fs`**: `Commit op` is one undo step; `Live op` changes the scene without one and `CommitLive` / `ToolUp` close the step (`Model.Pending` holds the scene before the drag). View settings go through `viewEdit` and never enter the history.
+- **Nobody requests columns by hand.** `UpdateHelpers.Columns.sync` runs in `Update.update` after every message that changed lights, boxes or the room and after every response; it compares the scene with `Model.ColLights` (the light each held column set was computed for) and asks for all columns or for single lights. Only preset load, undo and redo call `Columns.requestAll` themselves.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
 
@@ -158,12 +161,13 @@ OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark l
 Model.fs / .g.fs       Model
 LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
 Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
-Derive.fs              scene + columns → buffers, colours, markers, status, hover (called by the reducer)
+Derive.fs              scene + columns → buffers, colours, markers, status, hover, overlays, properties (called by the reducer)
 Messages.fs            Message DU
-UpdateHelpers.fs       module-level debounce state, toast, the #loading-done marker, columns request, Bench
+UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Script, Bench
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
-GuiTopBar.fs           top bar: preset menu, display mode menu, zones toggle, exposure
+GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, zones and mounting point toggles
+GuiPanels.fs           left panel (palettes, reflectance, exposure), right panel (tabs, Properties)
 GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs
@@ -201,6 +205,7 @@ Program.fs           ASP.NET startup, --selftest switch
 - **Attributes are applied in no fixed order.** A range input sanitises its value against min/max/step when assigned, so a value landing before its step sticks at a wrong thumb position — `Primitives.inlineSlider` routes the value through `data-v` and re-applies it after every attribute change.
 - CSS `~` sibling combinator breaks (Aardvark inserts wrapper nodes) — use `:has()` on a known ancestor.
 - `RenderControlInfo` and `TraversalState` both have `.Runtime` — annotate `(info : Aardvark.Dom.RenderControlInfo)` when ambiguous.
+- **One `OnBoot` per element** — a second one replaces the first. Put everything the element needs at boot into one script.
 - `yield!` is not supported in the CE builders — use OnBoot JS with MutationObserver for dynamic SVG/canvas (`observedRender`). CE ambiguity errors (FS0792) around `AList`/`aval` expressions in `div { }` are fixed by binding the expression to a `let` first.
 - **OnBoot may run before a later-sibling node is mounted.** Look siblings up lazily inside the handler; boot-time capture is only safe for ancestors (`closest(...)`).
 - **A render control must never be `display: none`** — a collapsed control loses its viewport. Hide one with `visibility: hidden` and gate its scene with `Sg.Active`.

@@ -26,6 +26,13 @@ module View =
 
     let private nowMs () = float System.DateTime.UtcNow.Ticks / 10000.0
 
+    // What the left button is doing between its down and its up.
+    type private LeftDrag =
+        | Idle
+        | Orbit of start : V2i
+        | DragLight of id : string
+        | DragBox of id : string * size : V3 * offX : float * offY : float * start : V2i
+
     let view (env : Env<Message>) (model : AdaptiveModel) =
 
         let viewportSize = cval (V2i(1, 1))
@@ -33,6 +40,7 @@ module View =
         // two-click detector.
         let mutable lastRightDown : (float * V2d) option = None
         let mutable started = false
+        let mutable leftDrag = Idle
 
         let legendJson = model.Legend |> AVal.map GuiOverlays.legendJson
 
@@ -66,50 +74,124 @@ module View =
                         if c.X > 1 && c.Y > 1 then c else v)
 
                 // p in CSS px relative to the control.
-                let pickAt (p : V2i) : PickResult =
+                let rayAt (p : V2i) : Ray =
+                    let size = AVal.force overlaySize
+                    let cam = model.Camera
+                    let center = AVal.force cam.center
+                    let c : Lightsim.Camera =
+                        { F = V3.mk center.X center.Y center.Z
+                          Az = AVal.force cam.phi * Constant.DegreesPerRadian
+                          El = AVal.force cam.theta * Constant.DegreesPerRadian
+                          Dist = AVal.force cam.radius }
+                    let ndcX = 2.0 * (float p.X + 0.5) / float (max 1 size.X) - 1.0
+                    let ndcY = 1.0 - 2.0 * (float p.Y + 0.5) / float (max 1 size.Y)
+                    let aspect = float size.X / float (max 1 size.Y)
+                    Pick.ray c fovYDeg aspect ndcX ndcY
+
+                let pickAt (scene : SceneState) (ray : Ray) : PickResult =
                     match model.Sim with
+                    | Some sim -> Pick.pick scene sim.Layout false None ray
                     | None -> Pick.none
-                    | Some sim ->
-                        let size = AVal.force overlaySize
-                        let cam = model.Camera
-                        let center = AVal.force cam.center
-                        let c : Lightsim.Camera =
-                            { F = V3.mk center.X center.Y center.Z
-                              Az = AVal.force cam.phi * Constant.DegreesPerRadian
-                              El = AVal.force cam.theta * Constant.DegreesPerRadian
-                              Dist = AVal.force cam.radius }
-                        let ndcX = 2.0 * (float p.X + 0.5) / float (max 1 size.X) - 1.0
-                        let ndcY = 1.0 - 2.0 * (float p.Y + 0.5) / float (max 1 size.Y)
-                        let aspect = float size.X / float (max 1 size.Y)
-                        Pick.pick (AVal.force model.Scene) sim.Layout false None (Pick.ray c fovYDeg aspect ndcX ndcY)
 
                 let setHover (target : HoverTarget) =
                     if model.HoverTarget <> target then env.Emit [SetHover target]
+
+                let setGhost (ghost : Ghost) =
+                    if model.Ghost <> ghost then env.Emit [SetGhost ghost]
+
+                // Candidate of the box tool: the pointer holds the footprint at its centre.
+                let placeGhost (scene : SceneState) (ray : Ray) : Ghost =
+                    let size = Catalog.kindSize scene.Room.Size.Z (Catalog.boxKind (AVal.force model.ActiveBoxKind))
+                    match Pick.boxCandidate scene size (size.X * 0.5) (size.Y * 0.5) ray with
+                    | Some (struct (x0, y0)) ->
+                        BoxGhost (x0, y0, size, scene.Boxes.Length < MAX_OCCLUDERS && Edit.boxFits scene None x0 y0 size)
+                    | None -> NoGhost
 
                 OrbitController.getAttributes (Env.map CameraMessage env)
 
                 Dom.OnPointerDown((fun e ->
                     if e.PointerType = PointerType.Mouse then
                         setHover NoHover
-                        // Select tool: a left drag orbits when it starts on a room face or on the background.
                         if e.Button = Button.Left then
-                            match (pickAt e.OffsetPosition).Kind with
-                            | PickRoomFace | PickNone ->
-                                env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
-                            | _ -> ()
+                            let scene = AVal.force model.Scene
+                            let ray = rayAt e.OffsetPosition
+                            match AVal.force model.Tool with
+                            | SelectTool ->
+                                let hit = pickAt scene ray
+                                match hit.Kind with
+                                | PickLight ->
+                                    leftDrag <- DragLight hit.ObjId
+                                    env.Emit [Select (LightSel hit.ObjId)]
+                                | PickBoxFace ->
+                                    leftDrag <-
+                                        match Edit.tryBox scene hit.ObjId, Pick.planeZ ray 0.0 with
+                                        | Some b, Some floor when b.Movable ->
+                                            DragBox (b.Id, b.Size, floor.X - b.X0, floor.Y - b.Y0, e.OffsetPosition)
+                                        | _ -> Idle
+                                    env.Emit [Select (BoxSel hit.ObjId)]
+                                | _ ->
+                                    // A left drag from a room face or the background orbits.
+                                    leftDrag <- Orbit e.OffsetPosition
+                                    env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                            | LightTool ->
+                                match Pick.snapMount scene None ray with
+                                | Some mount -> env.Emit [Commit (AddLight mount)]
+                                | None -> ()
+                            | BoxTool ->
+                                match placeGhost scene ray with
+                                | BoxGhost (x0, y0, _, _) -> env.Emit [Commit (AddBox (x0, y0))]
+                                | _ -> ()
                 ), pointerCapture = true)
 
                 Dom.OnPointerMove(fun e ->
-                    if e.PointerType = PointerType.Mouse && e.Buttons = Buttons.None then
-                        let p = pickAt e.OffsetPosition
-                        setHover (
-                            match p.Kind with
-                            | PickLight -> LightHover p.ObjId
-                            | PickBoxFace | PickRoomFace -> TexelHover p.Texel
-                            | _ -> NoHover)
+                    if e.PointerType = PointerType.Mouse then
+                        match leftDrag with
+                        | DragLight id ->
+                            let scene = AVal.force model.Scene
+                            match Pick.snapMount scene (Some id) (rayAt e.OffsetPosition), Edit.tryLight scene id with
+                            | Some mount, Some light when light.Mount <> mount -> env.Emit [Live (MoveLight (id, mount))]
+                            | _ -> ()
+                        | DragBox (id, size, offX, offY, start) ->
+                            let d = e.OffsetPosition - start
+                            // A click with a trembling hand is not a move.
+                            if model.Ghost <> NoGhost || abs d.X > 3 || abs d.Y > 3 then
+                                let scene = AVal.force model.Scene
+                                match Pick.boxCandidate scene size offX offY (rayAt e.OffsetPosition) with
+                                | Some (struct (x0, y0)) -> setGhost (BoxGhost (x0, y0, size, Edit.boxFits scene (Some id) x0 y0 size))
+                                | None -> ()
+                        | Orbit _ -> ()
+                        | Idle ->
+                            if e.Buttons = Buttons.None then
+                                let scene = AVal.force model.Scene
+                                let ray = rayAt e.OffsetPosition
+                                let hit = pickAt scene ray
+                                setHover (
+                                    match hit.Kind with
+                                    | PickLight -> LightHover hit.ObjId
+                                    | PickBoxFace | PickRoomFace -> TexelHover hit.Texel
+                                    | _ -> NoHover)
+                                match AVal.force model.Tool with
+                                | LightTool ->
+                                    setGhost (match Pick.snapMount scene None ray with Some mount -> LightGhost mount | None -> NoGhost)
+                                | BoxTool -> setGhost (placeGhost scene ray)
+                                | SelectTool -> ()
                 )
 
-                Dom.OnMouseLeave(fun _ -> setHover NoHover)
+                Dom.OnPointerUp((fun e ->
+                    if e.PointerType = PointerType.Mouse && e.Button = Button.Left then
+                        match leftDrag with
+                        | Orbit start ->
+                            // A click, not a drag, on a room face or the background deselects.
+                            let d = e.OffsetPosition - start
+                            if abs d.X <= 3 && abs d.Y <= 3 && AVal.force model.Selection <> NoSelection then env.Emit [Select NoSelection]
+                        | DragLight _ | DragBox _ -> env.Emit [ToolUp]
+                        | Idle -> ()
+                        leftDrag <- Idle
+                ), pointerCapture = true)
+
+                Dom.OnMouseLeave(fun _ ->
+                    setHover NoHover
+                    if leftDrag = Idle then setGhost NoGhost)
 
                 RenderControl.OnRendered(fun _ ->
                     let s = AVal.force overlaySize
@@ -123,6 +205,8 @@ module View =
                     if (AVal.force model.SurfaceGeo).Count > 0 then
                         UpdateHelpers.markLoadingDone ()
                         UpdateHelpers.Bench.start env
+                        UpdateHelpers.Script.start env (AVal.force model.Scene)
+                        UpdateHelpers.Script.frameRendered ()
                 )
 
                 let view = model.Camera.view |> AVal.map CameraView.viewTrafo
@@ -166,21 +250,39 @@ module View =
                 SceneGraph.build env info view proj model
             }
 
-            // The one key handler. Escape closes the innermost open overlay.
+            // The one key handler. Escape closes the innermost open overlay,
+            // then leaves a place tool.
             Dom.OnKeyDown(fun e ->
-                if not (e.Ctrl || e.Meta || e.Alt) then
-                    match e.Key with
-                    | "Escape" ->
-                        if AVal.force model.LegendEditorOpen then env.Emit [SetLegendEditor false]
-                    | "Home" -> env.Emit [CameraHome]
-                    | "t" | "T" -> env.Emit [CameraTop]
-                    | "f" | "F" -> env.Emit [CameraFocus]
-                    | k when k.Length = 1 && k.[0] >= '0' && k.[0] <= '9' ->
-                        env.Emit [SetMode (int k.[0] - int '0')]
+                match e.Key with
+                // AltGr characters on some layouts: accepted with any modifier.
+                | "[" -> env.Emit [OnSelection (DimSelected -0.05)]
+                | "]" -> env.Emit [OnSelection (DimSelected 0.05)]
+                | key when e.Ctrl || e.Meta ->
+                    match key with
+                    | "z" | "Z" -> env.Emit [ (if e.Shift then Redo else Undo) ]
+                    | "y" | "Y" -> env.Emit [Redo]
                     | _ -> ()
+                | _ when e.Alt -> ()
+                | "Escape" ->
+                    if AVal.force model.LegendEditorOpen then env.Emit [SetLegendEditor false]
+                    elif AVal.force model.Tool <> SelectTool then env.Emit [SetTool SelectTool]
+                | "Home" -> env.Emit [CameraHome]
+                | "t" | "T" -> env.Emit [CameraTop]
+                | "f" | "F" -> env.Emit [CameraFocus]
+                | "v" | "V" -> env.Emit [SetTool SelectTool]
+                | "l" | "L" -> env.Emit [SetTool LightTool]
+                | "b" | "B" -> env.Emit [SetTool BoxTool]
+                | "Delete" | "Backspace" -> env.Emit [OnSelection DeleteSelected]
+                | "y" | "Y" -> env.Emit [OnSelection RotateSelected]
+                | "k" | "K" -> env.Emit [OnSelection LockSelected]
+                | key when key.Length = 1 && key.[0] >= '0' && key.[0] <= '9' ->
+                    env.Emit [SetMode (int key.[0] - int '0')]
+                | _ -> ()
             )
 
             GuiTopBar.topBar env model
+            GuiPanels.leftPanel env model
+            GuiPanels.rightPanel env model
             GuiOverlays.toast model
             GuiOverlays.colorLegend (model.SurfaceGeo |> AVal.map (fun g -> g.Count > 0)) legendJson (fun () ->
                 if (AVal.force model.Legend).Editable then

@@ -16,7 +16,7 @@ module Optimizer =
     // `excludeZone` leaves the texels of one zone without a target (-1 = none).
     let runExcluding (excludeZone : int) (s : SceneState) (l : Layout) (cols : Columns[]) : OptResult =
         let nl = s.Lights.Length
-        let d0 = s.Lights |> Array.map (fun x -> x.D)
+        let d0 = Fields.dims s
         let zone = Layout.zoneOfTexels s l
         let targets = [| for i in 0 .. l.N - 1 do if zone.[i] >= 0 && zone.[i] <> excludeZone then yield i |]
         let nt = targets.Length
@@ -54,7 +54,6 @@ module Optimizer =
         let fulfilmentBefore = fulfilment (illum start)
         let powerBefore = powerAt s d0
 
-        // 1. Reachability.
         let emax = illum (Array.create nu 1.0)
         let mutable unreachable = 0
         let tp =
@@ -66,17 +65,16 @@ module Optimizer =
         // Texels that no light reaches impose no constraint.
         let rows = [| for i in 0 .. nt - 1 do if tp.[i] > 0.0 then yield i |]
 
-        // 2. Linear cost.
         let cost = free |> Array.map (fun j -> let t = Catalog.lightType s.Lights.[j].Type in Emission.power t 1.0 - Emission.power t 0.0)
         let costSum = Array.sum cost
         let areaSum = Array.sum area
 
         let d = Array.create nu 1.0
-        if nu > 0 && costSum > 0.0 then
+        if nu > 0 then
             if rows.Length = 0 then
                 for u in 0 .. nu - 1 do d.[u] <- 0.0
             else
-                // 3. Penalty descent on m.[i·nu + u] = A / T'.
+                // penalty descent on m.[i·nu + u] = A / T'
                 let m = Array.zeroCreate<float> (nt * nu)
                 let e0 = Array.zeroCreate<float> nt
                 for i in rows do
@@ -123,12 +121,12 @@ module Optimizer =
                                 let x = y.[u] - step * grad.[u]
                                 d.[u] <- if x < 0.0 then 0.0 elif x > 1.0 then 1.0 else x
 
-                // 4. Repair.
+                // repair: scale all levels up until every kept target is met
                 for u in 0 .. nu - 1 do d.[u] <- max d.[u] 0.001
                 let scaled (sc : float) = d |> Array.map (fun x -> min 1.0 (sc * x))
                 let feasible (sc : float) =
                     let e = illum (scaled sc)
-                    rows |> Array.forall (fun i -> e.[i] >= tp.[i] * (1.0 - 1e-6))
+                    rows |> Array.forall (fun i -> Fields.met e.[i] tp.[i])
                 let sc =
                     if feasible 1.0 then 1.0
                     else
@@ -141,7 +139,7 @@ module Optimizer =
                 let repaired = scaled sc
                 for u in 0 .. nu - 1 do d.[u] <- repaired.[u]
 
-                // 5. Polish.
+                // polish: lower each level to its tightest constraint, dearest light first
                 let e = illum d
                 let order = [| 0 .. nu - 1 |] |> Array.sortBy (fun u -> -cost.[u], u)
                 for _ in 1 .. 3 do
@@ -158,10 +156,7 @@ module Optimizer =
                             for i in 0 .. nt - 1 do e.[i] <- e.[i] + delta * a.[i * nu + u]
                             d.[u] <- nd
 
-                // 6.
                 for u in 0 .. nu - 1 do if d.[u] < 0.005 then d.[u] <- 0.0
-        elif nu > 0 then
-            for u in 0 .. nu - 1 do d.[u] <- start.[u]
 
         let result = Array.copy d0
         for u in 0 .. nu - 1 do result.[free.[u]] <- d.[u]

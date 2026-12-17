@@ -19,9 +19,6 @@ let tryQuery (name : string) (body : HttpContext -> Task<HttpHandler>) : HttpHan
             return! h next ctx
         with
         | :? Text.Json.JsonException
-        | :? NullReferenceException
-        | :? IndexOutOfRangeException
-        | :? ArgumentException
         | :? InvalidOperationException
         | :? FormatException as ex ->
             log.LogWarning("{Handler}: bad request ({Message})", name, ex.Message)
@@ -41,13 +38,20 @@ let private prop (e : JsonElement) (name : string) : JsonElement =
     if e.ValueKind = JsonValueKind.Object && e.TryGetProperty(name, &v) then v
     else raise (FormatException (sprintf "The request has no field \"%s\"." name))
 
+// Whatever the reader trips over is a malformed body: outside this function
+// a missing key is a missing item and an index error is a defect.
 let private readScene (root : JsonElement) : SceneState =
-    let s =
-        // A state with a missing field is a malformed body, not a missing item.
-        try Json.readState (prop root "scene")
-        with :? Collections.Generic.KeyNotFoundException as e -> raise (FormatException ("Incomplete scene: " + e.Message))
-    if s.Boxes.Length > MAX_OCCLUDERS then raise (FormatException (sprintf "More than %d boxes." MAX_OCCLUDERS))
-    s
+    try Json.readState (prop root "scene")
+    with
+    | :? Collections.Generic.KeyNotFoundException | :? IndexOutOfRangeException
+    | :? NullReferenceException | :? ArgumentException as e -> raise (FormatException ("Malformed scene: " + e.Message))
+
+// A query whose body is a JSON object that carries the scene.
+let private sceneQuery (name : string) (answer : JsonElement -> SceneState -> HttpHandler) : HttpHandler =
+    tryQuery name (fun ctx -> task {
+        let! body = ctx.ReadBodyFromRequestAsync()
+        use doc = JsonDocument.Parse body
+        return answer doc.RootElement (readScene doc.RootElement) })
 
 // Geometry and per-light data of a scene, from the cache or computed.
 let private simulate (s : SceneState) (lights : Light[]) : GeoData * LightData[] =
@@ -58,6 +62,11 @@ let private simulate (s : SceneState) (lights : Light[]) : GeoData * LightData[]
             SimCache.light (Sim.lightKey geoKey l.Type l.Mount l.Yaw) (fun () -> Sim.buildLight geo s l.Type l.Mount l.Yaw))
     geo, data
 
+let private simulateCols (s : SceneState) (lights : Light[]) : GeoData * LightData[] * Columns[] =
+    let geo, data = simulate s lights
+    let rho = Bounce.patchRho s geo.Layout
+    geo, data, data |> Array.Parallel.map (Sim.columns geo rho)
+
 let private binary (bytes : byte[]) : HttpHandler =
     setHttpHeader "Content-Type" "application/octet-stream" >=> setBody bytes
 
@@ -67,73 +76,50 @@ let private json (write : Utf8JsonWriter -> unit) : HttpHandler =
 // Occluder attribution of a region (shap, sole and joint per box, in lx)
 // and, if asked for, the edits that fix its deficit.
 let explained (s : SceneState) (region : Region) (suggestions : bool) : OccluderShare[] * Suggestion[] option =
-    let geo, data = simulate s s.Lights
-    let rho = Bounce.patchRho s geo.Layout
-    let sim = { Scene = s; Geo = geo; Lights = data; Cols = data |> Array.Parallel.map (Sim.columns geo rho) }
+    let geo, data, cols = simulateCols s s.Lights
+    let sim = { Scene = s; Geo = geo; Lights = data; Cols = cols }
     let fields = Fields.computeFull sim s
     let texels = Region.resolve s geo.Layout fields region
-    let shares = Attribution.shares s (Attribution.region geo.Layout data (s.Lights |> Array.map (fun l -> l.D)) texels)
+    let shares = Attribution.shares s (Attribution.region geo.Layout data (Fields.dims s) texels)
     shares, (if suggestions then Some (Suggest.list1 sim s fields (Region.stats s geo.Layout fields texels)) else None)
 
-let occluders (s : SceneState) (region : Region) : OccluderShare[] = fst (explained s region false)
-
 let explain : HttpHandler =
-    tryQuery "explain" (fun ctx -> task {
-        let! body = ctx.ReadBodyFromRequestAsync()
-        use doc = JsonDocument.Parse body
-        let s = readScene doc.RootElement
-        let wanted = (prop doc.RootElement "suggestions").GetBoolean()
-        let shares, list = explained s (Json.readRegion (prop doc.RootElement "region")) wanted
-        return json (fun w ->
+    sceneQuery "explain" (fun root s ->
+        let wanted = (prop root "suggestions").GetBoolean()
+        let shares, list = explained s (Json.readRegion (prop root "region")) wanted
+        json (fun w ->
             w.WriteStartObject()
             Json.writeOccluders w "occluders" shares
             Json.writeSuggestions w "suggestions" list
-            w.WriteEndObject())
-    })
+            w.WriteEndObject()))
 
 let optimize : HttpHandler =
-    tryQuery "optimize" (fun ctx -> task {
-        let! body = ctx.ReadBodyFromRequestAsync()
-        use doc = JsonDocument.Parse body
-        let s = readScene doc.RootElement
-        let withZoneCosts = (prop doc.RootElement "zoneCosts").GetBoolean()
-        let geo, data = simulate s s.Lights
-        let rho = Bounce.patchRho s geo.Layout
-        let cols = data |> Array.Parallel.map (Sim.columns geo rho)
+    sceneQuery "optimize" (fun root s ->
+        let withZoneCosts = (prop root "zoneCosts").GetBoolean()
+        let geo, _, cols = simulateCols s s.Lights
         let r = Optimizer.run s geo.Layout cols
         let costs = if withZoneCosts then Some (Optimizer.zoneCosts s geo.Layout cols r) else None
-        return json (fun w -> Json.writeOptimize w s r costs)
-    })
+        json (fun w -> Json.writeOptimize w s r costs))
 
 let jointmap : HttpHandler =
-    tryQuery "jointmap" (fun ctx -> task {
-        let! body = ctx.ReadBodyFromRequestAsync()
-        use doc = JsonDocument.Parse body
-        let s = readScene doc.RootElement
-        let id = (prop doc.RootElement "box").GetString()
+    sceneQuery "jointmap" (fun root s ->
+        let id = (prop root "box").GetString()
         match s.Boxes |> Array.tryFindIndex (fun b -> b.Id = id) with
-        | None -> return raise (Collections.Generic.KeyNotFoundException (sprintf "No box \"%s\"." id))
+        | None -> raise (Collections.Generic.KeyNotFoundException (sprintf "No box \"%s\"." id))
         | Some k ->
             let geo, data = simulate s s.Lights
-            return binary (Sim.encodeMap (Attribution.jointMap geo.Layout data (s.Lights |> Array.map (fun l -> l.D)) k))
-    })
+            binary (Sim.encodeMap (Attribution.jointMap geo.Layout data (Fields.dims s) k)))
 
 let columns : HttpHandler =
-    tryQuery "columns" (fun ctx -> task {
-        let! body = ctx.ReadBodyFromRequestAsync()
-        use doc = JsonDocument.Parse body
-        let s = readScene doc.RootElement
+    sceneQuery "columns" (fun root s ->
         let lights =
-            match prop doc.RootElement "lights" with
+            match prop root "lights" with
             | ids when ids.ValueKind = JsonValueKind.Array ->
                 let wanted = [| for id in ids.EnumerateArray() -> id.GetString() |]
                 s.Lights |> Array.filter (fun l -> Array.contains l.Id wanted)
             | _ -> s.Lights
-        let geo, data = simulate s lights
-        let rho = Bounce.patchRho s geo.Layout
-        let cols = data |> Array.Parallel.map (Sim.columns geo rho)
-        return binary (Sim.encode geo.Layout.N (Array.zip (lights |> Array.map (fun l -> l.Id)) cols))
-    })
+        let geo, _, cols = simulateCols s lights
+        binary (Sim.encode geo.Layout.N (Array.zip (lights |> Array.map (fun l -> l.Id)) cols)))
 
 let private dataDir (ctx : HttpContext) (sub : string) =
     let root = ctx.GetService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>().ContentRootPath
@@ -141,7 +127,7 @@ let private dataDir (ctx : HttpContext) (sub : string) =
     Directory.CreateDirectory dir |> ignore
     dir
 
-let private saveStem = Text.RegularExpressions.Regex @"^[A-Za-z0-9_-]{1,64}$"
+let private saveStem = Text.RegularExpressions.Regex @"^[A-Za-z0-9_-]{1,64}\z"
 
 // The name may come with or without ".json"; the stem is all that reaches the file system.
 let private savePath (ctx : HttpContext) (name : string) =

@@ -35,9 +35,9 @@ type ExplainVM =
     { HasRegion : bool
       FromProbe : bool
       Header : (string * string)[]
-      Tgt : float; E : float; Deficit : float; Fulfilment : float
-      Cause : int
-      CauseName : string
+      Tgt : float
+      CauseCode : string         // "MET" or one of Catalog.causeNames
+      CauseText : string
       CauseColor : string
       Sentence : string
       Direct : float; Indirect : float; Headroom : float; Blocked : float
@@ -51,9 +51,9 @@ type ExplainVM =
 type SplitPart = { Name : string; Share : float; Text : string }
 
 type ZoneRow =
-    { ZoneId : string; Name : string; Color : string
+    { Name : string; Color : string
       Area : string; Target : string; Mean : string; Min : string; Uniformity : string
-      Fulfilled : string; FulfilledShare : float
+      Fulfilled : string
       Power : string; Overshoot : string; Counterfactual : string }
 
 type CostLightRow =
@@ -75,10 +75,9 @@ type CostVM =
       Region : RegionCost option }
 
 type SuggestRow =
-    { Index : int
-      Kind : string
+    { Kind : string
       Text : string
-      Gain : string; Coverage : string; CoverageShare : float
+      Gain : string; Coverage : string
       AddedPower : string; PerWatt : string; SideEffect : string }
 
 type SuggestVM = { Note : string; List1 : SuggestRow[]; List2 : SuggestRow[] }
@@ -171,8 +170,7 @@ module Panels =
 
     let private emptyExplain : ExplainVM =
         { HasRegion = false; FromProbe = false; Header = [||]
-          Tgt = 0.0; E = 0.0; Deficit = 0.0; Fulfilment = 1.0
-          Cause = 0; CauseName = causeName 0; CauseColor = causeColor 0
+          Tgt = 0.0; CauseCode = "MET"; CauseText = "Target met"; CauseColor = causeColor 0
           Sentence = "No target texel has a deficit. Use the probe tool to inspect a region."
           Direct = 0.0; Indirect = 0.0; Headroom = 0.0; Blocked = 0.0
           Lights = [||]; LightBarMax = 1.0; Occluders = None; OccluderBarMax = 1.0
@@ -191,12 +189,10 @@ module Panels =
             let rest = Array.skip top.Length order
             let lightRow (j : int) : ExplainLightRow =
                 let x = s.Lights.[j]
-                let struct (mx, my) = Layout.mountPos s.Mount x.Mount
-                let dist = sqrt ((mx - rs.Centroid.X) * (mx - rs.Centroid.X) + (my - rs.Centroid.Y) * (my - rs.Centroid.Y))
                 { LightId = x.Id; Label = x.Id; TypeKey = x.Type; Dim = sprintf "%.0f %%" (x.D * 100.0)
                   Direct = x.D * adirR.[j]; Indirect = x.D * aindR.[j]; Blocked = x.D * blkR.[j]
                   Headroom = (1.0 - x.D) * (adirR.[j] + aindR.[j])
-                  Distance = sprintf "%.1f m" dist }
+                  Distance = sprintf "%.1f m" (Layout.mountDist s.Mount x.Mount rs.Centroid.X rs.Centroid.Y) }
             let rows = top |> Array.map lightRow
             let rows =
                 if rest.Length = 0 then rows
@@ -269,8 +265,10 @@ module Panels =
                    yield "Illuminance", Fmt.lx rs.E
                    yield "Deficit", Fmt.lx rs.Deficit
                    yield "Fulfilment", Fmt.pct rs.Fulfilment |]
-              Tgt = rs.Tgt; E = rs.E; Deficit = rs.Deficit; Fulfilment = rs.Fulfilment
-              Cause = rs.Cause; CauseName = causeName rs.Cause; CauseColor = causeColor rs.Cause
+              Tgt = rs.Tgt
+              CauseCode = (if rs.Cause <= 0 then "MET" else Catalog.causeNames.[rs.Cause - 1])
+              CauseText = (if rs.Cause <= 0 then "Target met" else Catalog.causeLabels.[rs.Cause - 1])
+              CauseColor = causeColor rs.Cause
               Sentence = sentence rs
               Direct = rs.Edir; Indirect = rs.Eind; Headroom = rs.Gdim; Blocked = rs.Gocc
               Lights = rows; LightBarMax = barMax
@@ -289,11 +287,11 @@ module Panels =
         let zones =
             f.Zones |> Array.map (fun z ->
                 let zone = s.Zones.[z.Zone]
-                { ZoneId = zone.Id; Name = zone.Name; Color = zone.Color
+                { Name = zone.Name; Color = zone.Color
                   Area = sprintf "%.1f m²" z.Area
                   Target = Fmt.lx z.Target; Mean = Fmt.lx z.Mean; Min = Fmt.lx z.Min
                   Uniformity = sprintf "%.2f" z.Uniformity
-                  Fulfilled = Fmt.pct z.Fulfilled; FulfilledShare = z.Fulfilled
+                  Fulfilled = Fmt.pct z.Fulfilled
                   Power = pw z.Power; Overshoot = pw z.Overshoot
                   Counterfactual =
                     (match zoneCosts |> Option.bind (Map.tryFind zone.Id) with
@@ -343,17 +341,15 @@ module Panels =
             (Fmt.power unit r.PowerBefore) (Fmt.power unit r.PowerAfter)
             (Fmt.pct r.FulfilmentBefore) (Fmt.pct r.FulfilmentAfter) r.Unreachable
 
-    let private suggestRow (unit : PowerUnit) (index : int) (g : Suggestion) : SuggestRow =
+    let private suggestRow (unit : PowerUnit) (g : Suggestion) : SuggestRow =
         let list1 = match g.Kind with Raise | Add | Move | RemoveBox -> true | _ -> false
-        { Index = index
-          Kind = Suggest.kindName g.Kind
+        { Kind = Suggest.kindName g.Kind
           Text = g.Text
           Gain =
             (match g.GainMax with
              | Some mx when sprintf "%.0f" mx <> sprintf "%.0f" g.Gain -> sprintf "+%.0f to +%.0f lx" g.Gain mx
              | _ -> if list1 then sprintf "+%.0f lx" g.Gain else "")
           Coverage = (if list1 then Fmt.pct g.Coverage else "")
-          CoverageShare = g.Coverage
           AddedPower = (if list1 then (if g.AddedPower > 0.0 then "+" + Fmt.power unit g.AddedPower else "none") else "")
           PerWatt = (if list1 && g.AddedPower > 0.0 then sprintf "%.1f lx/W" (g.Gain / g.AddedPower) else "")
           SideEffect =
@@ -372,8 +368,8 @@ module Panels =
             | Some _, Some [||] -> "No edit with a predicted gain of at least 5 % of the deficit was found."
             | _ -> ""
         { Note = note
-          List1 = list1 |> Option.defaultValue [||] |> Array.mapi (suggestRow s.View.Unit)
-          List2 = list2 |> Array.mapi (suggestRow s.View.Unit) }
+          List1 = list1 |> Option.defaultValue [||] |> Array.map (suggestRow s.View.Unit)
+          List2 = list2 |> Array.map (suggestRow s.View.Unit) }
 
     let summary (s : SceneState) (f : Fields) : ScenarioSummary =
         { Power = f.PTotal

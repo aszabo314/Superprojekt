@@ -4,7 +4,6 @@ open System.Threading.Tasks
 
 module Bounce =
 
-    // Patch direct illuminance D_p of one light.
     let patchDirect (l : Layout) (adir : float32[]) : float[] =
         let d = Array.zeroCreate<float> l.NP
         for i in 0 .. l.N - 1 do

@@ -31,7 +31,6 @@ module Emission =
 
     let intensity (t : LightType) (gamma : float) = scale t * tableAt t.Table gamma
 
-    // Rated flux recovered by numeric integration with `steps` steps (T1).
     let integratedFlux (t : LightType) (steps : int) =
         integrate steps (fun g -> float t.Offsets.Length * intensity t g)
 
@@ -62,8 +61,9 @@ module Fmt =
 
     let num (x : float) =
         let a = abs x
-        if a >= 100.0 then sprintf "%.0f" x
-        elif a >= 10.0 then sprintf "%.1f" x
+        // thresholds at the rounding boundary, so that 99.96 prints "100" and not "100.0"
+        if a >= 99.95 then sprintf "%.0f" x
+        elif a >= 9.995 then sprintf "%.1f" x
         else sprintf "%.2f" x
 
     let power (unit : PowerUnit) (watt : float) =

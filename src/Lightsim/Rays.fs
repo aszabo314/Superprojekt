@@ -12,6 +12,21 @@ type RayData =
 
 module Rays =
 
+    // One slab of the segment p → p + d against [lo, hi]; narrows [t0, t1].
+    let inline private clip (lo : float) (hi : float) (p : float) (d : float) (t0 : byref<float>) (t1 : byref<float>) : bool =
+        if abs d < 1e-12 then p >= lo && p <= hi
+        else
+            let inv = 1.0 / d
+            let ta = (lo - p) * inv
+            let tb = (hi - p) * inv
+            if ta < tb then
+                (if ta > t0 then t0 <- ta)
+                (if tb < t1 then t1 <- tb)
+            else
+                (if tb > t0 then t0 <- tb)
+                (if ta < t1 then t1 <- ta)
+            true
+
     // Slab test of the segment p → p + d (t in [0, 1]) against box k; a box
     // counts when the overlap interval is longer than 1e-9.
     let segmentHitsBox (bmin : float[]) (bmax : float[]) (k : int)
@@ -19,47 +34,11 @@ module Rays =
                        (dx : float) (dy : float) (dz : float) : bool =
         let mutable t0 = 0.0
         let mutable t1 = 1.0
-        let mutable ok = true
         let b = 3 * k
-        if abs dx < 1e-12 then
-            if px < bmin.[b] || px > bmax.[b] then ok <- false
-        else
-            let inv = 1.0 / dx
-            let ta = (bmin.[b] - px) * inv
-            let tb = (bmax.[b] - px) * inv
-            if ta < tb then
-                (if ta > t0 then t0 <- ta)
-                (if tb < t1 then t1 <- tb)
-            else
-                (if tb > t0 then t0 <- tb)
-                (if ta < t1 then t1 <- ta)
-        if ok then
-            if abs dy < 1e-12 then
-                if py < bmin.[b + 1] || py > bmax.[b + 1] then ok <- false
-            else
-                let inv = 1.0 / dy
-                let ta = (bmin.[b + 1] - py) * inv
-                let tb = (bmax.[b + 1] - py) * inv
-                if ta < tb then
-                    (if ta > t0 then t0 <- ta)
-                    (if tb < t1 then t1 <- tb)
-                else
-                    (if tb > t0 then t0 <- tb)
-                    (if ta < t1 then t1 <- ta)
-        if ok then
-            if abs dz < 1e-12 then
-                if pz < bmin.[b + 2] || pz > bmax.[b + 2] then ok <- false
-            else
-                let inv = 1.0 / dz
-                let ta = (bmin.[b + 2] - pz) * inv
-                let tb = (bmax.[b + 2] - pz) * inv
-                if ta < tb then
-                    (if ta > t0 then t0 <- ta)
-                    (if tb < t1 then t1 <- tb)
-                else
-                    (if tb > t0 then t0 <- tb)
-                    (if ta < t1 then t1 <- ta)
-        ok && t1 - t0 > 1e-9
+        clip bmin.[b] bmax.[b] px dx &t0 &t1
+        && clip bmin.[b + 1] bmax.[b + 1] py dy &t0 &t1
+        && clip bmin.[b + 2] bmax.[b + 2] pz dz &t0 &t1
+        && t1 - t0 > 1e-9
 
     // All boxes are tested, no early exit: the set feeds the attribution.
     let occluders (l : Layout) (px : float) (py : float) (pz : float)

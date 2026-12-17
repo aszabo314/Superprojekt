@@ -245,23 +245,6 @@ module GuiPanels =
 
     let private lx (x : float) = sprintf "%.0f" x
 
-    // The smoke test compares these codes.
-    let private causeCode (cause : int) =
-        match cause with
-        | 1 -> "DIM"
-        | 2 -> "OCC"
-        | 3 -> "DIM_OCC"
-        | 4 -> "COVERAGE"
-        | _ -> "MET"
-
-    let private causeText (cause : int) =
-        match cause with
-        | 1 -> "Dimming"
-        | 2 -> "Occlusion"
-        | 3 -> "Dimming and occlusion"
-        | 4 -> "Coverage"
-        | _ -> "Target met"
-
     let private explain (env : Env<Message>) (model : AdaptiveModel) =
         let vm = model.ExplainVM
         let get (f : ExplainVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
@@ -366,9 +349,9 @@ module GuiPanels =
                     Attribute("id", "explain-cause")
                     Class "ex-cause"
                     get (fun v -> Some (Style [Background v.CauseColor])) None
-                    get (fun v -> causeCode v.Cause) ""
+                    get (fun v -> v.CauseCode) ""
                 }
-                span { Class "ex-cause-name"; get (fun v -> causeText v.Cause) "" }
+                span { Class "ex-cause-name"; get (fun v -> v.CauseText) "" }
                 span { Class "ex-scope"; get (fun v -> if v.FromProbe then "probe region" else "all texels with a deficit") "" }
             }
             div { Class "ex-sentence"; get (fun v -> v.Sentence) "" }

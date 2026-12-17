@@ -31,9 +31,6 @@ module Sim =
     let indirectRho (geo : GeoData) (rho : float[]) (ld : LightData) : float32[] =
         Bounce.upsample geo.Layout (Bounce.gather geo.Layout geo.F rho ld.D)
 
-    let indirect (geo : GeoData) (s : SceneState) (ld : LightData) : float32[] =
-        indirectRho geo (Bounce.patchRho s geo.Layout) ld
-
     let columns (geo : GeoData) (rho : float[]) (ld : LightData) : Columns =
         { Adir = ld.Rays.Adir; Aind = indirectRho geo rho ld; Blk = ld.Rays.Blk }
 
@@ -56,6 +53,7 @@ module Sim =
 
     let private num (x : float) = x.ToString("R", Globalization.CultureInfo.InvariantCulture)
 
+    // The box ids are part of the key: a layout names its faces by them.
     let geometryKey (s : SceneState) : string =
         let sb = StringBuilder()
         let add (x : float) = sb.Append(num x).Append(';') |> ignore
@@ -65,7 +63,7 @@ module Sim =
         sb.Append(s.Mount.Nx).Append(';').Append(s.Mount.Ny).Append('|') |> ignore
         for b in s.Boxes do
             add b.X0; add b.Y0; add b.Size.X; add b.Size.Y; add b.Size.Z
-            sb.Append(b.Kind).Append('|') |> ignore
+            sb.Append(b.Kind).Append(';').Append(b.Id).Append('|') |> ignore
         let hash = Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))
         Convert.ToHexString hash
 

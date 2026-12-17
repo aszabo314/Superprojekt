@@ -64,8 +64,12 @@ module Display =
     let validLegend (lg : Legend) =
         Array.exists (fun (n, _) -> n = lg.Colormap) Catalog.colormaps
         && (match lg.Kind with
-            | Continuous -> lg.Max > lg.Min && (not lg.Log || lg.Max > max 1.0 lg.Min)
-            | Banded -> lg.Breakpoints.Length >= 2 && lg.Breakpoints |> Array.pairwise |> Array.forall (fun (a, b) -> b > a))
+            | Continuous ->
+                System.Double.IsFinite lg.Min && System.Double.IsFinite lg.Max
+                && lg.Max > lg.Min && (not lg.Log || lg.Max > max 1.0 lg.Min)
+            | Banded ->
+                lg.Breakpoints.Length >= 2 && Array.forall System.Double.IsFinite lg.Breakpoints
+                && lg.Breakpoints |> Array.pairwise |> Array.forall (fun (a, b) -> b > a))
 
     // Stores the legend of a mode; a legend equal to the default is not stored.
     let withLegend (mode : int) (lg : Legend) (s : SceneState) : Result<SceneState, string> =
@@ -115,6 +119,9 @@ module Display =
 
     let private unitPerArea (u : PowerUnit) = Emission.unitLabel u + "/m²"
 
+    // The legends of the cost modes are stored in W/m² and shown in the unit of the view.
+    let legendFactor (v : ViewSettings) = if v.Mode = 4 || v.Mode = 5 then Emission.convert v.Unit 1.0 else 1.0
+
     let legendInfo (s : SceneState) : LegendInfo =
         let mode = s.View.Mode
         let title = modeNames.[mode]
@@ -125,14 +132,14 @@ module Display =
                 Classes =
                     Array.append
                         [| "No deficit", Catalog.causeNoDeficitColor |]
-                        (Array.zip [| "Dimming"; "Occlusion"; "Dimming + occlusion"; "Coverage" |] Catalog.causeColors) }
+                        (Array.zip Catalog.causeLabels Catalog.causeColors) }
         | 9 -> { none with Classes = Array.zip [| "Unmet"; "Binding"; "Slack" |] Catalog.statusColors }
         | _ ->
             match legendOf s mode with
             | None -> none
             | Some lg ->
                 let perArea = mode = 4 || mode = 5
-                let factor = if perArea then Emission.convert s.View.Unit 1.0 else 1.0
+                let factor = legendFactor s.View
                 let label (x : float) =
                     let v = x * factor
                     if abs v >= 100.0 || v = System.Math.Round v then sprintf "%.0f" v
@@ -348,16 +355,4 @@ module Display =
                 for i in face.Offset .. face.Offset + nu * nv - 1 do
                     let own = pack rgb.[3 * i] rgb.[3 * i + 1] rgb.[3 * i + 2]
                     out.[4 * i] <- own; out.[4 * i + 1] <- own; out.[4 * i + 2] <- own; out.[4 * i + 3] <- own
-        out
-
-    // RGBA bytes per vertex, 4 vertices per texel.
-    let colors (inp : DisplayInput) : byte[] =
-        let p = packed inp
-        let out = Array.zeroCreate<byte> (4 * p.Length)
-        for v in 0 .. p.Length - 1 do
-            let x = int p.[v]
-            out.[4 * v] <- byte (x &&& 255)
-            out.[4 * v + 1] <- byte ((x >>> 8) &&& 255)
-            out.[4 * v + 2] <- byte ((x >>> 16) &&& 255)
-            out.[4 * v + 3] <- 255uy
         out

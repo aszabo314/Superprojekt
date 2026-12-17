@@ -24,10 +24,6 @@ type Suggestion =
       SideEffect : int option
       Text : string }
 
-type PreviewResult =
-    { State : SceneState; Sim : FullSim; Fields : Fields
-      Predicted : float; Simulated : float }
-
 module Suggest =
 
     let kindName (k : SuggestionKind) =
@@ -79,9 +75,7 @@ module Suggest =
             let adirR, aindR, _ = Region.lightMeans l sim.Cols texels
             let aR j = adirR.[j] + aindR.[j]
             let rad = 2.0 * s.Room.Size.Z
-            let hdist (m : int) =
-                let struct (x, y) = Layout.mountPos s.Mount m
-                sqrt ((x - rs.Centroid.X) * (x - rs.Centroid.X) + (y - rs.Centroid.Y) * (y - rs.Centroid.Y))
+            let hdist (m : int) = Layout.mountDist s.Mount m rs.Centroid.X rs.Centroid.Y
             let mounts =
                 [| for m in 0 .. Layout.mountCount s.Mount - 1 do
                     if Edit.mountFree s None m && hdist m <= rad then yield m |]
@@ -186,7 +180,6 @@ module Suggest =
                     { g with SideEffect = Some fall }
                 | _ -> g)
 
-    // List 2: edits that reduce cost.
     let list2 (s : SceneState) (f : Fields) : Suggestion[] =
         let removable =
             [| for j in 0 .. s.Lights.Length - 1 do
@@ -217,16 +210,11 @@ module Suggest =
         | RemoveLight, Some id, _, _, _ -> Edit.deleteLight id s
         | _ -> Error "This suggestion cannot be applied directly."
 
-    // Applies `edit` to a copy, simulates it in full and measures the gain of
+    // Applies `edit` to a copy, simulates it in full and returns the gain of
     // E on the texels of the region.
-    let preview (before : FullSim) (fBefore : Fields) (texels : int[]) (predicted : float)
-                (edit : SceneState -> Result<SceneState, string>) : Result<PreviewResult, string> =
-        match edit before.Scene with
-        | Error e -> Error e
-        | Ok state ->
+    let simulatedGain (before : FullSim) (fBefore : Fields) (texels : int[])
+                      (edit : SceneState -> Result<SceneState, string>) : Result<float, string> =
+        edit before.Scene |> Result.map (fun state ->
             let sim = Sim.buildAll state
-            let fields = Fields.computeFull sim state
             let after = Region.remap before.Geo.Layout texels sim.Geo.Layout
-            let eBefore = Region.meanOf before.Geo.Layout texels fBefore.E
-            let eAfter = Region.meanOf sim.Geo.Layout after fields.E
-            Ok { State = state; Sim = sim; Fields = fields; Predicted = predicted; Simulated = eAfter - eBefore }
+            Region.meanOf sim.Geo.Layout after (Fields.computeFull sim state).E - Region.meanOf before.Geo.Layout texels fBefore.E)

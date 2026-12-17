@@ -200,10 +200,44 @@ module Json =
           Breakpoints = (match tryProp e "breakpoints" with Some b -> floats b | None -> [||])
           Colormap = str e "colormap" "SEQ" }
 
+    let private bad (msg : string) = raise (System.FormatException msg)
+
+    let private checkVersion (e : JsonElement) =
+        let version = int' e "version" 0
+        if version <> 1 then bad (sprintf "Unsupported file version %d." version)
+
+    [<Literal>]
+    let private MAX_TEXELS = 500000.0
+
+    // What `Edit.fs` guarantees for every state it produces. A state that
+    // breaks one of these would crash the simulation or exhaust the memory.
+    let private validate (s : SceneState) =
+        let positive (x : float) = x > 0.0 && x < infinity
+        let unique (ids : string[]) = (Array.distinct ids).Length = ids.Length
+        let r = s.Room.Size
+        if not (positive r.X && positive r.Y && positive r.Z) then bad "The room size must be positive."
+        if not (positive s.Texel.Room && positive s.Texel.Furniture) then bad "The texel sizes must be positive."
+        if s.Boxes.Length > MAX_OCCLUDERS then bad (sprintf "More than %d boxes." MAX_OCCLUDERS)
+        for b in s.Boxes do
+            if not (positive b.Size.X && positive b.Size.Y && positive b.Size.Z && System.Double.IsFinite b.X0 && System.Double.IsFinite b.Y0) then
+                bad (sprintf "Box %s has no valid position and size." b.Id)
+        let area (v : V3) = 2.0 * (v.X * v.Y + v.X * v.Z + v.Y * v.Z)
+        let texels =
+            area r / (s.Texel.Room * s.Texel.Room)
+            + (s.Boxes |> Array.sumBy (fun b -> area b.Size)) / (s.Texel.Furniture * s.Texel.Furniture)
+        if not (texels <= MAX_TEXELS) then bad "The texel grid is too fine for this room."
+        if s.Mount.Nx < 1 || s.Mount.Ny < 1 then bad "The mounting grid is empty."
+        for l in s.Lights do
+            if l.Mount < 0 || l.Mount >= Layout.mountCount s.Mount then bad (sprintf "Light %s has no mounting point." l.Id)
+            if not (l.D >= 0.0 && l.D <= 1.0) then bad (sprintf "Light %s has no valid dimming level." l.Id)
+        for z in s.Zones do
+            if not (positive z.Target) then bad (sprintf "Zone %s has no valid target." z.Id)
+        if not (unique (s.Lights |> Array.map (fun l -> l.Id)) && unique (s.Boxes |> Array.map (fun b -> b.Id)) && unique (s.Zones |> Array.map (fun z -> z.Id))) then
+            bad "Two lights, boxes or zones share an id."
+
     // Throws on a malformed document; `stateOfJson` wraps it.
     let readState (e : JsonElement) : SceneState =
-        let version = int' e "version" 0
-        if version <> 1 then raise (System.FormatException (sprintf "Unsupported file version %d." version))
+        checkVersion e
         let room = e.GetProperty "room"
         let refl = room.GetProperty "reflectance"
         let texel = e.GetProperty "texel"
@@ -234,17 +268,15 @@ module Json =
         let size = readV3 (room.GetProperty "size")
         let view =
             match tryProp e "view" with
-            | None -> raise (System.FormatException "The file has no view settings.")
+            | None -> bad "The file has no view settings."
             | Some v ->
-                let cam =
-                    match tryProp v "camera" with
-                    | Some c -> { F = readV3 (c.GetProperty "f"); Az = num c "az" -60.0; El = num c "el" 40.0; Dist = num c "dist" 20.0 }
-                    | None -> Layout.defaultCamera size
+                let c = v.GetProperty "camera"
                 let legends =
                     match tryProp v "legends" with
                     | Some o ->
                         o.EnumerateObject()
                         |> Seq.choose (fun p -> parseMode p.Name |> Option.map (fun m -> m, readLegend p.Value))
+                        |> Seq.filter (fun (_, lg) -> Display.validLegend lg)
                         |> Map.ofSeq
                     | None -> Map.empty
                 { Mode = parseMode (str v "mode" "V0") |> Option.defaultValue 0
@@ -256,11 +288,8 @@ module Json =
                   BrushRadius = num v "brushRadius" 0.5
                   ProbeRadius = num v "probeRadius" 0.75
                   Legends = legends
-                  Camera = cam }
-        let counters =
-            match tryProp e "counters" with
-            | Some c -> { Light = int' c "light" 1; Box = int' c "box" 1; Zone = int' c "zone" 1 }
-            | None -> { Light = lights.Length + 1; Box = boxes.Length + 1; Zone = zones.Length + 1 }
+                  Camera = { F = readV3 (c.GetProperty "f"); Az = num c "az" -60.0; El = num c "el" 40.0; Dist = num c "dist" 20.0 } }
+        let counters = e.GetProperty "counters"
         let s =
             { Version = 1
               Name = str e "name" "Scene"
@@ -271,8 +300,10 @@ module Json =
                         Nx = int' mount "nx" 0; Ny = int' mount "ny" 0 }
               Lights = lights; Boxes = boxes; Zones = zones
               RoomPaint = [||]
-              Counters = counters
+              Counters = { Light = counters.GetProperty("light").GetInt32(); Box = counters.GetProperty("box").GetInt32()
+                           Zone = counters.GetProperty("zone").GetInt32() }
               View = view }
+        validate s
         let paint = Layout.emptyRoomPaint s
         match tryProp e "roomPaint" with
         | Some o ->
@@ -326,25 +357,24 @@ module Json =
             w.WriteEndArray()
         w.WriteEndObject()
 
-    // Throws FormatException on anything that is not a region.
     let readRegion (e : JsonElement) : Region =
         let text (name : string) =
             match tryProp e name with
             | Some v when v.ValueKind = JsonValueKind.String -> v.GetString()
-            | _ -> raise (System.FormatException (sprintf "The region has no field \"%s\"." name))
+            | _ -> bad (sprintf "The region has no field \"%s\"." name)
         match (if e.ValueKind = JsonValueKind.Object then str e "kind" "" else "") with
         | "disc" ->
             match tryProp e "center", tryProp e "radius" with
             | Some c, Some r when c.ValueKind = JsonValueKind.Array && c.GetArrayLength() = 3 && r.ValueKind = JsonValueKind.Number ->
                 Disc (text "face", readV3 c, r.GetDouble())
-            | _ -> raise (System.FormatException "A disc region needs a center [x, y, z] and a radius.")
+            | _ -> bad "A disc region needs a center [x, y, z] and a radius."
         | "zone" -> ZoneRegion (text "zone")
         | "deficit" -> Deficit
         | "faces" ->
             match tryProp e "faces" with
             | Some a when a.ValueKind = JsonValueKind.Array -> Faces [| for k in a.EnumerateArray() -> k.GetString() |]
-            | _ -> raise (System.FormatException "A faces region needs the list of face keys.")
-        | other -> raise (System.FormatException (sprintf "Unknown region kind \"%s\"." other))
+            | _ -> bad "A faces region needs the list of face keys."
+        | other -> bad (sprintf "Unknown region kind \"%s\"." other)
 
     let writeOccluders (w : Utf8JsonWriter) (name : string) (shares : OccluderShare[]) =
         w.WriteStartArray name
@@ -394,7 +424,7 @@ module Json =
         else
             Some [| for o in e.EnumerateArray() ->
                     let name = o.GetProperty("kind").GetString()
-                    { Kind = (match Suggest.parseKind name with Some k -> k | None -> raise (System.FormatException (sprintf "Unknown suggestion kind \"%s\"." name)))
+                    { Kind = (match Suggest.parseKind name with Some k -> k | None -> bad (sprintf "Unknown suggestion kind \"%s\"." name))
                       Light = tryProp o "light" |> Option.map (fun v -> v.GetString())
                       Type = tryProp o "type" |> Option.map (fun v -> v.GetString())
                       Mount = tryProp o "mount" |> Option.map (fun v -> v.GetInt32())
@@ -469,8 +499,7 @@ module Json =
 
     let fileOfJson (json : string) : Result<ScenarioFile, string> =
         parse json (fun e ->
-            let version = int' e "version" 0
-            if version <> 1 then raise (System.FormatException (sprintf "Unsupported file version %d." version))
+            checkVersion e
             { Current = readState (e.GetProperty "current")
               Scenarios =
                 [| for sc in (e.GetProperty "scenarios").EnumerateArray() ->

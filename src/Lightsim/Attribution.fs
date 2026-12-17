@@ -1,28 +1,23 @@
 namespace Lightsim
 
-// Per light j and box k, index j·nb + k, in lx (area-weighted mean over the
-// region, weighted with the dimming levels).
-type AttributionData =
-    { Boxes : int
-      ShapJK : float[]; SoleJK : float[]; JointJK : float[]
-      Shap : float[]; Sole : float[]; Joint : float[] }
+// Per box, in lx: area-weighted mean over the region, weighted with the
+// dimming levels.
+type AttributionData = { Shap : float[]; Sole : float[]; Joint : float[] }
 
 module Attribution =
 
     let region (l : Layout) (lights : LightData[]) (d : float[]) (texels : int[]) : AttributionData =
         let nb = l.BoxMin.Length / 3
-        let nl = lights.Length
-        let shap = Array.zeroCreate<float> (nl * nb)
-        let sole = Array.zeroCreate<float> (nl * nb)
-        let joint = Array.zeroCreate<float> (nl * nb)
+        let shap = Array.zeroCreate<float> nb
+        let sole = Array.zeroCreate<float> nb
+        let joint = Array.zeroCreate<float> nb
         let area = texels |> Array.sumBy (fun i -> l.Area.[i])
         if area > 0.0 && nb > 0 then
-            for j in 0 .. nl - 1 do
+            for j in 0 .. lights.Length - 1 do
                 let dj = d.[j]
                 if dj > 0.0 then
                     let rays = lights.[j].Rays
                     let ns = rays.Ns
-                    let row = j * nb
                     for i in texels do
                         let scale = l.Area.[i] * dj / area
                         for si in 0 .. ns - 1 do
@@ -35,19 +30,13 @@ module Attribution =
                                 while rest <> 0UL do
                                     let k = System.Numerics.BitOperations.TrailingZeroCount rest
                                     rest <- rest &&& (rest - 1UL)
-                                    shap.[row + k] <- shap.[row + k] + part
-                                    joint.[row + k] <- joint.[row + k] + w
-                                    if count = 1 then sole.[row + k] <- sole.[row + k] + w
-        let total (a : float[]) =
-            Array.init nb (fun k ->
-                let mutable acc = 0.0
-                for j in 0 .. nl - 1 do acc <- acc + a.[j * nb + k]
-                acc)
-        { Boxes = nb; ShapJK = shap; SoleJK = sole; JointJK = joint
-          Shap = total shap; Sole = total sole; Joint = total joint }
+                                    shap.[k] <- shap.[k] + part
+                                    joint.[k] <- joint.[k] + w
+                                    if count = 1 then sole.[k] <- sole.[k] + w
+        { Shap = shap; Sole = sole; Joint = joint }
 
     let shares (s : SceneState) (a : AttributionData) : OccluderShare[] =
-        [| for k in 0 .. a.Boxes - 1 do
+        [| for k in 0 .. a.Joint.Length - 1 do
             if a.Joint.[k] > 0.0 then
                 yield { Id = s.Boxes.[k].Id; Shap = a.Shap.[k]; Sole = a.Sole.[k]; Joint = a.Joint.[k] } |]
 

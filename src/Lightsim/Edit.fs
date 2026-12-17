@@ -24,11 +24,10 @@ module History =
 // text shown to the user.
 module Edit =
 
-    let private clamp (lo : float) (hi : float) (x : float) = if x < lo then lo elif x > hi then hi else x
+    // NaN becomes `lo`: a typed "NaN" parses as a number.
+    let private clamp (lo : float) (hi : float) (x : float) = if not (x >= lo) then lo elif x > hi then hi else x
 
     let private tol = 1e-9
-
-    // ── Lights ──────────────────────────────────────────────────────────
 
     let tryLight (s : SceneState) (id : string) = s.Lights |> Array.tryFind (fun l -> l.Id = id)
 
@@ -94,14 +93,12 @@ module Edit =
 
     // New dimming levels by light id (optimizer result); locked lights keep theirs.
     let setDimmings (levels : Map<string, float>) (s : SceneState) : Result<SceneState, string> =
-        Ok { s with
-                Lights =
-                    s.Lights |> Array.map (fun l ->
-                        match Map.tryFind l.Id levels with
-                        | Some d when not l.Locked -> { l with D = clamp 0.0 1.0 d }
-                        | _ -> l) }
-
-    // ── Boxes ───────────────────────────────────────────────────────────
+        let lights =
+            s.Lights |> Array.map (fun l ->
+                match Map.tryFind l.Id levels with
+                | Some d when not l.Locked -> { l with D = clamp 0.0 1.0 d }
+                | _ -> l)
+        if lights = s.Lights then Ok s else Ok { s with Lights = lights }
 
     let tryBox (s : SceneState) (id : string) = s.Boxes |> Array.tryFind (fun b -> b.Id = id)
 
@@ -115,16 +112,16 @@ module Edit =
         x0 < b.X0 + b.Size.X - tol && b.X0 < x0 + size.X - tol
         && y0 < b.Y0 + b.Size.Y - tol && b.Y0 < y0 + size.Y - tol
 
-    // Inside the room and clear of every box except `ignoreId`.
     let boxFits (s : SceneState) (ignoreId : string option) (x0 : float) (y0 : float) (size : V3) =
         insideRoom s x0 y0 size
         && not (s.Boxes |> Array.exists (fun b -> Some b.Id <> ignoreId && overlaps b x0 y0 size))
 
+    let private snapFurn (v : float) = System.Math.Round(v / SNAP_FURN, System.MidpointRounding.AwayFromZero) * SNAP_FURN
+
     // Candidate minimum corner: rounded to SNAP_FURN, then clamped into the room.
     let snapBox (s : SceneState) (size : V3) (x : float) (y : float) : struct (float * float) =
-        let snap (v : float) = System.Math.Round(v / SNAP_FURN, System.MidpointRounding.AwayFromZero) * SNAP_FURN
-        struct (clamp 0.0 (max 0.0 (s.Room.Size.X - size.X)) (snap x),
-                clamp 0.0 (max 0.0 (s.Room.Size.Y - size.Y)) (snap y))
+        struct (clamp 0.0 (max 0.0 (s.Room.Size.X - size.X)) (snapFurn x),
+                clamp 0.0 (max 0.0 (s.Room.Size.Y - size.Y)) (snapFurn y))
 
     let private coversUsedMount (s : SceneState) (x0 : float) (y0 : float) (size : V3) =
         s.Lights |> Array.exists (fun l ->
@@ -167,8 +164,7 @@ module Edit =
         let cx = b.X0 + b.Size.X * 0.5
         let cy = b.Y0 + b.Size.Y * 0.5
         let size = V3.mk b.Size.Y b.Size.X b.Size.Z
-        let snap (v : float) = System.Math.Round(v / SNAP_FURN, System.MidpointRounding.AwayFromZero) * SNAP_FURN
-        struct (snap (cx - size.X * 0.5), snap (cy - size.Y * 0.5), size)
+        struct (snapFurn (cx - size.X * 0.5), snapFurn (cy - size.Y * 0.5), size)
 
     let rotateBox (id : string) (s : SceneState) : Result<SceneState, string> =
         updateBox s id (fun b ->
@@ -176,7 +172,10 @@ module Edit =
             else
                 let struct (x0, y0, size) = rotatedBox b
                 if not (boxFits s (Some id) x0 y0 size) then Error "The rotated box does not fit here."
-                else Ok { b with X0 = x0; Y0 = y0; Size = size })
+                else
+                    // the side faces turn with the box (counter-clockwise seen from above)
+                    let z = b.FaceZones
+                    Ok { b with X0 = x0; Y0 = y0; Size = size; FaceZones = [| z.[0]; z.[4]; z.[3]; z.[1]; z.[2] |] })
 
     let deleteBox (id : string) (s : SceneState) : Result<SceneState, string> =
         match tryBox s id with
@@ -184,17 +183,20 @@ module Edit =
         | Some b when not b.Movable -> Error "This box is fixed."
         | Some _ -> Ok { s with Boxes = s.Boxes |> Array.filter (fun b -> b.Id <> id) }
 
-    // ── Zones and paint ─────────────────────────────────────────────────
-
     let zoneIndex (s : SceneState) (id : string) =
         match s.Zones |> Array.tryFindIndex (fun z -> z.Id = id) with
         | Some i -> i
         | None -> -1
 
+    let private zoneError (name : string) (target : float) =
+        if not (target > 0.0 && target < infinity) then Some "The target must be greater than 0 lx."
+        elif System.String.IsNullOrWhiteSpace name then Some "The zone needs a name."
+        else None
+
     let addZone (name : string) (target : float) (s : SceneState) : Result<SceneState, string> =
-        if not (target > 0.0) then Error "The target must be greater than 0 lx."
-        elif System.String.IsNullOrWhiteSpace name then Error "The zone needs a name."
-        else
+        match zoneError name target with
+        | Some e -> Error e
+        | None ->
             let color = Catalog.zoneColors.[((s.Counters.Zone - 1) % Catalog.zoneColors.Length + Catalog.zoneColors.Length) % Catalog.zoneColors.Length]
             let z = { Id = sprintf "Z%d" s.Counters.Zone; Name = name.Trim(); Target = target; Color = color }
             Ok { s with Zones = Array.append s.Zones [| z |]
@@ -202,10 +204,10 @@ module Edit =
 
     let editZone (id : string) (name : string) (target : float) (s : SceneState) : Result<SceneState, string> =
         let i = zoneIndex s id
-        if i < 0 then Error "No such zone."
-        elif not (target > 0.0) then Error "The target must be greater than 0 lx."
-        elif System.String.IsNullOrWhiteSpace name then Error "The zone needs a name."
-        else
+        match zoneError name target with
+        | _ when i < 0 -> Error "No such zone."
+        | Some e -> Error e
+        | None ->
             let z' = { s.Zones.[i] with Name = name.Trim(); Target = target }
             if z' = s.Zones.[i] then Ok s
             else Ok { s with Zones = s.Zones |> Array.mapi (fun k z -> if k = i then z' else z) }
@@ -261,8 +263,6 @@ module Edit =
             updateBox s boxId (fun b ->
                 if b.FaceZones.[slot] = zone then Ok b
                 else Ok { b with FaceZones = b.FaceZones |> Array.mapi (fun k z -> if k = slot then zone else z) })
-
-    // ── Room and view ───────────────────────────────────────────────────
 
     let setReflectance (r : Reflectance) (s : SceneState) : Result<SceneState, string> =
         let r' = { Ceiling = clamp 0.05 0.90 r.Ceiling; Walls = clamp 0.05 0.90 r.Walls; Floor = clamp 0.05 0.90 r.Floor }

@@ -1,7 +1,5 @@
 namespace Lightsim
 
-type Illum = { Edir : float[]; Eind : float[]; E : float[] }
-
 // Sums over the lights at d = 1; they change only with the columns.
 type ColStats =
     { ASum : float[]       // per texel: sum over j of Adir + Aind
@@ -28,7 +26,7 @@ type Fields =
       Cause : int[]          // -1 no target, 0 no deficit, 1 DIM, 2 OCC, 3 DIM_OCC, 4 COVERAGE
       Status : int[]         // -1 no target, 0 UNMET, 1 BINDING, 2 SLACK
       C : float[]            // cost density W/m²
-      Need : float[]; Over : float[]; Off : float[]
+      Over : float[]; Off : float[]
       P : float[]            // W per light
       PTotal : float; PNeed : float; POver : float; POff : float
       BySurface : float[]    // W on floor, walls, ceiling, box tops, box sides
@@ -48,21 +46,6 @@ module Fields =
         s.Lights |> Array.sumBy (fun l -> (Catalog.lightType l.Type).Price)
 
     let dims (s : SceneState) = s.Lights |> Array.map (fun l -> l.D)
-
-    let illuminance (l : Layout) (cols : Columns[]) (d : float[]) : Illum =
-        let n = l.N
-        let edir = Array.zeroCreate<float> n
-        let eind = Array.zeroCreate<float> n
-        for j in 0 .. cols.Length - 1 do
-            let dj = d.[j]
-            if dj > 0.0 then
-                let adir = cols.[j].Adir
-                let aind = cols.[j].Aind
-                for i in 0 .. n - 1 do
-                    edir.[i] <- edir.[i] + dj * float adir.[i]
-                    eind.[i] <- eind.[i] + dj * float aind.[i]
-        let e = Array.init n (fun i -> edir.[i] + eind.[i])
-        { Edir = edir; Eind = eind; E = e }
 
     let colStats (l : Layout) (cols : Columns[]) : ColStats =
         let n = l.N
@@ -99,31 +82,26 @@ module Fields =
         elif e <= tgt * (1.0 + BINDING_TOL) then 1
         else 2
 
-    // The sums over the lights: Edir, Eind, Gocc, C.
-    let private accumulate (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (p : float[]) =
-        let n = l.N
-        let nl = cols.Length
-        let edir = Array.zeroCreate<float> n
-        let eind = Array.zeroCreate<float> n
-        let gocc = Array.zeroCreate<float> n
-        let c = Array.zeroCreate<float> n
-        for j in 0 .. nl - 1 do
-            let dj = s.Lights.[j].D
-            let adir = cols.[j].Adir
-            let aind = cols.[j].Aind
-            let blk = cols.[j].Blk
-            let k = if stats.S.[j] > 0.0 then p.[j] / stats.S.[j] else 0.0
-            if dj > 0.0 then
-                for i in 0 .. n - 1 do
-                    let a = float adir.[i]
-                    edir.[i] <- edir.[i] + dj * a
-                    eind.[i] <- eind.[i] + dj * float aind.[i]
-                    gocc.[i] <- gocc.[i] + dj * float blk.[i]
-                    c.[i] <- c.[i] + k * a
-            elif k > 0.0 then
-                for i in 0 .. n - 1 do
-                    c.[i] <- c.[i] + k * float adir.[i]
-        edir, eind, gocc, c
+    // edir, eind, gocc += dd · column and c += dk · Adir. Clamped at 0: a sum
+    // that is stepped back to zero keeps a rounding residue of either sign.
+    let private addLight (n : int) (col : Columns) (dd : float) (dk : float)
+                         (edir : float[]) (eind : float[]) (gocc : float[]) (c : float[]) =
+        let adir = col.Adir
+        if dd <> 0.0 then
+            let aind = col.Aind
+            let blk = col.Blk
+            for i in 0 .. n - 1 do
+                let a = float adir.[i]
+                edir.[i] <- max 0.0 (edir.[i] + dd * a)
+                eind.[i] <- max 0.0 (eind.[i] + dd * float aind.[i])
+                gocc.[i] <- max 0.0 (gocc.[i] + dd * float blk.[i])
+                c.[i] <- max 0.0 (c.[i] + dk * a)
+        elif dk <> 0.0 then
+            for i in 0 .. n - 1 do
+                c.[i] <- max 0.0 (c.[i] + dk * float adir.[i])
+
+    let private costPerLux (stats : ColStats) (j : int) (watt : float) =
+        if stats.S.[j] > 0.0 then watt / stats.S.[j] else 0.0
 
     // Everything that is per texel, per zone or per light once the sums exist.
     let private finish (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (p : float[])
@@ -137,7 +115,6 @@ module Fields =
         let tgt = Array.zeroCreate<float> n
         let cause = Array.create n -1
         let status = Array.create n -1
-        let need = Array.zeroCreate<float> n
         let over = Array.zeroCreate<float> n
         let off = Array.zeroCreate<float> n
         let bySurface = Array.zeroCreate<float> 5
@@ -158,8 +135,8 @@ module Fields =
         for i in 0 .. n - 1 do
             let ei = edir.[i] + eind.[i]
             e.[i] <- ei
-            gdim.[i] <- stats.ASum.[i] - ei
-            gboth.[i] <- stats.ASum.[i] + stats.BSum.[i] - ei
+            gdim.[i] <- max 0.0 (stats.ASum.[i] - ei)
+            gboth.[i] <- max 0.0 (stats.ASum.[i] + stats.BSum.[i] - ei)
             if l.Valid.[i] then
                 let a = l.Area.[i]
                 bySurface.[faceSurface.[l.FaceOf.[i]]] <- bySurface.[faceSurface.[l.FaceOf.[i]]] + a * c.[i]
@@ -172,9 +149,9 @@ module Fields =
                     status.[i] <- statusOf ei t
                     let f = if ei <= 0.0 then 0.0 elif t >= ei then 1.0 else t / ei
                     factor.[i] <- f
-                    need.[i] <- c.[i] * f
-                    over.[i] <- c.[i] - need.[i]
-                    pNeed <- pNeed + a * need.[i]
+                    let need = c.[i] * f
+                    over.[i] <- c.[i] - need
+                    pNeed <- pNeed + a * need
                     pOver <- pOver + a * over.[i]
                     zArea.[z] <- zArea.[z] + a
                     zSum.[z] <- zSum.[z] + a * ei
@@ -225,7 +202,7 @@ module Fields =
           Zone = zone; Tgt = tgt; Targets = targets
           Gdim = gdim; Gocc = gocc; Gboth = gboth
           Cause = cause; Status = status
-          C = c; Need = need; Over = over; Off = off
+          C = c; Over = over; Off = off
           P = p; PTotal = Array.sum p; PNeed = pNeed; POver = pOver; POff = pOff
           BySurface = bySurface
           LightNeed = lightNeed; LightOver = lightOver; LightOff = lightOff
@@ -237,7 +214,12 @@ module Fields =
     // `cols` and `stats` are aligned with s.Lights.
     let compute (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) : Fields =
         let p = lightPowers s
-        let edir, eind, gocc, c = accumulate s l cols stats p
+        let edir = Array.zeroCreate<float> l.N
+        let eind = Array.zeroCreate<float> l.N
+        let gocc = Array.zeroCreate<float> l.N
+        let c = Array.zeroCreate<float> l.N
+        for j in 0 .. cols.Length - 1 do
+            addLight l.N cols.[j] s.Lights.[j].D (costPerLux stats j p.[j]) edir eind gocc c
         finish s l cols stats p edir eind gocc c
 
     // The fields of `s` from the fields `f` of `before`, for two scenes that
@@ -250,30 +232,8 @@ module Fields =
         let gocc = Array.copy f.Gocc
         let c = Array.copy f.C
         for j in 0 .. cols.Length - 1 do
-            let dd = s.Lights.[j].D - before.Lights.[j].D
-            let dk = if stats.S.[j] > 0.0 then (p.[j] - f.P.[j]) / stats.S.[j] else 0.0
-            if dd <> 0.0 || dk <> 0.0 then
-                let adir = cols.[j].Adir
-                let aind = cols.[j].Aind
-                let blk = cols.[j].Blk
-                for i in 0 .. l.N - 1 do
-                    let a = float adir.[i]
-                    edir.[i] <- edir.[i] + dd * a
-                    eind.[i] <- eind.[i] + dd * float aind.[i]
-                    gocc.[i] <- gocc.[i] + dd * float blk.[i]
-                    c.[i] <- c.[i] + dk * a
+            addLight l.N cols.[j] (s.Lights.[j].D - before.Lights.[j].D) (costPerLux stats j (p.[j] - f.P.[j])) edir eind gocc c
         finish s l cols stats p edir eind gocc c
-
-    // Share of the allocated power of one light that lands on the texels
-    // selected by `keep` (texel index).
-    let lightShareOn (l : Layout) (col : Columns) (keep : int -> bool) : float =
-        let mutable all = 0.0
-        let mutable part = 0.0
-        for i in 0 .. l.N - 1 do
-            let w = l.Area.[i] * float col.Adir.[i]
-            all <- all + w
-            if w > 0.0 && keep i then part <- part + w
-        if all > 0.0 then part / all else 0.0
 
     let computeFull (sim : FullSim) (s : SceneState) : Fields =
         compute s sim.Geo.Layout sim.Cols (colStats sim.Geo.Layout sim.Cols)

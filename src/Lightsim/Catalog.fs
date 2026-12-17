@@ -10,7 +10,6 @@ type BoxKind =
 type LightType =
     { Key : string
       Name : string
-      IsArea : bool
       Flux : float                  // lm
       Drop : float                  // m below the ceiling
       Offsets : (float * float)[]   // sample offsets (x, y) in m
@@ -36,7 +35,7 @@ module Catalog =
 
     let tryBoxKind (key : string) = boxKinds |> Array.tryFind (fun k -> k.Key = key)
 
-    // Unknown kinds (test scenes) fall back to the desk material.
+    // An unknown kind in a scene file falls back to the desk material.
     let boxKind (key : string) = tryBoxKind key |> Option.defaultValue boxKinds.[0]
 
     let kindSize (roomHeight : float) (k : BoxKind) =
@@ -54,30 +53,30 @@ module Catalog =
            [| 0.069; 0.137; 0.200; 0.257; 0.306; 0.346; 0.376; 0.394; 0.400 |]
 
     let lightTypes : LightType[] =
-        [| { Key = "PANEL"; Name = "Panel 60×60"; IsArea = true; Flux = 6500.0; Drop = 0.05
+        [| { Key = "PANEL"; Name = "Panel 60×60"; Flux = 6500.0; Drop = 0.05
              Offsets = [| (-0.15, -0.15); (0.15, -0.15); (-0.15, 0.15); (0.15, 0.15) |]
              Table = LAMBERT; Price = 120.0; Color = "#ffd24a"
              Power = [| (0.0, 0.5); (0.1, 7.5); (0.25, 15.5); (0.5, 28.0); (0.75, 40.0); (1.0, 52.0) |] }
-           { Key = "LINEAR"; Name = "Linear batwing 1.5 m"; IsArea = true; Flux = 6000.0; Drop = 0.05
+           { Key = "LINEAR"; Name = "Linear batwing 1.5 m"; Flux = 6000.0; Drop = 0.05
              Offsets = [| (-0.6, 0.0); (-0.3, 0.0); (0.0, 0.0); (0.3, 0.0); (0.6, 0.0) |]
              Table = BATWING; Price = 150.0; Color = "#ff9f43"
              Power = [| (0.0, 0.5); (0.1, 7.0); (0.5, 24.5); (1.0, 45.0) |] }
-           { Key = "SPOT"; Name = "Downlight narrow"; IsArea = false; Flux = 2000.0; Drop = 0.05
+           { Key = "SPOT"; Name = "Downlight narrow"; Flux = 2000.0; Drop = 0.05
              Offsets = [| (0.0, 0.0) |]
              Table = NARROW; Price = 60.0; Color = "#ff6b6b"
              Power = [| (0.0, 0.3); (0.1, 3.2); (0.5, 9.8); (1.0, 18.0) |] }
-           { Key = "PENDANT"; Name = "Pendant direct/indirect"; IsArea = false; Flux = 9000.0; Drop = 0.60
+           { Key = "PENDANT"; Name = "Pendant direct/indirect"; Flux = 9000.0; Drop = 0.60
              Offsets = [| (0.0, 0.0) |]
              Table = UPDOWN; Price = 220.0; Color = "#54a0ff"
              Power = [| (0.0, 0.5); (0.2, 18.0); (0.5, 39.0); (1.0, 72.0) |] }
-           { Key = "HIGHBAY"; Name = "High-bay"; IsArea = false; Flux = 14000.0; Drop = 0.30
+           { Key = "HIGHBAY"; Name = "High-bay"; Flux = 14000.0; Drop = 0.30
              Offsets = [| (0.0, 0.0) |]
              Table = MEDIUM; Price = 260.0; Color = "#1dd1a1"
              Power = [| (0.0, 1.0); (0.1, 14.0); (0.5, 53.0); (1.0, 100.0) |] } |]
 
     // Test type of the self-test; not offered in the palette.
     let TESTLAMB : LightType =
-        { Key = "TESTLAMB"; Name = "Test Lambert"; IsArea = false; Flux = 1000.0; Drop = 0.05
+        { Key = "TESTLAMB"; Name = "Test Lambert"; Flux = 1000.0; Drop = 0.05
           Offsets = [| (0.0, 0.0) |]
           Table = LAMBERT; Price = 0.0; Color = "#ffffff"
           Power = [| (0.0, 0.0); (1.0, 10.0) |] }
@@ -96,6 +95,7 @@ module Catalog =
 
     // Cause classes in the order DIM, OCC, DIM_OCC, COVERAGE; then "no deficit".
     let causeNames  = [| "DIM"; "OCC"; "DIM_OCC"; "COVERAGE" |]
+    let causeLabels = [| "Dimming"; "Occlusion"; "Dimming + occlusion"; "Coverage" |]
     let causeColors = [| "#f1c40f"; "#e74c3c"; "#e67e22"; "#8e44ad" |]
     let causeNoDeficitColor = "#2ecc71"
 

@@ -6,7 +6,6 @@ type Ray = { O : V3; D : V3 }
 type PickKind =
     | PickNone
     | PickLight
-    | PickMount
     | PickBoxFace
     | PickRoomFace
 
@@ -16,7 +15,6 @@ type PickResult =
       FaceKey : string
       Face : int           // face index, -1 without a face
       Texel : int          // global texel index, -1 without a face
-      Mount : int          // mounting point index, -1 unless Kind = PickMount
       Point : V3 }
 
 module Pick =
@@ -50,7 +48,7 @@ module Pick =
             if t > 0.0 then Some (r.O + r.D * t) else None
 
     let none : PickResult =
-        { Kind = PickNone; ObjId = ""; FaceKey = ""; Face = -1; Texel = -1; Mount = -1; Point = V3.zero }
+        { Kind = PickNone; ObjId = ""; FaceKey = ""; Face = -1; Texel = -1; Point = V3.zero }
 
     // Markers smaller than this are still easy to hit.
     let private minPickHalf = 0.15
@@ -105,16 +103,8 @@ module Pick =
             let struct (iu, iv) = Layout.texelAt f p
             Some { Kind = (if f.Box < 0 then PickRoomFace else PickBoxFace)
                    ObjId = f.ObjId; FaceKey = f.Key; Face = best
-                   Texel = f.Offset + iv * f.Nu + iu; Mount = -1; Point = p }
+                   Texel = f.Offset + iv * f.Nu + iu; Point = p }
 
-    // Order: light markers, mounting points (if asked for), nearest face.
-    let pick (s : SceneState) (l : Layout) (wantMounts : bool) (moving : string option) (r : Ray) : PickResult =
-        match pickLight s r with
-        | Some hit -> hit
-        | None ->
-            let mount = if wantMounts then snapMount s moving r else None
-            match mount with
-            | Some m ->
-                let struct (x, y) = Layout.mountPos s.Mount m
-                { none with Kind = PickMount; Mount = m; Point = V3.mk x y s.Room.Size.Z }
-            | None -> pickFace l r |> Option.defaultValue none
+    // A light marker wins over the face behind it.
+    let pick (s : SceneState) (l : Layout) (r : Ray) : PickResult =
+        pickLight s r |> Option.orElseWith (fun () -> pickFace l r) |> Option.defaultValue none

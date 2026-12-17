@@ -17,8 +17,7 @@ type Face =
       PatchOffset : int }
 
 type Layout =
-    { Room : V3
-      Faces : Face[]
+    { Faces : Face[]
       N : int
       Px : float[]; Py : float[]; Pz : float[]   // sample positions p_i
       FaceOf : int[]
@@ -60,14 +59,15 @@ module Layout =
     let roomFace (s : SceneState) (slot : int) : Face =
         let sx, sy, sz = s.Room.Size.X, s.Room.Size.Y, s.Room.Size.Z
         let t = s.Texel.Room
-        let f name surface o u v wu wv n = mkFace ("room:" + name) "room" name -1 slot surface o u v wu wv n t
+        let name = roomFaceNames.[slot]
+        let f surface o u v wu wv n = mkFace ("room:" + name) "room" name -1 slot surface o u v wu wv n t
         match slot with
-        | 0 -> f "floor"   0 V3.zero            ex ey sx sy ez
-        | 1 -> f "ceiling" 2 (V3.mk 0.0 0.0 sz) ex ey sx sy (neg ez)
-        | 2 -> f "wall_x0" 1 V3.zero            ey ez sy sz ex
-        | 3 -> f "wall_x1" 1 (V3.mk sx 0.0 0.0) ey ez sy sz (neg ex)
-        | 4 -> f "wall_y0" 1 V3.zero            ex ez sx sz ey
-        | _ -> f "wall_y1" 1 (V3.mk 0.0 sy 0.0) ex ez sx sz (neg ey)
+        | 0 -> f 0 V3.zero            ex ey sx sy ez
+        | 1 -> f 2 (V3.mk 0.0 0.0 sz) ex ey sx sy (neg ez)
+        | 2 -> f 1 V3.zero            ey ez sy sz ex
+        | 3 -> f 1 (V3.mk sx 0.0 0.0) ey ez sy sz (neg ex)
+        | 4 -> f 1 V3.zero            ex ez sx sz ey
+        | _ -> f 1 (V3.mk 0.0 sy 0.0) ex ez sx sz (neg ey)
 
     let boxFace (s : SceneState) (k : int) (slot : int) : Face =
         let b = s.Boxes.[k]
@@ -75,13 +75,14 @@ module Layout =
         let bx, by, bz = b.Size.X, b.Size.Y, b.Size.Z
         let x1, y1 = x0 + bx, y0 + by
         let t = s.Texel.Furniture
-        let f name surface o u v wu wv n = mkFace (b.Id + ":" + name) b.Id name k slot surface o u v wu wv n t
+        let name = boxFaceNames.[slot]
+        let f surface o u v wu wv n = mkFace (b.Id + ":" + name) b.Id name k slot surface o u v wu wv n t
         match slot with
-        | 0 -> f "top"     3 (V3.mk x0 y0 bz)  ex ey bx by ez
-        | 1 -> f "side_x0" 4 (V3.mk x0 y0 0.0) ey ez by bz (neg ex)
-        | 2 -> f "side_x1" 4 (V3.mk x1 y0 0.0) ey ez by bz ex
-        | 3 -> f "side_y0" 4 (V3.mk x0 y0 0.0) ex ez bx bz (neg ey)
-        | _ -> f "side_y1" 4 (V3.mk x0 y1 0.0) ex ez bx bz ey
+        | 0 -> f 3 (V3.mk x0 y0 bz)  ex ey bx by ez
+        | 1 -> f 4 (V3.mk x0 y0 0.0) ey ez by bz (neg ex)
+        | 2 -> f 4 (V3.mk x1 y0 0.0) ey ez by bz ex
+        | 3 -> f 4 (V3.mk x0 y0 0.0) ex ez bx bz (neg ey)
+        | _ -> f 4 (V3.mk x0 y1 0.0) ex ez bx bz ey
 
     let roomPaintSize (s : SceneState) (slot : int) =
         let f = roomFace s slot
@@ -101,6 +102,10 @@ module Layout =
 
     let mountPos (g : MountGrid) (m : int) : struct (float * float) =
         struct (g.X0 + float (m % g.Nx) * g.Dx, g.Y0 + float (m / g.Nx) * g.Dy)
+
+    let mountDist (g : MountGrid) (m : int) (x : float) (y : float) =
+        let struct (mx, my) = mountPos g m
+        sqrt ((mx - x) * (mx - x) + (my - y) * (my - y))
 
     // Inside the footprint of a fixed box.
     let mountBlocked (s : SceneState) (m : int) =
@@ -212,7 +217,7 @@ module Layout =
                 patchX.[p] <- patchX.[p] / patchArea.[p]
                 patchY.[p] <- patchY.[p] / patchArea.[p]
                 patchZ.[p] <- patchZ.[p] / patchArea.[p]
-        { Room = s.Room.Size; Faces = faces; N = n
+        { Faces = faces; N = n
           Px = px; Py = py; Pz = pz; FaceOf = faceOf; Area = area; Valid = valid
           NP = np; PatchOf = patchOf; PatchFace = patchFace; PatchArea = patchArea
           PatchX = patchX; PatchY = patchY; PatchZ = patchZ

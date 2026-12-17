@@ -92,7 +92,7 @@ module View =
 
                 let pickAt (scene : SceneState) (ray : Ray) : PickResult =
                     match model.Sim with
-                    | Some sim -> Pick.pick scene sim.Layout false None ray
+                    | Some sim -> Pick.pick scene sim.Layout ray
                     | None -> Pick.none
 
                 let setHover (target : HoverTarget) =

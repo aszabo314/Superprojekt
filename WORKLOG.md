@@ -1,24 +1,25 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 01:44
+- Updated: 2026-12-17 02:26
 - Run status: RUNNING
-- Prompt: P5 Zones and paint
-- Task: all 7 done, verification done, commit next
-- Last completed: P5 (all 7 tasks; DONE)
+- Prompt: P6 (report written, commit next), then P7
+- Task: P6 all 10 tasks done and verified; committing
+- Last completed: P6 (all 10 tasks; DONE WITH OPEN PROBLEMS, O3)
 - Build: server OK, client OK
 - Self-test: SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, row P4 only, open problem O1; unchanged since P2)
-- Smoke: 12 passed, 0 failed (bench 62.2 ms, limit 100 ms)
-- Last commit: 47c4025 "P4: Editing tools"
-- Open problems: 2
-- Next step: commit "P5: Zones and paint", then read docs/prompts/P6.md and start its first task
+- Check-explain: PASS (rel 1.02e-9, limit 1e-4)
+- Smoke: 19 passed, 0 failed (bench 62 ms, limit 100 ms)
+- Last commit: 06237f2 "P5: Zones and paint" (the P6 commit follows this entry)
+- Open problems: 3
+- Next step: commit `P6: Probe and Explain`, then read docs/prompts/P7.md and start its first task
 
 ## Project state
-- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns), Handlers, Program (`--selftest`, `--dump-preset`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
-- Endpoints that exist: `POST /api/sim/columns` (binary LSIM). Everything else under `/api/` answers 404.
-- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, reflectance sliders, exposure); right panel with five tab headers, Properties tab with content (light, box, nothing selected), the other four tabs show their name only. V7 shows the selected light. URL parameters `preset`, `mode`, `tab`, `bench`, `script` (`edit1`, `paint1`).
-- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1).
-- Verified in a browser / not verified: see the P3 and P4 prompt reports. Not verified: V3, V4, V5, V8, V9 pictures (selectable, not looked at), V10 (no reference yet), touch input, hi-dpi.
+- Projects and modules that exist: `src/Lightsim` complete (19 files, see CLAUDE.md; P6 added the "LMAP" codec in `Sim.fs` and region / occluder JSON in `Json.fs`). `src/Superserver`: SimCache, QueryHandlers (tryQuery, columns, explain, jointmap), Handlers, Program (`--selftest`, `--dump-preset`, `--check-explain`). `src/Superprojekt`: Api, Query, CameraModel, OrbitController, Model, LineShader (+ `Surface` effect), Primitives, Derive, Messages, UpdateHelpers (+ Columns, Requests, Explain, JointMap, PreviewColumns, Script, Bench), Update, SceneGraph, GuiTopBar, GuiPanels, GuiOverlays, View. `scaffold-reference/` (not compiled, deleted in P9).
+- Endpoints that exist: `POST /api/sim/columns` (binary LSIM), `POST /api/sim/explain` (JSON; occluders, `"suggestions": null`), `POST /api/sim/jointmap` (binary LMAP). Everything else under `/api/` answers 404.
+- UI features that are reachable: preset menu (Office, Hall), display modes V0 to V10 (menu and keys 0 to 9), Zones toggle, Mounting points toggle, legend widget and legend editor, hover readout (texel, light), status bar, camera (right drag orbit, left drag orbit on room faces and background, wheel, double-click fly-to, Home, T, F), bench (`?bench=1`). Tools: select (click, drag a light between mounting points, drag a box with a ghost), place light, place box, paint (stroke on room faces, click on box faces, Alt erases, Shift + click fills), probe (click or drag = disc region, Shift + click = zone region, Esc clears; key R); undo and redo (buttons and keys); left panel (light type palette, box kind palette, zone list with add / edit / delete, brush radius, probe radius, reflectance sliders, exposure); right panel 420 px with five tab headers, Properties tab (light, box, nothing selected), Explain tab (cause, sentence, header, reference level, balance bar, lights table, occluder table with "Preview without", preview block with Apply / Cancel); Cost, Suggestions, Scenarios show their name only. Links and box tints of the Explain tab in the viewport; preview banner. V7 shows the selected light, V8 the joint map of the selected box. URL parameters `preset`, `mode`, `tab`, `probe` (P1 to P5, H1, BASE), `bench`, `script` (`edit1`, `paint1`, `previewSB1`).
+- Tests: T1 to T20 implemented. 19 PASS, T13 FAIL (row P4, see O1). `--check-explain` PASS. Smoke: 19 cases, all PASS.
+- Verified in a browser / not verified: see the prompt reports P3 to P6. Not verified: V3, V4, V5, V9 pictures (selectable, not looked at), V10 (no reference yet), a preview in the hall, touch input, hi-dpi.
 - Reductions in effect: none
 - Tuning in effect: shelf height 2.1 m instead of 2.2 m
 
@@ -101,6 +102,18 @@
 - [x] 6 Modes V0, V2, V3, V6, V9 react to zone and target changes
 - [x] 7 Script `paint1`, smoke case `office-paint`
 
+### P6 Probe and Explain (Q1): DONE WITH OPEN PROBLEMS
+- [x] 1 Server (`explain`, `jointmap`)
+- [x] 2 Client queries, throttle and generation guard
+- [x] 3 Model (`Region`, `Preview`, `ExplainVM`), adaptify
+- [x] 4 Probe tool, key R, probe radius slider, region highlight
+- [x] 5 URL parameters `probe` and `tab`
+- [x] 6 Explain tab (blocks A to D)
+- [x] 7 Links and tint
+- [x] 8 Preview without
+- [x] 9 V8 joint map
+- [x] 10 Script `previewSB1` and smoke cases
+
 ## Assumptions and decisions
 | # | Where | Question | Assumption taken | Alternatives | How to revert |
 | --- | --- | --- | --- | --- | --- |
@@ -163,6 +176,20 @@
 | A57 | P5.5 | Cost of a paint step. | Zone, paint and target changes leave E untouched, so they go through `Fields.redim` like a dimming change (copy of the sums, then the zone-dependent part) instead of `Fields.compute`. Measured in the browser: 43 ms per paint step on the office ("last recompute"). | Full recompute. | `Derive.sameLightColumns`. |
 | A58 | P5.4 | A zone on a box face must not ask the server. | P4 compared the box array by reference to decide on a request for all columns; a zone on a box face replaces the box record. `Columns.sync` now compares `Sim.geometryKey` when the references differ (the key has positions, sizes and kinds only). Found in P5; the P4 dropdown "Zone of the top" had sent an unnecessary request. | – | `UpdateHelpers.Columns.sync`. |
 | A59 | P5.7 | Script and smoke case. | `paint1`: add zone "Test" (300 lx), fill room face `wall_y1` with it. The wall is visible from the default camera, so script and checklist are unchanged. `office-paint` additionally checks in the page that the zone list has four rows and the last one is "Test". | – | `UpdateHelpers.Script`, `tools/smoke.js`. |
+| A60 | P6.1 | Wire format of a region and of the two answers. BINDINGS 4.1 names the region kinds disc, zone and deficit; the named regions P1 to P5 and BASE of `Region.fs` are lists of whole faces. | Region: `{"kind":"disc","face":key,"center":[x,y,z],"radius":r}`, `{"kind":"zone","zone":id}`, `{"kind":"deficit"}` and, as an extension, `{"kind":"faces","faces":[keys]}`. `explain` answers `{"occluders":[{"id","shap","sole","joint"}],"suggestions":null}` (the `suggestions` flag of the request is read and ignored). `jointmap` answers binary: "LMAP", int32 N, N × float32 (lx). Unknown box: 404. Malformed region: 400. | Send texel indices instead of the extension. | `Json.writeRegion/readRegion`, `Sim.encodeMap/decodeMap`, `QueryHandlers`. |
+| A61 | P6.2 | BINDINGS 4.4 limits `explain` to one request per 80 ms "during a probe drag". | The limit applies to every trigger (drag, key repeat on a dimming level, edits): a request inside the window is queued and replaces the queued one, the latest inputs are sent when the window ends, an answer of an older generation is dropped. Measured in the browser: 25 requests for 30 pointer moves in 6.7 s; 6 requests for 6 dimming key presses 150 ms apart. | Throttle only the drag. | `UpdateHelpers.Explain`. |
+| A62 | P6.6 | When is the occluder part asked for. | Only while the Explain tab is open: when it opens, and when lights, boxes, room, zones, paint or the region changed. The previous answer is cleared at once, so the table shows "computing" and never the shares of another region. Nothing is requested while the tab is closed. | Keep the old rows until the answer. | `Update.update`. |
+| A63 | P6.6 | Text of `#explain-cause` and the words beside it. | The element holds the code (DIM, OCC, DIM_OCC, COVERAGE, MET) on the colour of the cause class; next to it the readable name (Dimming, Occlusion, Dimming and occlusion, Coverage, Target met), as in the V6 legend. | Code only. | `GuiPanels.causeCode/causeText`. |
+| A64 | P6.6 | "With an empty region the tab uses the deficit region." | Applied to both cases: no region set, and a region that resolves to no texel after a recompute (its box was moved or deleted, another preset was loaded). The second kind is dropped (`Region = None`) and the occluders are asked for again. Without this the tab said "No target texel has a deficit" under the label "probe region". | Keep the region and show an "empty region" state. | `Update.update`. |
+| A65 | P6.4 | Probe tool details. | Press on a room or box face: disc on that face, centre = hit point, radius = probe radius at that moment; the disc follows the pointer during the drag, also onto other faces. Shift + click: zone of the texel under the pointer (no zone: toast "This spot has no zone."). Press on the background orbits. A white single-stroke ring shows the radius while the tool is idle. The radius slider changes the next region, not the current one. Escape order: legend editor, preview, region, tool. | Radius change resizes the current disc. | `View.fs`. |
+| A66 | P6.7 | Links and tint. | One line from the region centroid to every sample position of the TOP_N lights of the table; colour by the blocked fraction as SPEC 9.1 says; width 1 to 4 px by potential; core over an ink outline, no depth test. Hovering a light row shows its links at full strength and the others at 25 % (not asked for; makes a row findable in the viewport). Tints go into the colour buffer. Both only while the tab is open and a probe region is set; no tints during a preview. | – | `Panels.explain`, `Derive.overlays`. |
+| A67 | P6.8 | Preview design. | `Model.Preview` holds the temporary scene (scene without the box) and, once the answer is there, its own layout and columns; scene, columns and history are untouched. Predicted gain = the "alone" value (sole) of the box from the occluder answer (direct light only); simulated gain = mean E over the region in the preview minus in the scene, texels matched by face key. While a preview is set: every message that changes the scene (edits, undo, redo, preset load) is refused with the toast "Apply or cancel the preview first.", a left drag only orbits, hover and ghosts are off, the Explain tab keeps the numbers of the scene. Apply = `Edit.deleteBox` as one undo step and adopts the columns of the preview (no second request). A fixed box can be previewed; Apply is disabled for it. A second "Preview without" replaces the first. | Apply sends a normal delete and waits for the columns again. | `Update.fs`, `Derive.shown`. |
+| A68 | P6.8 | Region texels on the previewed box itself. | They have no counterpart in the preview scene; both means leave them out. Probed with SB1:top painted into the Desks zone: predicted +6 lx / simulated +6 lx with and without the paint (display resolution 1 lx; the code before this change was not run on this case). | Compare the two regions as they are. | `Derive.simStage`. |
+| A69 | P6.9 | V8 with a selected box. | The joint map is asked for when V8 is active and a box is selected, and again when lights or boxes change. Until the answer arrives the view keeps g_occ. Legend and unit are those of V8. | – | `Update.update`, `Derive.jointBox`. |
+| A70 | P6.6 | Width of the right panel. | 420 px instead of 324 px, so that the lights table (light, type, dim, direct, indirect, blocked, headroom, distance) fits without clipping; the bar of each table row runs under its numbers. The viewport is 96 px narrower; scale bar, orientation indicator and banner follow. | Horizontal scrolling in the table. | `style.css`. |
+| A71 | P6.10 | Smoke cases beyond the prompt. | `office-P1-top` and `hall-H1-top` (key T) in addition to the five cases of the prompt: from the default camera the shelves hide the P1 desk top and rack R2 hides the H1 disc (same nature as O2). The five prompt cases are as specified. For `tab=explain` the script waits until `#explain-cause` has text and "computing" is hidden; `office-preview` also checks that a simulated gain in lx is shown. | – | `tools/smoke.js`. |
+| A72 | P6 verification 3 | Form of `--check-explain`. | `--check-explain [url]` posts the office preset with the zone region Z1 to a running server (default `http://localhost:8002`) and compares Σ shap with the area-weighted mean of g_occ over Z1 from `Sim.buildAll` + `Fields.computeFull` in the same process (the path of T6). Exit code 0 PASS, 1 FAIL, 2 NOT RUN (server not reachable). | Start the server inside the switch. | `Program.fs` of the server. |
+| A73 | P6 | Requests in flight and the script marker. | `UpdateHelpers.Requests` counts explain, jointmap and preview requests that have not landed in the reducer; `#script-done` waits for it and for the columns. `#status-busy` still shows only the columns of the scene; a running preview shows "(computing)" in its banner. | Show Busy for all requests. | `UpdateHelpers`. |
 
 ## Deviations from SPEC and BINDINGS
 | # | Where | SPEC / BINDINGS says | What the code does | Why |
@@ -194,16 +221,18 @@ None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 
 | 11 | URL parameters can be read at start. | TRUE. `Program.fs` uses `Window.Location.GetQuery()`; `ApiConfig.urlDataset` parses `Window.Location.Href`. | URL parameters as specified. |
 | 12 | puppeteer is installed for `precompile.js`. | FALSE. `precompileShaders.sh` runs `npm install puppeteer` into a temporary folder each time. Chrome builds exist in `~/.cache/puppeteer` and Google Chrome is installed. Node v22 is present. | `puppeteer-core` is installed under `tools/` (A4). |
 | 13 | The server has a writable `data` folder under its content root. | TRUE. `src/Superserver/data/` exists (with `.gitkeep`); the content root is the project folder under `dotnet run`. | `data/saves` and `data/logs` in P9. |
+| 14 | (found in P6) A click handler of a child can keep the event from its parent. | FALSE. `Dom.OnClick(callback, ?useCapture, ?preventDefault)` has no stopPropagation; a button inside a clickable row fires both handlers. | The clickable part of a row is a sibling of its button (`.ex-cells`, `display: contents`). |
 
 ## Open problems
 | # | Where | Symptom | Attempts | Suspected cause | Reduction | Effect on later prompts |
 | --- | --- | --- | --- | --- | --- | --- |
 | O1 | P2.10, T13 row P4 | After "Optimize dimming" on the office preset the power rises (1264 W → 1359 W) and the six lights nearest to P4 drop only from 6.00 to 5.56 (expected: at most 4.50, power lower). Fulfilment rises 0.875 → 0.927. The first two conditions of row P4 hold (fulfilment 217 %, overshoot > 0). All other rows of T13 pass. | The three knobs of SPEC 11.3 that touch the office, one at a time: (1) PANEL flux 5500, 6000, 7000, 7500, 8000: P4 fails at every value (sum of d 5.6 to 6.0, power 1360 to 1380 W). (2) Shelf height 2.0 to 2.6: fails at every value. (3) Planted dimming level 0.30 to 0.50: fails at every value, the result of the optimizer does not change. Knob 4 (HIGHBAY) does not touch the office. | The algorithm of SPEC 6.6, implemented as written, cannot lower the power in this scene. Step 1 gives a texel with Emax just above its target the full target, and one with Emax just below it 0.9 · Emax. The desks next to the planted cases P1 and P2 (D-K5-01, D-K5-11, D-K6-00, D-K6-01) have Emax from about 370 to above 500 lx, so some of their texels are reachable with a margin of a fraction of a lux. Every light contributes a few lux to these texels (direct or by the bounce), so the repair step scales all lights back to about 100 % and the polish step has no slack. After the run only two texels are binding, one on D-K5-01 and one on D-K6-00. Check: with these four desk tops taken out of the zone, the same code gives 1264 W → 1079 W and 6.00 → 2.91. T10 (brute force comparison) passes, so the optimizer itself is correct. | None. The optimizer stays exactly as specified. Not changed: thresholds, formulas, algorithm (SPEC 11.3 rule 1). A possible fix for a human to decide: make step 1 continuous, T' = min(Tgt, UNREACHABLE_KEEP · Emax). | P7 (Cost tab, `#btn-optimize`, smoke case `office-optimize`): the button works, but on the untouched office preset the result line shows a higher power. After fixing the planted errors (for example adding the missing light of P2) the optimizer saves power. T13 stays FAIL in every later self-test run. |
 | O2 | P3 verification 5, screenshot `office-V6` | "Desk tops of cluster K5 red" is not visible in `out/smoke-office-V6.png`. K1 yellow, east desks of K6 purple and the other desk tops green are visible. | (1) Checked the data: D-K5-00 and D-K5-10 are OCC on all 78 texels of their tops, D-K5-01 and D-K5-11 on 26 of 78, so the colours are right. (2) Checked the camera against SPEC 7.2: position = f + dist · (cos el · cos az, cos el · sin az, sin el) with az = −60°, el = 40° is what the client uses (T16 passes with the same numbers). (3) Checked the tuning knob that touches the shelves: at shelf height 2.0 m the red rows are still hidden. | The default camera of SPEC 7.2 looks from the south-east at 40° elevation; the double shelf row (y 7.8 to 8.6, 2.1 m high) stands directly south of K5 (y 8.7 to 10.3) and hides the desk tops up to about y = 10.0. Only a green strip at the north-east corner of K5 is visible. The checklist and the scene contradict each other; no code error. | Added smoke case `office-V6-top` (key T after load): the top view shows the K5 tops red next to the shelves and green further north. Default camera and preset are unchanged. | None. A human may want another default azimuth (for example +120°, from the north-west) so that the planted case P1 is visible at start. |
+| O3 | P6 verification 5, screenshot `hall-H1` | "Red links" are not visible: all eight links of `out/smoke-hall-H1.png` are orange. The other items of the row hold (R2 and R1 at the top of the occluder table with 385 and 378 lx, both racks tinted red, cause OCC; the disc itself is visible in `hall-H1-top`). | (1) Numbers from the library for region H1: the four nearest lights L-2-2, L-2-4, L-4-2, L-4-4 have Adir_R = 8.00 lx and Blk_R = 130.98 lx, b = Blk / (Adir + Blk) = 0.9424; the next four of the table (L-2-0, L-2-6, L-4-0, L-4-6) show 2 lx direct against 24 lx blocked, about 0.92. (2) Rule of SPEC 9.1 block E: red only for b > 0.95, orange from 0.05 to 0.95; `Panels.explain` implements exactly that. (3) Preset against SPEC 11.2 (room 24 × 16 × 6, racks at x0 = 4.4 / 8.4 / 12.4 / 16.4, mounting grid, 24 HIGHBAY): identical; T14 passes. The only tuning knob of SPEC 11.3 for the hall is the HIGHBAY flux, and b is a ratio of two sums that both scale with the flux, so no allowed knob changes it. | The lights above R1 and R2 still reach the edges of the 1 m disc past the rack edges (8 of 139 lx), so the blocked fraction stays just below the threshold. The checklist of the prompt expects more than the formula of the SPEC gives for this geometry. | None. Threshold, formula and preset are unchanged; the links stay orange. | None for later prompts. For a human: accept orange for H1, or lower the red threshold of SPEC 9.1 (b > 0.9 would turn the four nearest lights red). |
 
 ## Test outputs
 ### Last self-test
-`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 01:40, exit code 1 (T13 FAIL)
+`dotnet run --project src/Superserver -- --selftest`, 2026-12-17 02:21, exit code 1 (T13 FAIL)
 ```
 T01 PASS types=6 maxErr=0.0002% (SPOT) limit=0.5%
 T02 PASS texels=440 maxErr=0.263% limit=1.5%
@@ -221,15 +250,20 @@ T13 FAIL Baseline ok [texels>=500lx: 100.0% (min 95%), E_R=593]; P1 ok [deficit=
 T14 PASS H1 deficit=81.1 cause=OCC E=69 gdim=0.0 gocc=770.0 top=R2(shap 384.5),R1(shap 377.7),R3(shap 6.9) L-4-2 on R2=0.606 (min 0.40) first=Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0). gain=254.0 coverage=1.00 +0.0 W
 T15 PASS editsApplied=5 undoRestoresInitial=true redoRestoresEdited=true
 T16 PASS default camera → M1:top at (8.85, 6.26, 0.75); top view → M1:top at (9.00, 6.00, 0.75)
-T17 PASS all columns=60.2 ms (budget 3000); one light=1.8 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=2.6 ms (budget 50); median of 3 after one warm-up run
+T17 PASS all columns=58.0 ms (budget 3000); one light=1.5 ms (budget 150); attribution P1=0.1 ms (budget 50); optimizer=99.5 ms (budget 2000); fields+colors after dimming=2.9 ms (budget 50); median of 3 after one warm-up run
 T18 PASS office texels=21610 patches=1034 lights=25; hall texels=27872 patches=1847 lights=24; problems=none
 T19 PASS scenarios=2; office: P1 cause=OCC previewWithoutSB1 simulated=67.6 lx, optimize P 1240→1367 W, cost rows=25; hall: applied "Move L-2-0 (HIGHBAY) to mounting point 39 (7.0, 8.0).", suggestion rows=8+8, colours=445952 bytes, file=17275 chars, scatter dots=3
 T20 PASS bytes=6483244 N=21610 lights=25 bitIdentical=true
-TIMING Sim.buildAll office=81 ms hall=48 ms
+TIMING Sim.buildAll office=55 ms hall=37 ms
 SUMMARY passed=19 failed=1 notrun=0
 ```
+### Last check-explain
+`dotnet run --no-build --project src/Superserver -- --check-explain` against the running server, 2026-12-17 02:21, exit code 0
+```
+CHECK-EXPLAIN PASS zone=Z1 texels=1872 occluders=8 sumShap=38.648215 meanGocc=38.648215 rel=1.02e-009 limit=1e-4 top=SB1 10.25, SB3 8.47, SB2 6.99 suggestions=Null
+```
 ### Last smoke test
-`sh tools/smoke-run.sh`, 2026-12-17 01:41, exit code 0
+`sh tools/smoke-run.sh`, 2026-12-17 02:21, exit code 0. Run before the last edit, which removed four comments and changed no code (builds repeated after it: 0 errors).
 ```
 shell PASS
 office-V0 PASS #status-power="1264 W" #status-fulfilment="87 %"
@@ -240,10 +274,17 @@ office-V6-top PASS #status-power="1264 W" #status-fulfilment="87 %"
 hall-V0 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1 PASS #status-power="2400 W" #status-fulfilment="77 %"
 hall-V1-top PASS #status-power="2400 W" #status-fulfilment="77 %"
-office-bench PASS bench=62.2ms (recompute alone 52.4ms) #status-power="1264 W" #status-fulfilment="87 %"
+office-bench PASS bench=62ms (recompute alone 52.0ms) #status-power="1264 W" #status-fulfilment="87 %"
 office-edit PASS #status-power="1316 W" #status-fulfilment="91 %" expected 1316 W (office-V0 + 52)
 office-paint PASS #status-power="1264 W" #status-fulfilment="74 %"
-SUMMARY passed=12 failed=0
+office-P1 PASS #explain-cause="OCC" #status-power="1264 W" #status-fulfilment="87 %"
+office-P2 PASS #explain-cause="COVERAGE" #status-power="1264 W" #status-fulfilment="87 %"
+office-P3 PASS #explain-cause="DIM" #status-power="1264 W" #status-fulfilment="87 %"
+hall-H1 PASS #explain-cause="OCC" #status-power="2400 W" #status-fulfilment="77 %"
+office-P1-top PASS #explain-cause="OCC" #status-power="1264 W" #status-fulfilment="87 %"
+hall-H1-top PASS #explain-cause="OCC" #status-power="2400 W" #status-fulfilment="77 %"
+office-preview PASS #status-power="1264 W" #status-fulfilment="88 %"
+SUMMARY passed=19 failed=0
 ```
 
 ## Prompt reports
@@ -326,6 +367,29 @@ SUMMARY passed=12 failed=0
 - NOT VERIFIED: touch input; hi-dpi; painting on the ceiling (not visible from outside) and on the near walls (not drawn); the hall preset with the paint tool.
 - Assumptions: A54 to A59. Deviations: none. Fallbacks: none.
 - Open problems: O1, O2 (both unchanged).
+
+### P6 Probe and Explain (Q1): DONE WITH OPEN PROBLEMS
+- Preconditions: P5 DONE. "The self-test passes T1 to T20" does not hold since P2 (T13 FAIL, O1); continued under the rule for open problems.
+- Tasks done: 1 to 10.
+- Verification: (1) server build and client type check: 0 errors, no FS0049/FS0025/FS0026. (2) self-test: 19 PASS, T13 FAIL (O1, unchanged), no new failure. (3) `--check-explain` with the server running: PASS, 8 occluders, Σ shap = 38.648215 = mean g_occ over Z1, relative 1.02e-9 (limit 1e-4). (4) smoke: 19 of 19 PASS; `office-P1` OCC, `office-P2` COVERAGE, `office-P3` DIM, `hall-H1` OCC, `office-preview` banner present. (5) screenshots opened:
+  - `office-P1`: Explain tab with cause, header, balance bar, lights table and occluder table; the table lists the shelves first (SB1, SB2, SA1, SA2, SB3, SA3, then the columns); links from the desk to eight lights, four of them red (L-4-4, L-6-4, L-4-2, L-6-2); shelves tinted red. The highlighted desk top is hidden behind the shelves from the default camera; `office-P1-top` shows it.
+  - `office-P2`: links start at the east desk of K6; occluder table near zero (C2 5 lx, the rest 0 to 1 lx); seven links green, one red.
+  - `hall-H1`: R2 and R1 at the top of the occluder table, both racks tinted red. The disc is hidden behind R2 from the default camera; `hall-H1-top` shows the lighter disc in the aisle between R1 and R2. **"Red links" is NOT MET: the links are orange (O3).**
+  - `office-preview`: banner "Preview: without SB1", predicted +73 lx, simulated +68 lx (T19 computes 67.6 lx through the state functions), viewport without SB1.
+- Verified by hand in the browser (puppeteer probes, not part of the smoke test), all OK in the last state of the code unless noted:
+  - Explain tab without a region shows the deficit region ("all texels with a deficit"), no links, no tints (screenshot opened);
+  - key R and `#tool-probe`; a click sets a disc region and sends one explain request; a drag moves the region live and the requests are throttled; Shift + click takes the whole zone (1872 texels for Desks); the radius slider changes the next region; Escape clears the region, a second Escape leaves the tool;
+  - a region without a zone uses the reference level; the field "Reference level" changes its target (500 → 200 lx);
+  - a click on a light row selects the light; hovering a row changes its links; a click on the cells of an occluder row selects the box;
+  - leaving the tab removes links and tints, coming back restores the same picture (screenshots compared byte by byte);
+  - a dimming change updates the header at once (269 → 351 lx) and asks for the occluders again, never for columns;
+  - preview: one columns request, banner with "(computing)" first, predicted = "alone" value of the table, the viewport changes, the tab keeps its numbers, no undo step, undo refused with a toast, a left drag orbits, Escape and Cancel restore the exact picture, Apply disabled for the fixed column C2, Apply deletes without a new columns request and the region gains what the preview said (354 → 421 lx for +68 lx, both rounded), one undo step, undo restores box and picture;
+  - V8: selecting a box sends one jointmap request and the picture changes; deselecting returns to g_occ. Screenshot opened: with the default legend (0 to 300 lx) the joint map of SB1 is a faint halo around the shelf;
+  - a region of the old scene is dropped after loading the other preset; deleting the desk under a region drops it; no page errors.
+- Defects found by the probes and fixed in this prompt: (1) "Preview without" also selected the box, because the button sat in the clickable row (my first explanation, a toast in the screenshot, was wrong and a second probe showed it); (2) a region that had lost all its texels claimed "No target texel has a deficit" (A64); (3) the simulated gain compared two different texel sets when the region reached onto the previewed box (A68).
+- NOT VERIFIED: a preview in the hall in the browser (a probe for it could not find the rack front, which the default camera does not show; T19 runs H1 through the state functions only); the link colours of other regions than P1, P2, H1; a probe drag over box side faces; behaviour on a slow connection (all requests ran against a local server); touch input; hi-dpi.
+- Assumptions: A60 to A73. Deviations: none. Fallbacks: none. Finding 14 (no stopPropagation).
+- Open problems: O1, O2 (unchanged), O3 (new: hall links orange instead of red).
 
 ## Log
 - 2026-12-16 23:24 P0.1 START baseline: `dotnet tool restore`, `dotnet paket restore`
@@ -422,3 +486,20 @@ SUMMARY passed=12 failed=0
 - 2026-12-17 01:44 TEST server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1)
 - 2026-12-17 01:44 SMOKE 12 of 12 PASS, bench 62.2 ms
 - 2026-12-17 01:44 P5 ASSUME A54 to A59 recorded; P5 DONE
+- 2026-12-17 01:46 P5 COMMIT 06237f2 "P5: Zones and paint"
+- 2026-12-17 01:46 P6 START preconditions: P5 is DONE, self-test 19 PASS / T13 FAIL (O1), smoke 12 of 12 PASS
+- 2026-12-17 02:04 P6.1 DONE `POST /api/sim/explain` (JSON, occluders, `"suggestions": null`) and `POST /api/sim/jointmap` (binary "LMAP"), both through `SimCache`; codecs `Sim.encodeMap/decodeMap`, `Json.writeRegion/readRegion/writeOccluders/readOccluders`; switch `--check-explain`
+- 2026-12-17 02:04 TEST `--check-explain` against the running server: CHECK-EXPLAIN PASS zone=Z1 texels=1872 occluders=8 sumShap=38.648215 meanGocc=38.648215 rel=1.02e-009 limit=1e-4; bad region kind, missing region, missing scene: 400; jointmap of an unknown box: 404
+- 2026-12-17 02:04 P6.2 P6.3 DONE `Query.explain`, `Query.jointmap`; `UpdateHelpers.Requests`, `Explain` (80 ms throttle, generation), `JointMap`, `PreviewColumns`; model fields `Region`, `Preview`, `ExplainVM`, `ExplainOcc`, `JointMap`, `LinkHover`, `PreviewVM`; adaptify without errors
+- 2026-12-17 02:04 P6.4 to P6.9 DONE reducer cases, request triggers in `Update.update`, `Derive` (shown scene, links, tints, joint map, preview gain), probe tool in `View.fs`, `#tool-probe`, Explain tab in `GuiPanels.fs`, banner `#preview-banner`, right panel 420 px; client type check 0 errors
+- 2026-12-17 02:04 P6.10 DONE script `previewSB1`; smoke cases office-P1, office-P2, office-P3, hall-H1, office-preview, and office-P1-top, hall-H1-top (the default camera hides the P1 desk behind the shelves and the H1 disc behind a rack); first run of the five prompt cases: 5 of 5 PASS
+- 2026-12-17 02:04 P6 PROBE 1 (browser, probe tool and Explain tab): 18 checks, 18 ok (deficit region without a probe, key R, click = disc region, one explain request per click, drag follows live with throttled requests (25 requests for 30 moves in 6.7 s), Shift + click = zone region of 1872 texels, radius slider, light row click selects, link hover changes the viewport, Escape clears the region then leaves the tool, reference level field changes the target of a region without a zone)
+- 2026-12-17 02:04 P6 PROBE 2 (browser, preview and V8): 1 of 23 checks FAILED: after Escape the viewport did not equal the picture before the preview. First guess (the refusal toast still on screen) was WRONG: PROBE 3 showed the difference without any toast. Cause found with PROBE 4: the button "Preview without" sits in the clickable row and Aardvark.Dom has no stopPropagation, so the click also selected the box and its outline stayed. Fix: the row click moved onto the text cells (`.ex-cells`, `display: contents`), the button is their sibling
+- 2026-12-17 02:04 P6 PROBE 5 (browser, after the fix, whole preview and V8 sequence again): 19 checks, 19 ok (one columns request per preview, banner, predicted = "alone" value of the table (+73 lx), simulated +68 lx, picture after Escape and after Cancel equals the start, the button does not select the box, a click on the cells does, refused undo under a preview, Apply disabled for the fixed column C2, Apply deletes without a new columns request, region 354 lx -> 421 lx for a simulated gain of +68 lx (both sides rounded to 1 lx), one undo step, undo restores box and picture, V8: one jointmap request on selecting a box, picture changes, deselect returns to g_occ)
+- 2026-12-17 02:26 P6 found: a probe region that lost all its texels showed "No target texel has a deficit" as "probe region"; it is dropped now (A64). PROBE 6: 8 checks, 8 ok (no region: no links; tab closed: no links, reopened: same picture; dimming updates the header, explain requested, no columns; region dropped after a preset load and after deleting its desk; no page errors)
+- 2026-12-17 02:26 P6 found: the simulated gain compared different texel sets when the region reaches onto the previewed box; both means leave those texels out now (A68). PROBE 7 for a hall preview FAILED TO RUN (rack front not visible from the default camera, probe error); PROBE 8 (office, SB1:top painted into Desks): 2 checks, 2 ok
+- 2026-12-17 02:26 TEST final state: client type check 0 errors, server build 0 errors; self-test SUMMARY passed=19 failed=1 notrun=0 (T13 FAIL, O1); `--check-explain` PASS rel=1.02e-009
+- 2026-12-17 02:26 SMOKE 19 of 19 PASS (bench 62 ms); screenshots office-P1, office-P1-top, office-P2, hall-H1, hall-H1-top, office-preview opened
+- 2026-12-17 02:26 P6 PROBLEM O3: `hall-H1` links are orange, the checklist expects red; b = 0.9424 for the four nearest lights, red needs b > 0.95; no threshold, formula or preset changed
+- 2026-12-17 02:26 P6 comment review: four comments that restated the code or named a spec block removed; builds 0 errors
+- 2026-12-17 02:26 P6 ASSUME A60 to A73, finding 14, CLAUDE.md updated (endpoints, request rules, region, preview, no stopPropagation); P6 DONE WITH OPEN PROBLEMS

@@ -107,8 +107,22 @@ module Update =
             { model with Scene = s; History = h; Ghost = NoGhost }
         | None -> model
 
+    let private dropPreview (model : Model) =
+        if model.Preview.IsNone then model
+        else
+            PreviewColumns.cancel ()
+            { model with Preview = None }
+
+    // A preview is looked at, then applied or cancelled; the scene under it does not change.
+    let private changesScene (msg : Message) =
+        match msg with
+        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ -> true
+        | _ -> false
+
     let private step (env : Env<Message>) (model : Model) (msg : Message) : Model =
         match msg with
+        | _ when model.Preview.IsSome && changesScene msg ->
+            showToast env "Apply or cancel the preview first." model
         | CameraMessage msg ->
             if msg = OrbitMessage.Rendered then Bench.frameRendered env model.RecomputeMs
             camera env msg model
@@ -142,7 +156,8 @@ module Update =
                 | Some "suggestions" -> SuggestionsTab
                 | Some "scenarios" -> ScenariosTab
                 | _ -> PropertiesTab
-            loadPreset env preset (ApiConfig.urlParam "mode" |> Option.bind Json.parseMode) { model with RightTab = tab }
+            let region = ApiConfig.urlParam "probe" |> Option.bind Region.named
+            loadPreset env preset (ApiConfig.urlParam "mode" |> Option.bind Json.parseMode) { model with RightTab = tab; Region = region }
         | LoadPreset name ->
             loadPreset env name None (commitPending model)
         | ColumnsArrived (generation, _, scene, result) ->
@@ -162,9 +177,7 @@ module Update =
                         { model with
                             Sim = Some { Layout = layout; Cols = Map.ofArray cols }
                             SimGeoKey = Sim.geometryKey scene
-                            ColLights = scene.Lights |> Array.map (fun l -> l.Id, l) |> Map.ofArray
-                            SurfaceGeo = Derive.surface layout
-                            EdgeLines = Derive.edges layout }
+                            ColLights = scene.Lights |> Array.map (fun l -> l.Id, l) |> Map.ofArray }
         | LightColumnsArrived (generation, light, result) ->
             match result with
             | Result.Error e ->
@@ -187,6 +200,8 @@ module Update =
         | SetShowZones on -> viewEdit env (Edit.setShowZones on) model
         | SetShowMounts on -> viewEdit env (Edit.setShowMounts on) model
         | SetBrushRadius r -> viewEdit env (Edit.setBrushRadius r) model
+        | SetProbeRadius r -> viewEdit env (Edit.setProbeRadius r) model
+        | SetReferenceLevel lx -> viewEdit env (Edit.setReferenceLevel lx) model
         | SetLegend (mode, legend) ->
             match Display.withLegend mode legend model.Scene with
             | Result.Ok s -> { model with Scene = s }
@@ -263,6 +278,77 @@ module Update =
             Script.processed ()
             model
 
+        | SetRegion region ->
+            if model.Region = region then model else { model with Region = region }
+        | SetLinkHover light ->
+            if model.LinkHover = light then model else { model with LinkHover = light }
+        | ExplainArrived (generation, result) ->
+            Requests.landed ()
+            if not (Explain.isCurrent generation) then model
+            else
+                match result with
+                | Result.Ok shares ->
+                    let model = { model with ExplainOcc = Some shares }
+                    // A preview that started before the answer gets its prediction now.
+                    match model.Preview with
+                    | Some p when p.Predicted.IsNone ->
+                        let sole = shares |> Array.tryFind (fun o -> o.Id = p.BoxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0
+                        { model with Preview = Some { p with Predicted = Some sole } }
+                    | _ -> model
+                | Result.Error e -> showToast env ("The occluder request failed: " + e) { model with ExplainOcc = Some [||] }
+        | JointMapArrived (generation, boxId, result) ->
+            Requests.landed ()
+            if not (JointMap.isCurrent generation) then model
+            else
+                match result with
+                | Result.Ok map -> { model with JointMap = Some (boxId, map) }
+                | Result.Error e -> showToast env ("The blocked light of the box could not be computed: " + e) model
+
+        | PreviewWithout boxId ->
+            let model = dropPreview model
+            let s = model.Scene
+            if model.Busy || model.Sim.IsNone || model.SimGeoKey <> model.GeoKey then
+                showToast env "The simulation is still running. Try again in a moment." model
+            elif (Edit.tryBox s boxId).IsNone then showToast env "No such box." model
+            else
+                // A temporary scene, also for a fixed box: Edit.deleteBox refuses those.
+                let without = { s with Boxes = s.Boxes |> Array.filter (fun b -> b.Id <> boxId) }
+                PreviewColumns.request env without
+                let sole =
+                    model.ExplainOcc |> Option.map (fun shares ->
+                        shares |> Array.tryFind (fun o -> o.Id = boxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0)
+                { commitPending model with
+                    Preview = Some { BoxId = boxId; Scene = without; Sim = None; Predicted = sole; Simulated = None }
+                    Ghost = NoGhost
+                    HoverTarget = NoHover }
+        | PreviewColumnsArrived (generation, result) ->
+            Requests.landed ()
+            match model.Preview, result with
+            | Some p, _ when not (PreviewColumns.isCurrent generation) || p.Sim.IsSome -> model
+            | Some p, Result.Ok (n, cols) ->
+                let layout = Layout.build p.Scene
+                if layout.N <> n then showToast env "The preview result does not match its scene and was dropped." (dropPreview model)
+                else { model with Preview = Some { p with Sim = Some { Layout = layout; Cols = Map.ofArray cols } } }
+            | Some _, Result.Error e -> showToast env ("The preview request failed: " + e) (dropPreview model)
+            | None, _ -> model
+        | CancelPreview -> dropPreview model
+        | ApplyPreview ->
+            match model.Preview with
+            | Some ({ Sim = Some sim } as p) ->
+                match Edit.deleteBox p.BoxId model.Scene with
+                | Result.Ok s ->
+                    // The columns of the preview are the columns of the new scene.
+                    Columns.adopt s
+                    { model with
+                        Preview = None
+                        Scene = s
+                        History = History.push model.Scene model.History
+                        Sim = Some sim
+                        SimGeoKey = Sim.geometryKey s
+                        ColLights = s.Lights |> Array.map (fun l -> l.Id, l) |> Map.ofArray }
+                | Result.Error e -> showToast env e model
+            | _ -> model
+
         | BenchStep k ->
             match Array.tryHead model.Scene.Lights with
             | None -> model
@@ -270,6 +356,10 @@ module Update =
                 Bench.stepApplied k
                 if k < Bench.steps then viewEdit env (Edit.setDimming light.Id (Bench.level k light.D)) model
                 else { model with Bench = Some (Bench.result ()) }
+
+    let private explainInputsSame (a : Model) (b : Model) =
+        same a.Scene.Lights b.Scene.Lights && same a.Scene.Boxes b.Scene.Boxes && same a.Scene.Room b.Scene.Room
+        && same a.Scene.Zones b.Scene.Zones && same a.Scene.RoomPaint b.Scene.RoomPaint && same a.Region b.Region
 
     let update (env : Env<Message>) (model : Model) (msg : Message) =
         let m = step env model msg
@@ -293,15 +383,43 @@ module Update =
                 else
                     let gone (id : string) = Edit.zoneIndex s id < 0
                     let m = match m.ActiveZone with Some id when gone id -> { m with ActiveZone = None } | _ -> m
-                    match m.ZoneForm with EditZoneForm id when gone id -> { m with ZoneForm = NoZoneForm } | _ -> m
+                    let m = match m.ZoneForm with EditZoneForm id when gone id -> { m with ZoneForm = NoZoneForm } | _ -> m
+                    match m.Region with
+                    | Some (ZoneRegion id) when gone id -> { m with Region = None }
+                    | _ -> m
             let m =
                 if arrival || objectsChanged || not (same s.Room model.Scene.Room) then
                     let busy = Columns.sync env s m.ColLights
                     if busy = m.Busy then m else { m with Busy = busy }
                 else m
+            // Occluder shares: asked for again whenever what they depend on changed while the tab is open.
+            let m =
+                if m.RightTab = ExplainTab && (model.RightTab <> ExplainTab || not (explainInputsSame model m)) then
+                    Explain.request env s (m.Region |> Option.defaultValue Deficit)
+                    if m.ExplainOcc.IsNone then m else { m with ExplainOcc = None }
+                else m
+            let m =
+                match Derive.jointBox m with
+                | Some id when Derive.jointBox model <> Some id || objectsChanged ->
+                    JointMap.request env s id
+                    if m.JointMap.IsNone then m else { m with JointMap = None }
+                | _ -> m
+            // View settings changed under a preview: its scene follows.
+            let m =
+                match m.Preview with
+                | Some p when not (same p.Scene.View s.View) -> { m with Preview = Some { p with Scene = { p.Scene with View = s.View } } }
+                | _ -> m
             if same m model then model
             else
                 let m = Derive.refresh model m
+                // A region that lost all its texels (its box moved or is gone) is dropped:
+                // the tab then explains the deficit region instead of an empty one.
+                let m =
+                    match m.Region, m.Derived with
+                    | Some _, Some d when d.RegionTexels.Length = 0 && m.Preview.IsNone && m.SimGeoKey = m.GeoKey ->
+                        if m.RightTab = ExplainTab then Explain.request env s Deficit
+                        Derive.refresh m { m with Region = None; ExplainOcc = None }
+                    | _ -> m
                 let m =
                     match msg with
                     // A full recompute counts from its request.

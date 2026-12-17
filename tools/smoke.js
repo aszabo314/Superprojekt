@@ -26,6 +26,21 @@ const cases = [
       const rows = Array.from(document.querySelectorAll('.zn-row .pn-name')).map(e => e.textContent.trim());
       return rows.length === 4 && rows[3] === 'Test' ? '' : 'zone list is [' + rows.join(', ') + '], expected 4 zones, the last one "Test"';
     } },
+  // Probe regions of the planted cases: the cause class of the Explain tab.
+  { name: 'office-P1', params: 'preset=office&probe=P1&tab=explain', read: status, cause: 'OCC' },
+  { name: 'office-P2', params: 'preset=office&probe=P2&tab=explain', read: status, cause: 'COVERAGE' },
+  { name: 'office-P3', params: 'preset=office&probe=P3&tab=explain', read: status, cause: 'DIM' },
+  { name: 'hall-H1', params: 'preset=hall&probe=H1&tab=explain', read: status, cause: 'OCC' },
+  // From the default camera the shelves hide the P1 desk and a rack hides the H1 disc.
+  { name: 'office-P1-top', params: 'preset=office&probe=P1&tab=explain', keys: ['t'], read: status, cause: 'OCC' },
+  { name: 'hall-H1-top', params: 'preset=hall&probe=H1&tab=explain', keys: ['t'], read: status, cause: 'OCC' },
+  { name: 'office-preview', params: 'preset=office&probe=P1&tab=explain&script=previewSB1', read: status,
+    check: () => {
+      const b = document.querySelector('#preview-banner');
+      if (!b || b.classList.contains('hidden')) return 'the preview banner is missing';
+      const sim = document.querySelector('#preview-simulated');
+      return /lx/.test(b.textContent + sim.textContent) ? '' : 'the simulated gain is not shown (' + sim.textContent + ')';
+    } },
 ];
 
 function findBrowser() {
@@ -88,6 +103,20 @@ async function runCase(browser, baseUrl, c, outDir) {
     if (/(^|&)script=/.test(c.params)) {
       await page.waitForFunction(() => document.querySelector('#script-done') !== null, { timeout: 180000 });
       await new Promise(r => setTimeout(r, 1500));
+    }
+    if (/(^|&)tab=explain/.test(c.params)) {
+      // The occluder table is filled by a server answer.
+      await page.waitForFunction(() => {
+        const cause = document.querySelector('#explain-cause');
+        const computing = document.querySelector('.ex-computing');
+        return cause && cause.textContent.trim() !== '' && computing && computing.classList.contains('hidden');
+      }, { timeout: 180000 });
+      await new Promise(r => setTimeout(r, 800));
+    }
+    if (c.cause) {
+      const cause = await page.$eval('#explain-cause', e => e.textContent.trim());
+      detail += (detail ? ' ' : '') + '#explain-cause="' + cause + '"';
+      if (cause !== c.cause) problems.push('#explain-cause is ' + cause + ', expected ' + c.cause);
     }
     if (/(^|&)bench=1/.test(c.params)) {
       await page.waitForFunction(() => {

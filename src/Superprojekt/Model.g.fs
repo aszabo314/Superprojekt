@@ -1,5 +1,5 @@
-//40ec61e2-c2c9-6dfc-2d04-e932e6214452
-//5528b41f-331c-a568-f217-cded31984f9d
+//6c9d6dac-565c-e3ef-35b2-c2b8eee05c12
+//3b10c6f4-39b1-fd31-1f4d-8201d252dcc1
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -32,6 +32,8 @@ type AdaptiveModel(value : Model) =
     let _Selection_ = FSharp.Data.Adaptive.cval(value.Selection)
     let _RightTab_ = FSharp.Data.Adaptive.cval(value.RightTab)
     let _Props_ = FSharp.Data.Adaptive.cval(value.Props)
+    let _ExplainVM_ = FSharp.Data.Adaptive.cval(value.ExplainVM)
+    let _PreviewVM_ = FSharp.Data.Adaptive.cval(value.PreviewVM)
     let _SurfaceGeo_ = FSharp.Data.Adaptive.cval(value.SurfaceGeo)
     let _SurfaceColors_ = Adaptify.ChangeableValueCustomEquality(value.SurfaceColors, (fun (va : (Microsoft.FSharp.Core.float32)[]) (vb : (Microsoft.FSharp.Core.float32)[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<(Microsoft.FSharp.Core.float32)[]>.ShallowEquals(va, vb)))
     let _MarkerGeo_ = FSharp.Data.Adaptive.cval(value.MarkerGeo)
@@ -73,6 +75,8 @@ type AdaptiveModel(value : Model) =
             _Selection_.Value <- value.Selection
             _RightTab_.Value <- value.RightTab
             _Props_.Value <- value.Props
+            _ExplainVM_.Value <- value.ExplainVM
+            _PreviewVM_.Value <- value.PreviewVM
             _SurfaceGeo_.Value <- value.SurfaceGeo
             _SurfaceColors_.Value <- value.SurfaceColors
             _MarkerGeo_.Value <- value.MarkerGeo
@@ -113,6 +117,13 @@ type AdaptiveModel(value : Model) =
     member __.Ghost = __value.Ghost
     member __.RightTab = _RightTab_ :> FSharp.Data.Adaptive.aval<RightTab>
     member __.Props = _Props_ :> FSharp.Data.Adaptive.aval<PropsVM>
+    member __.Region = __value.Region
+    member __.ExplainVM = _ExplainVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<Lightsim.ExplainVM>>
+    member __.ExplainOcc = __value.ExplainOcc
+    member __.LinkHover = __value.LinkHover
+    member __.JointMap = __value.JointMap
+    member __.Preview = __value.Preview
+    member __.PreviewVM = _PreviewVM_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.option<PreviewVM>>
     member __.SurfaceGeo = _SurfaceGeo_ :> FSharp.Data.Adaptive.aval<SurfaceGeo>
     member __.SurfaceColors = _SurfaceColors_ :> FSharp.Data.Adaptive.aval<(Microsoft.FSharp.Core.float32)[]>
     member __.MarkerGeo = _MarkerGeo_ :> FSharp.Data.Adaptive.aval<MarkerGeo>

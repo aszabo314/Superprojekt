@@ -55,6 +55,8 @@ type Message =
 
     | SetShowMounts of bool
     | SetBrushRadius of float
+    | SetProbeRadius of float
+    | SetReferenceLevel of float
     | SetHover of HoverTarget
 
     | SetTool of Tool
@@ -78,5 +80,14 @@ type Message =
     | Undo
     | Redo
     | ScriptEnd
+
+    | SetRegion of Region option
+    | SetLinkHover of string option
+    | ExplainArrived of generation : int * Result<OccluderShare[], string>
+    | JointMapArrived of generation : int * boxId : string * Result<float32[], string>
+    | PreviewWithout of boxId : string
+    | PreviewColumnsArrived of generation : int * Result<int * (string * Columns)[], string>
+    | ApplyPreview
+    | CancelPreview
 
     | BenchStep of int

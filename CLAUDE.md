@@ -26,6 +26,7 @@ A throwaway lighting-design demonstrator (shadow explanation, cost of upkeep, ed
 | Browser smoke test, starts and stops the built server itself | `sh tools/smoke-run.sh [case ...]` |
 | Run a message script after load (`UpdateHelpers.Script`), marker `#script-done` | `http://localhost:8002/?preset=office&script=edit1` |
 | Scene JSON of a preset | `dotnet run --project src/Superserver -- --dump-preset office` |
+| Occluder shares of the server against the library, server running | `dotnet run --no-build --project src/Superserver -- --check-explain [url]` |
 
 ## Style
 
@@ -51,6 +52,9 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 - GUI code reads the small mirrored fields (`ViewSettings`, `Legend`, `StatusVM`, `Hover`), never the whole `Scene`.
 - **Every scene change is an `EditOp` applied through `Edit.fs`**: `Commit op` is one undo step; `Live op` changes the scene without one and `CommitLive` / `ToolUp` close the step (`Model.Pending` holds the scene before the drag). View settings go through `viewEdit` and never enter the history.
 - **Nobody requests columns by hand.** `UpdateHelpers.Columns.sync` runs in `Update.update` after every message that changed lights, boxes or the room and after every response; it compares the scene with `Model.ColLights` (the light each held column set was computed for) and asks for all columns or for single lights. Only preset load, undo and redo call `Columns.requestAll` themselves. Geometry is compared by `Sim.geometryKey`, so a new box record with the same footprint (a zone on a face) stays local.
+- **Occluder shares and joint maps are requested in `Update.update`, never from a handler**: `Explain.request` when the Explain tab is open and lights, boxes, room, zones, paint or the region changed (at most one request per 80 ms, the last region wins); `JointMap.request` when V8 shows a selected box. Both clear the previous answer first, so the panel shows "computing" instead of numbers of another region. `Requests` counts what is in flight for `#script-done`.
+- **A region is `Model.Region`; `None` means the deficit region.** A region that resolves to no texel after a recompute (its box moved or is gone, another preset) is dropped in `Update.update`.
+- **A preview is a second scene with its own columns** (`Model.Preview`), never a scene change: `Derive.shown` picks what the viewport shows, the Explain panel keeps the numbers of the scene, and every message that would change the scene is refused while it is set. `ApplyPreview` deletes the box as one undo step and adopts the preview's columns.
 - **The left mouse button belongs to the active tool.** `OrbitController.getAttributes` does not emit left-button downs; the pointer handler in `View.fs` emits the camera `PointerDown` when a left drag is to orbit.
 - **Camera rule**: no GUI interaction moves the main 3D camera without an explicit user prompt (double-click fly-to, the camera keys, preset load, file load).
 
@@ -141,7 +145,7 @@ Edit.fs              state functions (Result<SceneState, string>) and History
 Suggest.fs           list 1 and preview (server only); list 2 and apply
 Display.fs           legends, value → colour, vertex colours (RGBA bytes, 4 per texel)
 Pick.fs              camera ray, pick, plane hits, snapping
-Json.fs              state and scenario file (Utf8JsonWriter / JsonDocument)
+Json.fs              state and scenario file, region and occluder shares on the wire (Utf8JsonWriter / JsonDocument)
 Presets.fs           office, hall, unit scene U
 Panels.fs            view models: status, hover, Explain, Cost, Suggestions, Scenarios
 SelfTest.fs          T1 to T20                                                            (server only)
@@ -161,14 +165,14 @@ OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark l
 Model.fs / .g.fs       Model
 LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, Discs, GlyphLines, LineGlyphs
 Primitives.fs          widgets, showWhen, observedRender, mark ink, textField, menu
-Derive.fs              scene + columns → buffers, colours, markers, status, hover, overlays, properties (called by the reducer)
+Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, overlays, properties (called by the reducer)
 Messages.fs            Message DU
-UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Script, Bench
+UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, JointMap, PreviewColumns, Script, Bench
 Update.fs              the reducer
 SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
 GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, zones and mounting point toggles
-GuiPanels.fs           left panel (palettes, zone list, brush, reflectance, exposure), right panel (tabs, Properties)
-GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, status bar, bench, orientation indicator
+GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, Properties, Explain)
+GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, preview banner, status bar, bench, orientation indicator
 View.fs                view function, frustum, keys + App module
 ShaderCache.fs / Program.fs
 ```
@@ -177,9 +181,9 @@ ShaderCache.fs / Program.fs
 
 ```
 SimCache.fs          bounded caches for geometry data and per-light columns
-QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns
+QueryHandlers.fs     the error shell, scene parsing, POST /api/sim/columns, /api/sim/explain, /api/sim/jointmap
 Handlers.fs          routing
-Program.fs           ASP.NET startup, --selftest switch
+Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --check-explain
 ```
 
 ## Build notes
@@ -206,6 +210,7 @@ Program.fs           ASP.NET startup, --selftest switch
 - CSS `~` sibling combinator breaks (Aardvark inserts wrapper nodes) — use `:has()` on a known ancestor.
 - `RenderControlInfo` and `TraversalState` both have `.Runtime` — annotate `(info : Aardvark.Dom.RenderControlInfo)` when ambiguous.
 - **One `OnBoot` per element** — a second one replaces the first. Put everything the element needs at boot into one script.
+- **There is no `stopPropagation`.** A button inside a clickable element fires both handlers. Make the clickable part a sibling of the button (`.ex-cells` with `display: contents` keeps the grid).
 - `yield!` is not supported in the CE builders — use OnBoot JS with MutationObserver for dynamic SVG/canvas (`observedRender`). CE ambiguity errors (FS0792) around `AList`/`aval` expressions in `div { }` are fixed by binding the expression to a `let` first.
 - **OnBoot may run before a later-sibling node is mounted.** Look siblings up lazily inside the handler; boot-time capture is only safe for ancestors (`closest(...)`).
 - **A render control must never be `display: none`** — a collapsed control loses its viewport. Hide one with `visibility: hidden` and gate its scene with `Sg.Active`.

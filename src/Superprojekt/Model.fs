@@ -30,6 +30,7 @@ type Tool =
     | LightTool
     | BoxTool
     | PaintTool
+    | ProbeTool
 
 type Selection =
     | NoSelection
@@ -37,12 +38,12 @@ type Selection =
     | BoxSel of string
 
 // Pending placement (light tool, box tool), the candidate of a box drag, or
-// the brush on a room face.
+// the brush / probe circle on a face (index into the layout faces).
 type Ghost =
     | NoGhost
     | LightGhost of mount : int
     | BoxGhost of x0 : float * y0 : float * size : V3 * valid : bool
-    | BrushGhost of slot : int * centre : V3
+    | RingGhost of face : int * centre : V3 * radius : float
 
 // The inline form of the zone list.
 type ZoneForm =
@@ -62,6 +63,19 @@ type PropsVM =
     | LightProps of LightPropsVM
     | BoxProps of BoxPropsVM
 
+// A temporary scene without one box, shown instead of the scene once its
+// columns have arrived.
+type Preview =
+    { BoxId : string
+      Scene : SceneState
+      Sim : ClientSim option
+      // Gain of E on the region in lx: sole of the box (direct light only),
+      // and the difference of the two simulations.
+      Predicted : float option
+      Simulated : float option }
+
+type PreviewVM = { Label : string; Predicted : string; Simulated : string; CanApply : bool; Ready : bool }
+
 // What the reducer keeps between messages to recompute only what changed.
 [<ReferenceEquality>]
 type Derived =
@@ -71,7 +85,12 @@ type Derived =
       Fields : Fields
       FieldScene : SceneState     // scene of the last fields computation
       ColorScene : SceneState     // scene of the last colour computation
-      ColorLight : string option } // light whose contribution the colours show (V7)
+      ColorLight : string option  // light whose contribution the colours show (V7)
+      ColorRegion : int[]         // highlighted texels in the colours
+      ColorTints : (int * float)[]
+      ColorJoint : float32[]      // joint map in the colours (V8), empty = none
+      Layout : Layout             // layout of SurfaceGeo and EdgeLines
+      RegionTexels : int[] }      // texels of the probe region, empty without one
 
 [<ModelType>]
 type Model =
@@ -117,6 +136,24 @@ type Model =
         Ghost : Ghost
         RightTab : RightTab
         Props : PropsVM
+
+        // Region of the probe tool; None = the Explain tab looks at all texels with a deficit.
+        [<NonAdaptive>]
+        Region : Region option
+        // None while the Explain tab is closed.
+        ExplainVM : ExplainVM option
+        // Occluder shares of the server for the current scene and region; None = not yet answered.
+        [<NonAdaptive>]
+        ExplainOcc : OccluderShare[] option
+        // Light whose row of the Explain tab is under the pointer.
+        [<NonAdaptive>]
+        LinkHover : string option
+        // Joint map of a box (V8) for the current scene.
+        [<NonAdaptive>]
+        JointMap : (string * float32[]) option
+        [<NonAdaptive>]
+        Preview : Preview option
+        PreviewVM : PreviewVM option
 
         SurfaceGeo    : SurfaceGeo
         SurfaceColors : float32[]
@@ -182,6 +219,14 @@ module Model =
             Ghost = NoGhost
             RightTab = PropertiesTab
             Props = NoProps
+
+            Region = None
+            ExplainVM = None
+            ExplainOcc = None
+            LinkHover = None
+            JointMap = None
+            Preview = None
+            PreviewVM = None
 
             // Never zero-length: the backend rejects empty buffers.
             SurfaceGeo    = { Positions = Array.zeroCreate 3; Indices = [| 0 |]; Count = 0 }

@@ -303,6 +303,65 @@ module Json =
 
     let stateOfJson (json : string) : Result<SceneState, string> = parse json readState
 
+    // Region descriptor of the query bodies. "faces" carries the named
+    // regions that span whole faces.
+    let writeRegion (w : Utf8JsonWriter) (name : string) (r : Region) =
+        w.WriteStartObject name
+        match r with
+        | Disc (face, c, radius) ->
+            w.WriteString("kind", "disc")
+            w.WriteString("face", face)
+            writeV3 w "center" c
+            w.WriteNumber("radius", radius)
+        | ZoneRegion id ->
+            w.WriteString("kind", "zone")
+            w.WriteString("zone", id)
+        | Deficit -> w.WriteString("kind", "deficit")
+        | Faces keys ->
+            w.WriteString("kind", "faces")
+            w.WriteStartArray "faces"
+            for k in keys do w.WriteStringValue k
+            w.WriteEndArray()
+        w.WriteEndObject()
+
+    // Throws FormatException on anything that is not a region.
+    let readRegion (e : JsonElement) : Region =
+        let text (name : string) =
+            match tryProp e name with
+            | Some v when v.ValueKind = JsonValueKind.String -> v.GetString()
+            | _ -> raise (System.FormatException (sprintf "The region has no field \"%s\"." name))
+        match (if e.ValueKind = JsonValueKind.Object then str e "kind" "" else "") with
+        | "disc" ->
+            match tryProp e "center", tryProp e "radius" with
+            | Some c, Some r when c.ValueKind = JsonValueKind.Array && c.GetArrayLength() = 3 && r.ValueKind = JsonValueKind.Number ->
+                Disc (text "face", readV3 c, r.GetDouble())
+            | _ -> raise (System.FormatException "A disc region needs a center [x, y, z] and a radius.")
+        | "zone" -> ZoneRegion (text "zone")
+        | "deficit" -> Deficit
+        | "faces" ->
+            match tryProp e "faces" with
+            | Some a when a.ValueKind = JsonValueKind.Array -> Faces [| for k in a.EnumerateArray() -> k.GetString() |]
+            | _ -> raise (System.FormatException "A faces region needs the list of face keys.")
+        | other -> raise (System.FormatException (sprintf "Unknown region kind \"%s\"." other))
+
+    let writeOccluders (w : Utf8JsonWriter) (name : string) (shares : OccluderShare[]) =
+        w.WriteStartArray name
+        for o in shares do
+            w.WriteStartObject()
+            w.WriteString("id", o.Id)
+            w.WriteNumber("shap", o.Shap)
+            w.WriteNumber("sole", o.Sole)
+            w.WriteNumber("joint", o.Joint)
+            w.WriteEndObject()
+        w.WriteEndArray()
+
+    let readOccluders (e : JsonElement) : OccluderShare[] =
+        [| for o in e.EnumerateArray() ->
+            { Id = o.GetProperty("id").GetString()
+              Shap = o.GetProperty("shap").GetDouble()
+              Sole = o.GetProperty("sole").GetDouble()
+              Joint = o.GetProperty("joint").GetDouble() } |]
+
     let writeSummary (w : Utf8JsonWriter) (name : string) (m : ScenarioSummary) =
         w.WriteStartObject name
         w.WriteNumber("power", m.Power)

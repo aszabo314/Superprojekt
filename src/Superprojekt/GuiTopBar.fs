@@ -45,6 +45,7 @@ module GuiTopBar =
             toolButton "tool-light" "Light" "Place a light (L)" LightTool
             toolButton "tool-box" "Box" "Place a box (B)" BoxTool
             toolButton "tool-paint" "Paint" "Paint a zone: drag on room faces, click a box face; Alt erases, Shift+click fills (P)" PaintTool
+            toolButton "tool-probe" "Probe" "Probe a region: click or drag on a face, Shift+click takes the whole zone, Esc clears (R)" ProbeTool
             span { Class "tb-sep" }
             historyButton "btn-undo" "Undo" "Undo (Ctrl+Z)" model.CanUndo Undo
             historyButton "btn-redo" "Redo" "Redo (Ctrl+Y)" model.CanRedo Redo

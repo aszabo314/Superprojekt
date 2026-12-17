@@ -264,6 +264,17 @@ module GuiOverlays =
                 })
         }
 
+    let previewBanner (model : AdaptiveModel) =
+        div {
+            Attribute("id", "preview-banner")
+            Class "preview-banner"
+            Primitives.showWhen (model.PreviewVM |> AVal.map Option.isSome)
+            model.PreviewVM |> AVal.map (function
+                | Some p when p.Ready -> "Preview: " + p.Label
+                | Some p -> "Preview: " + p.Label + " (computing)"
+                | None -> "")
+        }
+
     let statusBar (model : AdaptiveModel) =
         let item (label : string) (id : string) (value : aval<string>) =
             span {

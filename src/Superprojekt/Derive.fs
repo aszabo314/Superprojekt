@@ -80,12 +80,28 @@ module Derive =
     let private white = V4d(1.0, 1.0, 1.0, 1.0)
     let private invalidRed = let struct (r, g, b) = Catalog.hexRgb "#e74c3c" in V4d(r, g, b, 1.0)
 
-    // Selection (duplex) and ghost (single stroke): under-strokes, then the
-    // strokes drawn above them.
+    // Selection (duplex), links of the Explain tab (status colour over ink)
+    // and ghost (single stroke): under-strokes, then the strokes drawn above them.
     let overlays (m : Model) : (V3d * V3d * V4d * float)[] * (V3d * V3d * V4d * float)[] =
         let s = m.Scene
         let under = ResizeArray<V3d * V3d * V4d * float>()
         let cores = ResizeArray<V3d * V3d * V4d * float>()
+        match m.ExplainVM with
+        | Some vm ->
+            let ink = Primitives.markInkV3d
+            for link in vm.Links do
+                let struct (r, g, b) = Catalog.hexRgb link.Color
+                // The link of the row under the pointer stands out, the others step back.
+                let alpha, extra =
+                    match m.LinkHover with
+                    | Some id when id = link.LightId -> 1.0, 2.0
+                    | Some _ -> 0.25, 0.0
+                    | None -> 0.9, 0.0
+                let from = v3d link.From
+                for target in link.To do
+                    under.Add(from, v3d target, V4d(ink, alpha), link.Width + extra + 2.4)
+                    cores.Add(from, v3d target, V4d(r, g, b, alpha), link.Width + extra)
+        | None -> ()
         // LineGlyphs.duplex draws the ink stroke first.
         let layer (col : V4d) = if col.X < 0.5 then under else cores
         match m.Selection with
@@ -114,9 +130,12 @@ module Derive =
         | BoxGhost (x0, y0, size, valid) ->
             let h = V3d(size.X, size.Y, size.Z) * 0.5
             LineGlyphs.addBoxOutline cores (V3d(x0, y0, 0.0) + h) h.X h.Y h.Z (if valid then white else invalidRed) 1.6
-        | BrushGhost (slot, centre) ->
-            let f = Layout.roomFace s slot
-            LineGlyphs.addRing cores (v3d (centre + f.N * 0.01)) (v3d f.U) (v3d f.V) s.View.BrushRadius white 1.6 40
+        | RingGhost (face, centre, radius) ->
+            match m.Sim with
+            | Some sim when face >= 0 && face < sim.Layout.Faces.Length ->
+                let f = sim.Layout.Faces.[face]
+                LineGlyphs.addRing cores (v3d (centre + f.N * 0.01)) (v3d f.U) (v3d f.V) radius white 1.6 40
+            | _ -> ()
         | NoGhost -> ()
         under.ToArray(), cores.ToArray()
 
@@ -152,10 +171,10 @@ module Derive =
     let private sameColorView (a : ViewSettings) (b : ViewSettings) =
         same a b || (a.Mode = b.Mode && a.Exposure = b.Exposure && a.ShowZones = b.ShowZones && same a.Legends b.Legends)
 
-    let private hover (m : Model) (l : Layout) (f : Fields) : HoverVM option =
+    let private hover (m : Model) (s : SceneState) (l : Layout) (f : Fields) : HoverVM option =
         match m.HoverTarget with
-        | TexelHover i when i >= 0 && i < l.N -> Some (Panels.hoverTexel m.Scene l f i)
-        | LightHover id -> Panels.hoverLight m.Scene id
+        | TexelHover i when i >= 0 && i < l.N -> Some (Panels.hoverTexel s l f i)
+        | LightHover id -> Panels.hoverLight s id
         | _ -> None
 
     // The light whose contribution V7 shows.
@@ -164,18 +183,40 @@ module Derive =
         | LightSel id when m.Scene.View.Mode = 7 -> Some id
         | _ -> None
 
-    // Fields, colours, markers, status and hover from scene and columns.
+    // The box whose joint map V8 shows.
+    let jointBox (m : Model) =
+        match m.Selection with
+        | BoxSel id when m.Scene.View.Mode = 8 -> Some id
+        | _ -> None
+
+    // What the viewport shows: the preview scene once its columns are there,
+    // otherwise the scene.
+    let private shown (m : Model) : SceneState * ClientSim option * bool =
+        match m.Preview with
+        | Some p when p.Sim.IsSome -> p.Scene, p.Sim, true
+        | _ -> m.Scene, m.Sim, false
+
+    let private noTexels : int[] = [||]
+    let private noTints : (int * float)[] = [||]
+    let private noJoint : float32[] = [||]
+
     let private simStage (old : Model) (m : Model) : Model =
-        if same old.Scene m.Scene && same old.Sim m.Sim && old.HoverTarget = m.HoverTarget
-           && contributionLight old = contributionLight m then m
+        let s0, sim0, _ = shown old
+        let s, simOpt, inPreview = shown m
+        if same s0 s && same sim0 simOpt && old.HoverTarget = m.HoverTarget
+           && contributionLight old = contributionLight m && jointBox old = jointBox m
+           && same old.Region m.Region && same old.ExplainOcc m.ExplainOcc && same old.JointMap m.JointMap
+           && (old.RightTab = ExplainTab) = (m.RightTab = ExplainTab) then m
         else
-            let s = m.Scene
-            let geoKey = if sameGeometry old.Scene s && m.GeoKey <> "" then m.GeoKey else Sim.geometryKey s
-            match m.Sim with
-            | Some sim when m.SimGeoKey = geoKey ->
+            let geoKey =
+                if inPreview then m.GeoKey
+                elif sameGeometry old.Scene s && m.GeoKey <> "" then m.GeoKey
+                else Sim.geometryKey s
+            match simOpt with
+            | Some sim when inPreview || m.SimGeoKey = geoKey ->
                 let t0 = nowMs ()
                 let l = sim.Layout
-                let prev = if same old.Sim m.Sim then m.Derived else None
+                let prev = if same sim0 simOpt then m.Derived else None
                 let cols, stats =
                     match prev with
                     | Some d when sameIds d.Lights s.Lights -> d.Cols, d.Stats
@@ -188,22 +229,80 @@ module Derive =
                     | Some d when same d.Cols cols && sameLightColumns d.FieldScene s ->
                         Fields.redim d.FieldScene d.Fields s l cols stats, true
                     | _ -> Fields.compute s l cols stats, true
+
+                // The first picture of a preview: its gain on the region, measured
+                // against the fields of the scene, which are still the cached ones.
+                let m =
+                    match m.Preview, m.Derived, m.Sim with
+                    | Some p, Some d, Some main when inPreview && p.Simulated.IsNone ->
+                        let region =
+                            match m.Region with
+                            | Some _ -> d.RegionTexels
+                            | None -> Region.resolve m.Scene main.Layout d.Fields Deficit
+                        // Texels on the removed box have no counterpart: both means leave them out.
+                        let own = p.BoxId + ":"
+                        let before = region |> Array.filter (fun i -> not (main.Layout.Faces.[main.Layout.FaceOf.[i]].Key.StartsWith own))
+                        let after = Region.remap main.Layout before l
+                        let gain = Region.meanOf l after fields.E - Region.meanOf main.Layout before d.Fields.E
+                        { m with Preview = Some { p with Simulated = Some gain } }
+                    | _ -> m
+
+                let regionTexels =
+                    match m.Region, prev with
+                    | None, _ -> noTexels
+                    | Some _, Some d when not fieldsNew && same old.Region m.Region -> d.RegionTexels
+                    | Some r, _ -> Region.resolve s l fields r
+                let explainOpen = m.RightTab = ExplainTab
+                let vm =
+                    if not explainOpen then None
+                    // The panel keeps the picture of the scene while a preview is shown.
+                    elif inPreview && m.ExplainVM.IsSome then m.ExplainVM
+                    elif fieldsNew || m.ExplainVM.IsNone || old.RightTab <> ExplainTab
+                         || not (same old.Region m.Region) || not (same old.ExplainOcc m.ExplainOcc)
+                         || old.Scene.View.ReferenceLevel <> s.View.ReferenceLevel then
+                        let texels = if m.Region.IsSome then regionTexels else Region.resolve s l fields Deficit
+                        let vm = Panels.explain s l cols (Region.stats s l fields texels) m.Region.IsSome m.ExplainOcc
+                        match m.ExplainVM with
+                        | Some current when current = vm -> m.ExplainVM
+                        | _ -> Some vm
+                    else m.ExplainVM
+                let m = if same vm m.ExplainVM then m else { m with ExplainVM = vm }
+
+                let tints =
+                    match vm with
+                    | Some v when v.FromProbe && not inPreview && v.Tints.Length > 0 -> v.Tints
+                    | _ -> noTints
+                let joint =
+                    match m.JointMap, jointBox m with
+                    | Some (id, map), Some sel when id = sel && map.Length = l.N && not inPreview -> map
+                    | _ -> noJoint
                 let shownLight = contributionLight m
                 let colorsNew =
                     fieldsNew
                     || (match prev with
-                        | Some d -> not (sameColorView d.ColorScene.View s.View) || d.ColorLight <> shownLight
+                        | Some d ->
+                            not (sameColorView d.ColorScene.View s.View) || d.ColorLight <> shownLight
+                            || not (same d.ColorRegion regionTexels) || not (same d.ColorJoint joint)
+                            || not (same d.ColorTints tints || d.ColorTints = tints)
                         | None -> true)
                 let markersNew =
                     match prev with
                     | Some d -> not (same d.Lights s.Lights)
                     | None -> true
+                let geometryNew =
+                    match m.Derived with
+                    | Some d -> not (same d.Layout l)
+                    | None -> true
                 let d =
                     { Cols = cols; Lights = s.Lights; Stats = stats; Fields = fields
                       FieldScene = (match prev with Some d when not fieldsNew -> d.FieldScene | _ -> s)
                       ColorScene = (match prev with Some d when not colorsNew -> d.ColorScene | _ -> s)
-                      ColorLight = shownLight }
+                      ColorLight = shownLight
+                      ColorRegion = regionTexels; ColorTints = tints; ColorJoint = joint
+                      Layout = l
+                      RegionTexels = regionTexels }
                 let m = { m with GeoKey = geoKey; Derived = Some d }
+                let m = if geometryNew then { m with SurfaceGeo = surface l; EdgeLines = edges l } else m
                 let m =
                     if fieldsNew || old.Scene.View.Unit <> s.View.Unit || old.Scene.Name <> s.Name then
                         let vm = Panels.status s fields
@@ -218,7 +317,9 @@ module Derive =
                         let packed =
                             Display.packed
                                 { Scene = s; Layout = l; Fields = fields
-                                  Light = light; JointMap = None; Reference = None; Region = [||]; Tints = [||] }
+                                  Light = light
+                                  JointMap = (if joint.Length > 0 then Some joint else None)
+                                  Reference = None; Region = regionTexels; Tints = tints }
                         { m with SurfaceColors = packed }
                     else m
                 let m =
@@ -228,7 +329,7 @@ module Derive =
                     else m
                 let m =
                     if fieldsNew || old.HoverTarget <> m.HoverTarget then
-                        let h = hover m l fields
+                        let h = hover m s l fields
                         if h = m.Hover then m else { m with Hover = h }
                     else m
                 if fieldsNew || colorsNew then { m with RecomputeMs = nowMs () - t0 } else m
@@ -236,6 +337,19 @@ module Derive =
                 // The geometry is ahead of the columns: the view keeps the previous result.
                 let m = if geoKey = m.GeoKey then m else { m with GeoKey = geoKey }
                 if m.Hover.IsSome then { m with Hover = None } else m
+
+    let private previewStage (old : Model) (m : Model) : Model =
+        if same old.Preview m.Preview then m
+        else
+            let vm =
+                m.Preview |> Option.map (fun p ->
+                    let gain (x : float option) = match x with Some v -> sprintf "%+.0f lx" v | None -> "computing"
+                    { Label = "without " + p.BoxId
+                      Predicted = gain p.Predicted
+                      Simulated = gain p.Simulated
+                      CanApply = (match Edit.tryBox m.Scene p.BoxId with Some b -> b.Movable | None -> false)
+                      Ready = p.Sim.IsSome })
+            if vm = m.PreviewVM then m else { m with PreviewVM = vm }
 
     let private mountsShown (m : Model) =
         m.Scene.View.ShowMounts || m.Tool = LightTool || (match m.Selection with LightSel _ -> true | _ -> false)
@@ -250,7 +364,7 @@ module Derive =
         let m =
             if old.Selection = m.Selection && old.Ghost = m.Ghost && old.ActiveLightType = m.ActiveLightType
                && same old.Scene.Lights s.Lights && same old.Scene.Boxes s.Boxes
-               && old.Scene.View.BrushRadius = s.View.BrushRadius then m
+               && same old.ExplainVM m.ExplainVM && old.LinkHover = m.LinkHover then m
             else
                 let under, cores = overlays m
                 { m with OverlayLines = keepEmpty m.OverlayLines under; OverlayCores = keepEmpty m.OverlayCores cores }
@@ -275,4 +389,4 @@ module Derive =
 
     // `old` is the model before the message, `m` the model after its own changes.
     let refresh (old : Model) (m : Model) : Model =
-        m |> simStage old |> overlayStage old |> propsStage old
+        m |> simStage old |> previewStage old |> overlayStage old |> propsStage old

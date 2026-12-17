@@ -82,6 +82,15 @@ module UpdateHelpers =
             fullPending <- false
             fullOk <- ok
 
+        // The client already holds all columns of `scene` (an applied preview):
+        // nothing to ask for, and whatever is in flight is outdated.
+        let adopt (scene : SceneState) =
+            generation <- generation + 1
+            fullScene <- Some scene
+            fullPending <- false
+            fullOk <- true
+            failed.Clear()
+
         let lightLanded (light : Light) (ok : bool) =
             inFlight.Remove light.Id |> ignore
             if not ok then failed.Add (configKey light) |> ignore
@@ -120,6 +129,92 @@ module UpdateHelpers =
                         | _ -> requestLight env scene l
                 false
 
+    // Requests beside the columns of the scene (explain, joint map, preview)
+    // that have not landed in the reducer yet.
+    module Requests =
+        let mutable private count = 0
+        let started () = count <- count + 1
+        let landed () = count <- max 0 (count - 1)
+        let idle () = count = 0
+
+    // Occluder shares of the Explain tab: at most one request per 80 ms, the
+    // latest inputs win, an older answer is dropped by its generation.
+    module Explain =
+        let private minGapMs = 80.0
+        let mutable private generation = 0
+        let mutable private lastSent = -1e9
+        let mutable private waiting = false
+        let mutable private latest : (SceneState * Region) option = None
+
+        let isCurrent (g : int) = g = generation
+
+        let private send (env : Env<Message>) =
+            match latest with
+            | None -> Requests.landed ()
+            | Some (scene, region) ->
+                latest <- None
+                lastSent <- Derive.nowMs ()
+                let g = generation
+                async {
+                    try
+                        let! r = Query.explain ApiConfig.apiBase.Value scene region false
+                        env.Emit [ExplainArrived(g, r)]
+                    with e ->
+                        env.Emit [ExplainArrived(g, Result.Error e.Message)]
+                } |> Async.StartImmediate
+
+        let request (env : Env<Message>) (scene : SceneState) (region : Region) =
+            generation <- generation + 1
+            let queued = latest.IsSome
+            latest <- Some (scene, region)
+            // One open request per send: a queued one is replaced, not added.
+            if not queued then Requests.started ()
+            let wait = minGapMs - (Derive.nowMs () - lastSent)
+            if wait <= 0.0 && not waiting then send env
+            elif not waiting then
+                waiting <- true
+                task {
+                    do! System.Threading.Tasks.Task.Delay(int (ceil (max 1.0 wait)))
+                    waiting <- false
+                    send env
+                } |> ignore
+
+    module JointMap =
+        let mutable private generation = 0
+
+        let isCurrent (g : int) = g = generation
+
+        let request (env : Env<Message>) (scene : SceneState) (boxId : string) =
+            generation <- generation + 1
+            let g = generation
+            Requests.started ()
+            async {
+                try
+                    let! r = Query.jointmap ApiConfig.apiBase.Value scene boxId
+                    env.Emit [JointMapArrived(g, boxId, r)]
+                with e ->
+                    env.Emit [JointMapArrived(g, boxId, Result.Error e.Message)]
+            } |> Async.StartImmediate
+
+    module PreviewColumns =
+        let mutable private generation = 0
+
+        let isCurrent (g : int) = g = generation
+
+        let cancel () = generation <- generation + 1
+
+        let request (env : Env<Message>) (scene : SceneState) =
+            generation <- generation + 1
+            let g = generation
+            Requests.started ()
+            async {
+                try
+                    let! r = Query.columns ApiConfig.apiBase.Value scene None
+                    env.Emit [PreviewColumnsArrived(g, r)]
+                with e ->
+                    env.Emit [PreviewColumnsArrived(g, Result.Error e.Message)]
+            } |> Async.StartImmediate
+
     // script=<name>: a fixed message sequence, dispatched once after the first
     // load. The sequences double as demo scripts.
     module Script =
@@ -132,6 +227,7 @@ module UpdateHelpers =
             | "paint1" ->
                 [ Commit (AddZone ("Test", 300.0))
                   Commit (FillFace (Array.findIndex (fun n -> n = "wall_y1") Layout.roomFaceNames, s.Zones.Length)) ]
+            | "previewSB1" -> [ PreviewWithout "SB1" ]
             | _ -> []
 
         // 0 = not started, 1 = dispatched, 2 = processed by the reducer, 3 = reported
@@ -149,7 +245,7 @@ module UpdateHelpers =
 
         // #script-done appears once every request the script caused has landed.
         let frameRendered () =
-            if state = 2 && Columns.idle () then
+            if state = 2 && Columns.idle () && Requests.idle () then
                 state <- 3
                 mark "script-done"
 

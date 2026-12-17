@@ -20,6 +20,37 @@ module Query =
             return parse doc.RootElement
         }
 
+    // Occluder shares of a region (shap, sole, joint per box, in lx).
+    let explain (serverUrl : string) (scene : Lightsim.SceneState) (region : Lightsim.Region) (suggestions : bool)
+            : Async<Result<Lightsim.OccluderShare[], string>> =
+        async {
+            let json =
+                Lightsim.Json.toText (fun w ->
+                    w.WriteStartObject()
+                    Lightsim.Json.writeState w "scene" scene
+                    Lightsim.Json.writeRegion w "region" region
+                    w.WriteBoolean("suggestions", suggestions)
+                    w.WriteEndObject())
+            let! shares = post serverUrl "/sim/explain" json (fun root -> Lightsim.Json.readOccluders (root.GetProperty "occluders"))
+            return Result.Ok shares
+        }
+
+    // Joint value of one box per texel, in lx.
+    let jointmap (serverUrl : string) (scene : Lightsim.SceneState) (boxId : string) : Async<Result<float32[], string>> =
+        async {
+            let json =
+                Lightsim.Json.toText (fun w ->
+                    w.WriteStartObject()
+                    Lightsim.Json.writeState w "scene" scene
+                    w.WriteString("box", boxId)
+                    w.WriteEndObject())
+            use content = new StringContent(json, Encoding.UTF8, "application/json")
+            let! resp = Http.client.PostAsync(serverUrl.TrimEnd('/') + "/sim/jointmap", content) |> Async.AwaitTask
+            resp.EnsureSuccessStatusCode() |> ignore
+            let! bytes = resp.Content.ReadAsByteArrayAsync() |> Async.AwaitTask
+            return Lightsim.Sim.decodeMap bytes
+        }
+
     // Columns of the listed lights (None = all lights), decoded from the binary response.
     let columns (serverUrl : string) (scene : Lightsim.SceneState) (lights : string[] option)
             : Async<Result<int * (string * Lightsim.Columns)[], string>> =

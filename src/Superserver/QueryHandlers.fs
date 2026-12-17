@@ -61,6 +61,43 @@ let private simulate (s : SceneState) (lights : Light[]) : GeoData * LightData[]
 let private binary (bytes : byte[]) : HttpHandler =
     setHttpHeader "Content-Type" "application/octet-stream" >=> setBody bytes
 
+let private json (write : Utf8JsonWriter -> unit) : HttpHandler =
+    setHttpHeader "Content-Type" "application/json" >=> setBodyFromString (Json.toText write)
+
+// Occluder attribution of a region: shap, sole and joint per box, in lx.
+let occluders (s : SceneState) (region : Region) : OccluderShare[] =
+    let geo, data = simulate s s.Lights
+    let rho = Bounce.patchRho s geo.Layout
+    let sim = { Scene = s; Geo = geo; Lights = data; Cols = data |> Array.Parallel.map (Sim.columns geo rho) }
+    let texels = Region.resolve s geo.Layout (Fields.computeFull sim s) region
+    Attribution.shares s (Attribution.region geo.Layout data (s.Lights |> Array.map (fun l -> l.D)) texels)
+
+let explain : HttpHandler =
+    tryQuery "explain" (fun ctx -> task {
+        let! body = ctx.ReadBodyFromRequestAsync()
+        use doc = JsonDocument.Parse body
+        let s = readScene doc.RootElement
+        let shares = occluders s (Json.readRegion (prop doc.RootElement "region"))
+        return json (fun w ->
+            w.WriteStartObject()
+            Json.writeOccluders w "occluders" shares
+            w.WriteNull "suggestions"
+            w.WriteEndObject())
+    })
+
+let jointmap : HttpHandler =
+    tryQuery "jointmap" (fun ctx -> task {
+        let! body = ctx.ReadBodyFromRequestAsync()
+        use doc = JsonDocument.Parse body
+        let s = readScene doc.RootElement
+        let id = (prop doc.RootElement "box").GetString()
+        match s.Boxes |> Array.tryFindIndex (fun b -> b.Id = id) with
+        | None -> return raise (Collections.Generic.KeyNotFoundException (sprintf "No box \"%s\"." id))
+        | Some k ->
+            let geo, data = simulate s s.Lights
+            return binary (Sim.encodeMap (Attribution.jointMap geo.Layout data (s.Lights |> Array.map (fun l -> l.D)) k))
+    })
+
 let columns : HttpHandler =
     tryQuery "columns" (fun ctx -> task {
         let! body = ctx.ReadBodyFromRequestAsync()

@@ -33,6 +33,7 @@ module View =
         | DragLight of id : string
         | DragBox of id : string * size : V3 * offX : float * offY : float * start : V2i
         | PaintStroke of slot : int * zone : int
+        | ProbeDrag
 
     let view (env : Env<Message>) (model : AdaptiveModel) =
 
@@ -127,10 +128,33 @@ module View =
                 Dom.OnPointerDown((fun e ->
                     if e.PointerType = PointerType.Mouse then
                         setHover NoHover
-                        if e.Button = Button.Left then
+                        if e.Button = Button.Left && model.Preview.IsSome then
+                            // The picture is the preview, not the scene the tools work on: orbit only.
+                            leftDrag <- Orbit (V2i(-100, -100))
+                            env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                        elif e.Button = Button.Left then
                             let scene = AVal.force model.Scene
                             let ray = rayAt e.OffsetPosition
                             match AVal.force model.Tool with
+                            | ProbeTool ->
+                                let hit = pickAt scene ray
+                                match hit.Kind with
+                                | PickRoomFace | PickBoxFace when e.Shift ->
+                                    // The zone of the texel, on all faces.
+                                    let zone =
+                                        match model.Derived with
+                                        | Some d when hit.Texel >= 0 && hit.Texel < d.Fields.Zone.Length -> d.Fields.Zone.[hit.Texel]
+                                        | _ -> -1
+                                    if zone >= 0 && zone < scene.Zones.Length then env.Emit [SetRegion (Some (ZoneRegion scene.Zones.[zone].Id))]
+                                    else env.Emit [ShowToast "This spot has no zone."]
+                                | PickRoomFace | PickBoxFace ->
+                                    leftDrag <- ProbeDrag
+                                    setGhost NoGhost
+                                    env.Emit [SetRegion (Some (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius)))]
+                                | PickNone ->
+                                    leftDrag <- Orbit e.OffsetPosition
+                                    env.Emit [CameraMessage (OrbitMessage.PointerDown(e.PointerId, Button.Left, false, e.OffsetPosition))]
+                                | _ -> ()
                             | SelectTool ->
                                 let hit = pickAt scene ray
                                 match hit.Kind with
@@ -199,9 +223,15 @@ module View =
                             match roomFaceAt (pickAt scene (rayAt e.OffsetPosition)) with
                             | Some (s, point) when s = slot -> env.Emit [Live (PaintDisc (slot, point, zone))]
                             | _ -> ()
+                        | ProbeDrag ->
+                            let scene = AVal.force model.Scene
+                            let hit = pickAt scene (rayAt e.OffsetPosition)
+                            match hit.Kind with
+                            | PickRoomFace | PickBoxFace -> env.Emit [SetRegion (Some (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius)))]
+                            | _ -> ()
                         | Orbit _ -> ()
                         | Idle ->
-                            if e.Buttons = Buttons.None then
+                            if e.Buttons = Buttons.None && model.Preview.IsNone then
                                 let scene = AVal.force model.Scene
                                 let ray = rayAt e.OffsetPosition
                                 let hit = pickAt scene ray
@@ -214,7 +244,16 @@ module View =
                                 | LightTool ->
                                     setGhost (match Pick.snapMount scene None ray with Some mount -> LightGhost mount | None -> NoGhost)
                                 | BoxTool -> setGhost (placeGhost scene ray)
-                                | PaintTool -> setGhost (match roomFaceAt hit with Some (slot, point) -> BrushGhost (slot, point) | None -> NoGhost)
+                                | PaintTool ->
+                                    setGhost (
+                                        match roomFaceAt hit with
+                                        | Some (_, point) -> RingGhost (hit.Face, point, scene.View.BrushRadius)
+                                        | None -> NoGhost)
+                                | ProbeTool ->
+                                    setGhost (
+                                        match hit.Kind with
+                                        | PickRoomFace | PickBoxFace -> RingGhost (hit.Face, hit.Point, scene.View.ProbeRadius)
+                                        | _ -> NoGhost)
                                 | SelectTool -> ()
                 )
 
@@ -226,7 +265,7 @@ module View =
                             let d = e.OffsetPosition - start
                             if abs d.X <= 3 && abs d.Y <= 3 && AVal.force model.Selection <> NoSelection then env.Emit [Select NoSelection]
                         | DragLight _ | DragBox _ | PaintStroke _ -> env.Emit [ToolUp]
-                        | Idle -> ()
+                        | ProbeDrag | Idle -> ()
                         leftDrag <- Idle
                 ), pointerCapture = true)
 
@@ -306,6 +345,8 @@ module View =
                 | _ when e.Alt -> ()
                 | "Escape" ->
                     if AVal.force model.LegendEditorOpen then env.Emit [SetLegendEditor false]
+                    elif model.Preview.IsSome then env.Emit [CancelPreview]
+                    elif model.Region.IsSome then env.Emit [SetRegion None]
                     elif AVal.force model.Tool <> SelectTool then env.Emit [SetTool SelectTool]
                 | "Home" -> env.Emit [CameraHome]
                 | "t" | "T" -> env.Emit [CameraTop]
@@ -314,6 +355,7 @@ module View =
                 | "l" | "L" -> env.Emit [SetTool LightTool]
                 | "b" | "B" -> env.Emit [SetTool BoxTool]
                 | "p" | "P" -> env.Emit [SetTool PaintTool]
+                | "r" | "R" -> env.Emit [SetTool ProbeTool]
                 | "Delete" | "Backspace" -> env.Emit [OnSelection DeleteSelected]
                 | "y" | "Y" -> env.Emit [OnSelection RotateSelected]
                 | "k" | "K" -> env.Emit [OnSelection LockSelected]
@@ -325,6 +367,7 @@ module View =
             GuiTopBar.topBar env model
             GuiPanels.leftPanel env model
             GuiPanels.rightPanel env model
+            GuiOverlays.previewBanner model
             GuiOverlays.toast model
             GuiOverlays.colorLegend (model.SurfaceGeo |> AVal.map (fun g -> g.Count > 0)) legendJson (fun () ->
                 if (AVal.force model.Legend).Editable then

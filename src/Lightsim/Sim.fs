@@ -118,3 +118,24 @@ module Sim =
                         id, { Adir = adir; Aind = aind; Blk = blk })
                 Ok (n, lights)
         with e -> Error ("column file damaged: " + e.Message)
+
+    // Wire format "LMAP": N, then one float32 per texel.
+    let encodeMap (map : float32[]) : byte[] =
+        use ms = new MemoryStream()
+        use bw = new BinaryWriter(ms)
+        bw.Write("LMAP"B)
+        bw.Write(map.Length)
+        writeFloats bw map
+        bw.Flush()
+        ms.ToArray()
+
+    let decodeMap (data : byte[]) : Result<float32[], string> =
+        if data.Length < 8 || data.[0] <> byte 'L' || data.[1] <> byte 'M' || data.[2] <> byte 'A' || data.[3] <> byte 'P' then
+            Error "not a texel map"
+        else
+            let n = BitConverter.ToInt32(data, 4)
+            if n < 0 || data.Length <> 8 + 4 * n then Error "texel map damaged"
+            else
+                let a = Array.zeroCreate<float32> n
+                Buffer.BlockCopy(data, 8, a, 0, n * 4)
+                Ok a

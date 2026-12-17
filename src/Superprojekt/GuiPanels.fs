@@ -148,6 +148,9 @@ module GuiPanels =
             section "Zones"
             zoneList env model
             Primitives.inlineSlider "Brush [m]" 0.1 2.0 0.1 (sprintf "%.1f") brush (fun r -> env.Emit [SetBrushRadius r])
+            section "Probe"
+            Primitives.inlineSlider "Radius [m]" 0.25 3.0 0.05 (sprintf "%.2f")
+                (model.ViewSettings |> AVal.map (fun v -> v.ProbeRadius)) (fun r -> env.Emit [SetProbeRadius r])
             section "Room reflectance"
             reflectance "Ceiling" (fun r -> r.Ceiling) (fun r v -> { r with Ceiling = v })
             reflectance "Walls" (fun r -> r.Walls) (fun r v -> { r with Walls = v })
@@ -238,6 +241,224 @@ module GuiPanels =
             }
         }
 
+    let private pct (part : float) (whole : float) = sprintf "%.2f%%" (if whole > 0.0 then 100.0 * max 0.0 part / whole else 0.0)
+
+    let private lx (x : float) = sprintf "%.0f" x
+
+    // The smoke test compares these codes.
+    let private causeCode (cause : int) =
+        match cause with
+        | 1 -> "DIM"
+        | 2 -> "OCC"
+        | 3 -> "DIM_OCC"
+        | 4 -> "COVERAGE"
+        | _ -> "MET"
+
+    let private causeText (cause : int) =
+        match cause with
+        | 1 -> "Dimming"
+        | 2 -> "Occlusion"
+        | 3 -> "Dimming and occlusion"
+        | 4 -> "Coverage"
+        | _ -> "Target met"
+
+    let private explain (env : Env<Message>) (model : AdaptiveModel) =
+        let vm = model.ExplainVM
+        let get (f : ExplainVM -> 'T) (empty : 'T) = vm |> AVal.map (function Some v -> f v | None -> empty)
+        let rows (f : ExplainVM -> 'T[]) = vm |> AVal.map (function Some v -> IndexList.ofArray (f v) | None -> IndexList.empty) |> AList.ofAVal
+        let seg (cls : string) (width : aval<string>) =
+            div { Class cls; width |> AVal.map (fun w -> Some (Style [Width w])) }
+
+        // One bar, scaled to whichever is larger, the target or the four parts together.
+        let scale = get (fun v -> max v.Tgt (v.Direct + v.Indirect + v.Headroom + v.Blocked)) 1.0
+        let part (f : ExplainVM -> float) = (get f 0.0, scale) ||> AVal.map2 pct
+        let key (cls : string) (name : string) (f : ExplainVM -> float) =
+            span {
+                Class "ex-key"
+                span { Class ("ex-swatch " + cls) }
+                get (fun v -> sprintf "%s %s lx" name (lx (f v))) ""
+            }
+
+        let targetLabel = get (fun v -> sprintf "target %s lx" (lx v.Tgt)) ""
+        let labelLeft = (get (fun v -> v.Tgt) 0.0, scale) ||> AVal.map2 (fun t s -> t > 0.5 * s)
+
+        let headerRows =
+            rows (fun v -> v.Header) |> AList.map (fun (k, value) ->
+                div {
+                    Class "ex-kv"
+                    span { Class "ex-k"; k }
+                    span { Class "ex-v"; value }
+                })
+
+        let lightBarMax = get (fun v -> v.LightBarMax) 1.0
+        let lightRows =
+            rows (fun v -> v.Lights) |> AList.map (fun r ->
+                let w (x : float) = lightBarMax |> AVal.map (pct x)
+                div {
+                    Class (if r.LightId = "" then "ex-row ex-light-row ex-other" else "ex-row ex-light-row ex-click")
+                    if r.LightId <> "" then
+                        Dom.OnClick(fun _ -> env.Emit [Select (LightSel r.LightId)])
+                        Dom.OnMouseEnter(fun _ -> env.Emit [SetLinkHover (Some r.LightId)])
+                        Dom.OnMouseLeave(fun _ -> env.Emit [SetLinkHover None])
+                    span { Class "ex-id"; r.Label }
+                    span { Class "ex-type"; r.TypeKey }
+                    span { Class "ex-num"; r.Dim }
+                    span { Class "ex-num"; lx r.Direct }
+                    span { Class "ex-num"; lx r.Indirect }
+                    span { Class "ex-num"; lx r.Blocked }
+                    span { Class "ex-num"; lx r.Headroom }
+                    span { Class "ex-num"; r.Distance }
+                    div {
+                        Class "ex-mini"
+                        seg "ex-direct" (w r.Direct)
+                        seg "ex-indirect" (w r.Indirect)
+                        seg "ex-headroom" (w r.Headroom)
+                        seg "ex-blocked" (w r.Blocked)
+                    }
+                })
+
+        let occMax = get (fun v -> v.OccluderBarMax) 1.0
+        let occRows =
+            rows (fun v -> v.Occluders |> Option.defaultValue [||]) |> AList.map (fun r ->
+                let w (x : float) = occMax |> AVal.map (pct x)
+                let kind = if r.BoxId = "" || r.Movable then r.Kind else r.Kind + " (fixed)"
+                div {
+                    Class (if r.BoxId = "" then "ex-row ex-occ-row ex-other" else "ex-row ex-occ-row ex-pick")
+                    // Aardvark.Dom has no stopPropagation: the button stays outside the
+                    // clickable cells, or its click would select the box as well.
+                    div {
+                        Class "ex-cells"
+                        if r.BoxId <> "" then Dom.OnClick(fun _ -> env.Emit [Select (BoxSel r.BoxId)])
+                        span { Class "ex-id"; r.Label }
+                        span { Class "ex-type"; kind }
+                        span { Class "ex-num"; lx r.Shap }
+                        span { Class "ex-num"; lx r.Sole }
+                        span { Class "ex-num"; lx r.Joint }
+                    }
+                    if r.BoxId <> "" then
+                        button {
+                            Class "tb-btn ex-preview-btn"
+                            Attribute("title", "Simulate the scene without this box")
+                            Dom.OnClick(fun _ -> env.Emit [PreviewWithout r.BoxId])
+                            "Preview without"
+                        }
+                    else span { Class "ex-none" }
+                    // From "alone" to "with others", a tick at the share.
+                    div {
+                        Class "ex-range"
+                        Attribute("title", "Bar from \"alone\" to \"with others\", tick at the share")
+                        seg "ex-range-gap" (w r.Sole)
+                        seg "ex-range-bar" (w (r.Shap - r.Sole))
+                        div { Class "ex-range-tick" }
+                        seg "ex-range-bar" (w (r.Joint - r.Shap))
+                    }
+                })
+        let computing = get (fun v -> v.HasRegion && v.Occluders.IsNone) false
+        let noOccluders = get (fun v -> match v.Occluders with Some o -> o.Length = 0 | None -> false) false
+
+        let preview = model.PreviewVM
+        let previewText (f : PreviewVM -> string) = preview |> AVal.map (function Some p -> f p | None -> "")
+
+        div {
+            Class "rp-content ex"
+            Primitives.showWhen (model.RightTab |> AVal.map (fun t -> t = ExplainTab))
+
+            div {
+                Class "ex-preview"
+                Primitives.showWhen (preview |> AVal.map Option.isSome)
+                div { Class "rp-head"; previewText (fun p -> "Preview: " + p.Label) }
+                div { Class "ex-kv"; span { Class "ex-k"; "Predicted gain (direct light only)" }; span { Class "ex-v"; Attribute("id", "preview-predicted"); previewText (fun p -> p.Predicted) } }
+                div { Class "ex-kv"; span { Class "ex-k"; "Simulated gain (with bounce)" }; span { Class "ex-v"; Attribute("id", "preview-simulated"); previewText (fun p -> p.Simulated) } }
+                div {
+                    Class "rp-buttons"
+                    button {
+                        Attribute("id", "btn-preview-apply")
+                        Class "tb-btn"
+                        preview |> AVal.map (function
+                            | Some p when p.CanApply && p.Ready -> None
+                            | _ -> Some (Attribute("disabled", "disabled")))
+                        Dom.OnClick(fun _ -> env.Emit [ApplyPreview])
+                        "Apply (delete the box)"
+                    }
+                    button {
+                        Attribute("id", "btn-preview-cancel")
+                        Class "tb-btn"
+                        Dom.OnClick(fun _ -> env.Emit [CancelPreview])
+                        "Cancel"
+                    }
+                }
+            }
+
+            div {
+                Class "ex-head"
+                span {
+                    Attribute("id", "explain-cause")
+                    Class "ex-cause"
+                    get (fun v -> Some (Style [Background v.CauseColor])) None
+                    get (fun v -> causeCode v.Cause) ""
+                }
+                span { Class "ex-cause-name"; get (fun v -> causeText v.Cause) "" }
+                span { Class "ex-scope"; get (fun v -> if v.FromProbe then "probe region" else "all texels with a deficit") "" }
+            }
+            div { Class "ex-sentence"; get (fun v -> v.Sentence) "" }
+            div { Class "ex-header"; headerRows }
+            Primitives.textField "Reference level [lx]"
+                (model.ViewSettings |> AVal.map (fun v -> sprintf "%g" v.ReferenceLevel)) model.LegendRev (fun text ->
+                    match Primitives.parseFloat text with
+                    | Some x when x > 0.0 -> env.Emit [SetReferenceLevel x]
+                    | _ -> env.Emit [RejectLegendInput])
+
+            div {
+                Class "ex-block"
+                Primitives.showWhen (get (fun v -> v.HasRegion) false)
+                div { Class "pn-title"; "Balance [lx]" }
+                div {
+                    Class "ex-balance"
+                    seg "ex-direct" (part (fun v -> v.Direct))
+                    seg "ex-indirect" (part (fun v -> v.Indirect))
+                    seg "ex-headroom" (part (fun v -> v.Headroom))
+                    seg "ex-blocked" (part (fun v -> v.Blocked))
+                }
+                // The label sits on the side of the marker that has room.
+                div {
+                    Class "ex-target-row"
+                    div {
+                        Class "ex-target-gap"
+                        part (fun v -> v.Tgt) |> AVal.map (fun w -> Some (Style [Width w]))
+                        span { Class "ex-target-label"; Primitives.showWhen labelLeft; targetLabel }
+                    }
+                    div { Class "ex-target-mark" }
+                    span { Class "ex-target-label"; Primitives.showWhen (labelLeft |> AVal.map not); targetLabel }
+                }
+                div {
+                    Class "ex-keys"
+                    key "ex-direct" "Direct" (fun v -> v.Direct)
+                    key "ex-indirect" "Indirect" (fun v -> v.Indirect)
+                    key "ex-headroom" "Dimming headroom" (fun v -> v.Headroom)
+                    key "ex-blocked" "Blocked" (fun v -> v.Blocked)
+                }
+
+                div { Class "pn-title"; "Lights [lx]" }
+                div {
+                    Class "ex-row ex-light-row ex-th"
+                    span { "Light" }; span { "Type" }; span { Class "ex-num"; "Dim" }
+                    span { Class "ex-num"; "Direct" }; span { Class "ex-num"; "Indirect" }; span { Class "ex-num"; "Blocked" }
+                    span { Class "ex-num"; "Headroom" }; span { Class "ex-num"; "Distance" }
+                }
+                div { Class "ex-table"; lightRows }
+
+                div { Class "pn-title"; "Occluders [lx]" }
+                div {
+                    Class "ex-row ex-occ-row ex-th"
+                    span { "Box" }; span { "Kind" }; span { Class "ex-num"; "Share" }
+                    span { Class "ex-num"; "Alone" }; span { Class "ex-num"; "With others" }; span { Class "ex-none" }
+                }
+                div { Class "ex-table"; occRows }
+                div { Class "rp-hint ex-computing"; Primitives.showWhen computing; "computing" }
+                div { Class "rp-hint"; Primitives.showWhen noOccluders; "No box blocks light on this region." }
+            }
+        }
+
     let rightPanel (env : Env<Message>) (model : AdaptiveModel) =
         let tab = model.RightTab
         let header (id : string) (text : string) (t : RightTab) =
@@ -265,7 +486,7 @@ module GuiPanels =
                 header "tab-scenarios" "Scenarios" ScenariosTab
             }
             properties env model
-            placeholder "Explain" ExplainTab
+            explain env model
             placeholder "Cost" CostTab
             placeholder "Suggestions" SuggestionsTab
             placeholder "Scenarios" ScenariosTab

@@ -72,6 +72,21 @@ type PropsVM =
     | LightProps of LightPropsVM
     | BoxProps of BoxPropsVM
 
+// What the reducer keeps between messages to recompute only what changed.
+[<ReferenceEquality>]
+type Derived =
+    { Cols : Columns[]            // aligned with Lights
+      Lights : Light[]
+      Stats : ColStats
+      Fields : Fields
+      FieldScene : SceneState     // scene of the last fields computation
+      ColorScene : SceneState     // scene of the last colour computation
+      ColorLight : string option  // light whose contribution the colours show (V7)
+      ColorTints : (int * float)[]
+      ColorJoint : float32[]      // joint map in the colours (V8), empty = none
+      Layout : Layout             // layout of SurfaceGeo and EdgeLines
+      RegionTexels : int[] }      // texels of the probe region as the colours highlight them, empty without one
+
 // A temporary scene with one edit applied, shown instead of the scene once
 // its columns have arrived.
 [<ReferenceEquality>]
@@ -85,6 +100,9 @@ type Preview =
       PredictedLabel : string
       Scene : SceneState
       Sim : ClientSim option
+      // What was derived from the scene itself, from the first picture of the
+      // preview on; its region texels follow the region.
+      Base : Derived option
       // Gain of E on the region in lx: the prediction, and the difference of
       // the two simulations.
       Predicted : float option
@@ -92,22 +110,6 @@ type Preview =
 
 type PreviewVM =
     { Label : string; PredictedLabel : string; Predicted : string; Simulated : string; CanApply : bool; Ready : bool }
-
-// What the reducer keeps between messages to recompute only what changed.
-[<ReferenceEquality>]
-type Derived =
-    { Cols : Columns[]            // aligned with Lights
-      Lights : Light[]
-      Stats : ColStats
-      Fields : Fields
-      FieldScene : SceneState     // scene of the last fields computation
-      ColorScene : SceneState     // scene of the last colour computation
-      ColorLight : string option  // light whose contribution the colours show (V7)
-      ColorRegion : int[]         // highlighted texels in the colours
-      ColorTints : (int * float)[]
-      ColorJoint : float32[]      // joint map in the colours (V8), empty = none
-      Layout : Layout             // layout of SurfaceGeo and EdgeLines
-      RegionTexels : int[] }      // texels of the probe region, empty without one
 
 [<ModelType>]
 type Model =

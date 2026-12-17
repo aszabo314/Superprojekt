@@ -10,7 +10,7 @@ module Derive =
     let private clock = System.Diagnostics.Stopwatch.StartNew()
     let nowMs () = clock.Elapsed.TotalMilliseconds
 
-    let private same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
+    let same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
 
     let v3d (v : V3) = V3d(v.X, v.Y, v.Z)
 
@@ -38,6 +38,12 @@ module Derive =
 
     // Below the light position, clear of the ceiling texels.
     let private markerDrop = 0.02
+
+    // Centre and half extents of the marker of a light.
+    let private markerRect (s : SceneState) (x : Light) : V3d * float * float =
+        let p = Layout.lightPos s x
+        let struct (hx, hy) = Layout.markerHalf x
+        V3d(p.X, p.Y, p.Z - markerDrop), hx, hy
 
     let markers (s : SceneState) : MarkerGeo * (V3d * V3d * V4d * float)[] =
         let n = s.Lights.Length
@@ -108,9 +114,7 @@ module Derive =
         | LightSel id ->
             match Edit.tryLight s id with
             | Some x ->
-                let p = Layout.lightPos s x
-                let struct (hx, hy) = Layout.markerHalf x
-                let c = V3d(p.X, p.Y, p.Z - markerDrop)
+                let c, hx, hy = markerRect s x
                 LineGlyphs.duplex (fun col w -> rect (layer col) c (hx + 0.06) (hy + 0.06) col w) 1.0 2.0
             | None -> ()
         | BoxSel id ->
@@ -123,10 +127,8 @@ module Derive =
         | NoSelection -> ()
         match m.Ghost with
         | LightGhost mount ->
-            let x = { Id = ""; Type = m.ActiveLightType; Mount = mount; Yaw = 0; D = 1.0; Locked = false }
-            let p = Layout.lightPos s x
-            let struct (hx, hy) = Layout.markerHalf x
-            rect cores (V3d(p.X, p.Y, p.Z - markerDrop)) hx hy white 1.6
+            let c, hx, hy = markerRect s { Id = ""; Type = m.ActiveLightType; Mount = mount; Yaw = 0; D = 1.0; Locked = false }
+            rect cores c hx hy white 1.6
         | BoxGhost (x0, y0, size, valid) ->
             let h = V3d(size.X, size.Y, size.Z) * 0.5
             LineGlyphs.addBoxOutline cores (V3d(x0, y0, 0.0) + h) h.X h.Y h.Z (if valid then white else invalidRed) 1.6
@@ -137,9 +139,8 @@ module Derive =
                 LineGlyphs.addRing cores (v3d (centre + f.N * 0.01)) (v3d f.U) (v3d f.V) radius white 1.6 40
             | _ -> ()
         | LightOutline x ->
-            let p = Layout.lightPos s x
-            let struct (hx, hy) = Layout.markerHalf x
-            rect cores (V3d(p.X, p.Y, p.Z - markerDrop)) (hx + 0.06) (hy + 0.06) white 1.6
+            let c, hx, hy = markerRect s x
+            rect cores c (hx + 0.06) (hy + 0.06) white 1.6
         | NoGhost -> ()
         under.ToArray(), cores.ToArray()
 
@@ -181,24 +182,30 @@ module Derive =
         | LightHover id -> Panels.hoverLight s id
         | _ -> None
 
-    // The light whose contribution V7 shows.
     let private contributionLight (m : Model) =
         match m.Selection with
         | LightSel id when m.Scene.View.Mode = 7 -> Some id
         | _ -> None
 
-    // The box whose joint map V8 shows.
     let jointBox (m : Model) =
         match m.Selection with
         | BoxSel id when m.Scene.View.Mode = 8 -> Some id
         | _ -> None
 
-    // What the viewport shows: the preview scene once its columns are there,
-    // otherwise the scene.
+    // The preview scene once its columns are there, otherwise the scene.
     let private shown (m : Model) : SceneState * ClientSim option * bool =
         match m.Preview with
         | Some p when p.Sim.IsSome -> p.Scene, p.Sim, true
         | _ -> m.Scene, m.Sim, false
+
+    // What was derived from the scene itself; None while its columns are behind it.
+    let sceneData (m : Model) : Derived option =
+        match m.Preview with
+        | Some { Sim = Some _; Base = kept } -> kept
+        | _ ->
+            match m.Derived with
+            | Some d when m.SimGeoKey = m.GeoKey && same d.Lights m.Scene.Lights -> m.Derived
+            | _ -> None
 
     let private noTexels : int[] = [||]
     let private noTints : (int * float)[] = [||]
@@ -252,7 +259,10 @@ module Derive =
                             | None -> region
                         let after = Region.remap main.Layout before l
                         let gain = Region.meanOf l after fields.E - Region.meanOf main.Layout before d.Fields.E
-                        { m with Preview = Some { p with Simulated = Some gain } }
+                        { m with Preview = Some { p with Simulated = Some gain; Base = Some d } }
+                    | Some ({ Base = Some b } as p), _, _ when inPreview && not (same old.Region m.Region) ->
+                        let texels = match m.Region with Some r -> Region.resolve m.Scene b.Layout b.Fields r | None -> noTexels
+                        { m with Preview = Some { p with Base = Some { b with RegionTexels = texels } } }
                     | _ -> m
 
                 let regionTexels =
@@ -260,16 +270,19 @@ module Derive =
                     | None, _ -> noTexels
                     | Some _, Some d when not fieldsNew && same old.Region m.Region -> d.RegionTexels
                     | Some r, _ -> Region.resolve s l fields r
-                let explainOpen = m.RightTab = ExplainTab
+                // The panel keeps the numbers of the scene while a preview is shown.
+                let kept = match m.Preview with Some { Base = b } when inPreview -> b | _ -> None
                 let vm =
-                    if not explainOpen then None
-                    // The panel keeps the picture of the scene while a preview is shown.
-                    elif inPreview && m.ExplainVM.IsSome then m.ExplainVM
-                    elif fieldsNew || m.ExplainVM.IsNone || old.RightTab <> ExplainTab
+                    if m.RightTab <> ExplainTab then None
+                    elif (fieldsNew && kept.IsNone) || m.ExplainVM.IsNone || old.RightTab <> ExplainTab
                          || not (same old.Region m.Region) || not (same old.ExplainOcc m.ExplainOcc)
                          || old.Scene.View.ReferenceLevel <> s.View.ReferenceLevel then
-                        let texels = if m.Region.IsSome then regionTexels else Region.resolve s l fields Deficit
-                        let vm = Panels.explain s l cols (Region.stats s l fields texels) m.Region.IsSome m.ExplainOcc
+                        let es, el, ecols, ef, region =
+                            match kept with
+                            | Some b -> m.Scene, b.Layout, b.Cols, b.Fields, b.RegionTexels
+                            | None -> s, l, cols, fields, regionTexels
+                        let texels = if m.Region.IsSome then region else Region.resolve es el ef Deficit
+                        let vm = Panels.explain es el ecols (Region.stats es el ef texels) m.Region.IsSome m.ExplainOcc
                         match m.ExplainVM with
                         | Some current when current = vm -> m.ExplainVM
                         | _ -> Some vm
@@ -290,7 +303,7 @@ module Derive =
                     || (match prev with
                         | Some d ->
                             not (sameColorView d.ColorScene.View s.View) || d.ColorLight <> shownLight
-                            || not (same d.ColorRegion regionTexels) || not (same d.ColorJoint joint)
+                            || not (same d.RegionTexels regionTexels) || not (same d.ColorJoint joint)
                             || not (same d.ColorTints tints || d.ColorTints = tints)
                         | None -> true)
                 let markersNew =
@@ -306,7 +319,7 @@ module Derive =
                       FieldScene = (match prev with Some d when not fieldsNew -> d.FieldScene | _ -> s)
                       ColorScene = (match prev with Some d when not colorsNew -> d.ColorScene | _ -> s)
                       ColorLight = shownLight
-                      ColorRegion = regionTexels; ColorTints = tints; ColorJoint = joint
+                      ColorTints = tints; ColorJoint = joint
                       Layout = l
                       RegionTexels = regionTexels }
                 let m = { m with GeoKey = geoKey; Derived = Some d }
@@ -395,10 +408,7 @@ module Derive =
                     let vm = Panels.cost s d.Layout d.Cols d.Stats d.Fields region zoneCosts
                     match m.CostVM with
                     | Some current when current = vm -> m
-                    | _ ->
-                        let m = { m with CostVM = Some vm }
-                        let m = if m.CostZoneRows = vm.Zones.Length then m else { m with CostZoneRows = vm.Zones.Length }
-                        if m.CostLightRows = vm.Lights.Length then m else { m with CostLightRows = vm.Lights.Length }
+                    | _ -> { m with CostVM = Some vm; CostZoneRows = vm.Zones.Length; CostLightRows = vm.Lights.Length }
             | _ -> m
 
     // List 2 and the view model of the Suggestions tab. Under a preview the
@@ -408,16 +418,16 @@ module Derive =
             if m.SuggestVM.IsNone then m
             else { m with SuggestVM = None; SuggestList2 = [||]; SuggestRows1 = 0; SuggestRows2 = 0 }
         else
-            let s, _, inPreview = shown m
-            match m.Derived with
-            | Some d when not inPreview && m.SimGeoKey = m.GeoKey && same d.Lights s.Lights ->
-                let unit = s.View.Unit
+            match sceneData m with
+            | Some d ->
+                let s = m.Scene
+                let was = sceneData old
                 let fieldsSame =
-                    m.SuggestVM.IsSome && old.RightTab = SuggestionsTab && old.Scene.View.Unit = unit
-                    && (match old.Derived with Some o -> same o.Fields d.Fields | None -> false)
+                    m.SuggestVM.IsSome && old.RightTab = SuggestionsTab && old.Scene.View.Unit = s.View.Unit
+                    && (match was with Some o -> same o.Fields d.Fields | None -> false)
                 let regionSame =
                     same old.Region m.Region
-                    && (match old.Derived with Some o -> same o.RegionTexels d.RegionTexels | None -> false)
+                    && (match was with Some o -> same o.RegionTexels d.RegionTexels | None -> false)
                 if fieldsSame && regionSame && same old.SuggestList1 m.SuggestList1 then m
                 else
                     let list2 = if fieldsSame then m.SuggestList2 else Suggest.list2 s d.Fields
@@ -426,11 +436,8 @@ module Derive =
                     let m = if same list2 m.SuggestList2 then m else { m with SuggestList2 = list2 }
                     match m.SuggestVM with
                     | Some current when current = vm -> m
-                    | _ ->
-                        let m = { m with SuggestVM = Some vm }
-                        let m = if m.SuggestRows1 = vm.List1.Length then m else { m with SuggestRows1 = vm.List1.Length }
-                        if m.SuggestRows2 = vm.List2.Length then m else { m with SuggestRows2 = vm.List2.Length }
-            | _ -> m
+                    | _ -> { m with SuggestVM = Some vm; SuggestRows1 = vm.List1.Length; SuggestRows2 = vm.List2.Length }
+            | None -> m
 
     // The Scenarios tab: the stored summaries and, as the hollow dot, the
     // summary of what the viewport shows.
@@ -451,9 +458,7 @@ module Derive =
                     let vm = Panels.scenarios unit m.Scenarios m.ReferenceId (Panels.summary s d.Fields)
                     match m.ScenarioVM with
                     | Some current when current = vm -> m
-                    | _ ->
-                        let m = { m with ScenarioVM = Some vm }
-                        if m.ScenarioRows = vm.Rows.Length then m else { m with ScenarioRows = vm.Rows.Length }
+                    | _ -> { m with ScenarioVM = Some vm; ScenarioRows = vm.Rows.Length }
             | _ -> m
 
     let private mountsShown (m : Model) =

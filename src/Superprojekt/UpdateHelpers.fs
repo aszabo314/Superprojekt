@@ -5,22 +5,16 @@ open Aardvark.Dom
 open Superprojekt
 open Lightsim
 
-// Debounce/generation state lives at module level, never in the model.
 module UpdateHelpers =
 
-    let mutable toastCts : System.Threading.CancellationTokenSource =
-        new System.Threading.CancellationTokenSource()
+    let mutable private toastGeneration = 0
 
     let showToast (env : Env<Message>) (text : string) (model : Model) =
-        toastCts.Cancel()
-        toastCts.Dispose()
-        toastCts <- new System.Threading.CancellationTokenSource()
-        let token = toastCts.Token
+        toastGeneration <- toastGeneration + 1
+        let g = toastGeneration
         task {
-            try
-                do! System.Threading.Tasks.Task.Delay(3000, token)
-                if not token.IsCancellationRequested then env.Emit [ClearToast]
-            with _ -> ()
+            do! System.Threading.Tasks.Task.Delay 3000
+            if g = toastGeneration then env.Emit [ClearToast]
         } |> ignore
         { model with Toast = Some text }
 
@@ -39,19 +33,44 @@ module UpdateHelpers =
     // The smoke and shader-precompile scripts wait for this one.
     let markLoadingDone () = mark "loading-done"
 
+    // The answer of a server request lands as a message, a failure as its text.
+    let private run (env : Env<Message>) (work : Async<'T>) (answer : Result<'T, string> -> Message) =
+        async {
+            try
+                let! r = work
+                env.Emit [answer (Result.Ok r)]
+            with e ->
+                env.Emit [answer (Result.Error e.Message)]
+        } |> Async.StartImmediate
+
+    // The edit a key means for the selection.
+    let selectionOp (s : SceneState) (selection : Selection) (action : SelectionAction) : EditOp option =
+        match action, selection with
+        | DeleteSelected, LightSel id -> Some (DeleteLight id)
+        | DeleteSelected, BoxSel id -> Some (DeleteBox id)
+        | RotateSelected, LightSel id -> Some (ToggleYaw id)
+        | RotateSelected, BoxSel id -> Some (RotateBox id)
+        | LockSelected, LightSel id -> Some (ToggleLock id)
+        | DimSelected delta, LightSel id ->
+            Edit.tryLight s id |> Option.map (fun l -> SetDimming (id, round ((l.D + delta) * 100.0) / 100.0))
+        | _ -> None
+
+    let zoneFormOp (form : ZoneForm) (name : string) (target : float) : EditOp option =
+        match form with
+        | NewZoneForm -> Some (AddZone (name, target))
+        | EditZoneForm id -> Some (EditZone (id, name, target))
+        | NoZoneForm -> None
+
     // Column requests. All columns: a newer request outdates the response of
     // an older one. One light: at most one request in flight per light; when
     // its response lands, `sync` asks again if the light has moved on.
     module Columns =
 
-        let private same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
-
         let mutable private generation = 0
-        // Scene of the latest request for all columns, and whether it is still
-        // in flight / has landed with a result.
+        // Scene of the latest request for all columns (None after a failure,
+        // so that the next edit asks again), and whether it is still in flight.
         let mutable private fullScene : SceneState option = None
         let mutable private fullPending = false
-        let mutable private fullOk = false
         let private inFlight = System.Collections.Generic.HashSet<string>()
         // Light configurations whose request failed: not asked for again.
         let private failed = System.Collections.Generic.HashSet<string>()
@@ -66,21 +85,14 @@ module UpdateHelpers =
             generation <- generation + 1
             fullScene <- Some scene
             fullPending <- true
-            fullOk <- false
             failed.Clear()
             let g = generation
             let t0 = Derive.nowMs ()
-            async {
-                try
-                    let! r = Query.columns ApiConfig.apiBase.Value scene None
-                    env.Emit [ColumnsArrived(g, t0, scene, r)]
-                with e ->
-                    env.Emit [ColumnsArrived(g, t0, scene, Result.Error e.Message)]
-            } |> Async.StartImmediate
+            run env (Query.columns scene None) (fun r -> ColumnsArrived (g, t0, scene, r))
 
         let allLanded (ok : bool) =
             fullPending <- false
-            fullOk <- ok
+            if not ok then fullScene <- None
 
         // The client already holds all columns of `scene` (an applied preview):
         // nothing to ask for, and whatever is in flight is outdated.
@@ -88,23 +100,16 @@ module UpdateHelpers =
             generation <- generation + 1
             fullScene <- Some scene
             fullPending <- false
-            fullOk <- true
             failed.Clear()
 
-        let lightLanded (light : Light) (ok : bool) =
+        let lightLanded (g : int) (light : Light) (ok : bool) =
             inFlight.Remove light.Id |> ignore
-            if not ok then failed.Add (configKey light) |> ignore
+            if not ok && g = generation then failed.Add (configKey light) |> ignore
 
         let private requestLight (env : Env<Message>) (scene : SceneState) (light : Light) =
             if not (failed.Contains (configKey light)) && inFlight.Add light.Id then
                 let g = generation
-                async {
-                    try
-                        let! r = Query.columns ApiConfig.apiBase.Value scene (Some [| light.Id |])
-                        env.Emit [LightColumnsArrived(g, light, r)]
-                    with e ->
-                        env.Emit [LightColumnsArrived(g, light, Result.Error e.Message)]
-                } |> Async.StartImmediate
+                run env (Query.columns scene (Some [| light.Id |])) (fun r -> LightColumnsArrived (g, light, r))
 
         // Requests what `scene` needs beyond the columns the client holds;
         // `colLights` says which light each held column set belongs to.
@@ -112,8 +117,8 @@ module UpdateHelpers =
         let sync (env : Env<Message>) (scene : SceneState) (colLights : Map<string, Light>) : bool =
             let geometryRequested =
                 match fullScene with
-                | Some f when same f.Room scene.Room && same f.Texel scene.Texel && same f.Mount scene.Mount ->
-                    same f.Boxes scene.Boxes
+                | Some f when Derive.same f.Room scene.Room && Derive.same f.Texel scene.Texel && Derive.same f.Mount scene.Mount ->
+                    Derive.same f.Boxes scene.Boxes
                     // Other box records, same boxes for the simulation (a zone on a face).
                     || (Sim.geometryKey f = Sim.geometryKey scene && (fullScene <- Some scene; true))
                 | _ -> false
@@ -122,11 +127,10 @@ module UpdateHelpers =
                 true
             elif fullPending then true
             else
-                if fullOk then
-                    for l in scene.Lights do
-                        match Map.tryFind l.Id colLights with
-                        | Some c when c.Type = l.Type && c.Mount = l.Mount && c.Yaw = l.Yaw -> ()
-                        | _ -> requestLight env scene l
+                for l in scene.Lights do
+                    match Map.tryFind l.Id colLights with
+                    | Some c when c.Type = l.Type && c.Mount = l.Mount && c.Yaw = l.Yaw -> ()
+                    | _ -> requestLight env scene l
                 false
 
     // Requests beside the columns of the scene (explain, joint map, preview)
@@ -150,18 +154,12 @@ module UpdateHelpers =
 
         let private send (env : Env<Message>) =
             match latest with
-            | None -> Requests.landed ()
+            | None -> ()
             | Some (scene, region, suggestions) ->
                 latest <- None
                 lastSent <- Derive.nowMs ()
                 let g = generation
-                async {
-                    try
-                        let! r = Query.explain ApiConfig.apiBase.Value scene region suggestions
-                        env.Emit [ExplainArrived(g, r)]
-                    with e ->
-                        env.Emit [ExplainArrived(g, Result.Error e.Message)]
-                } |> Async.StartImmediate
+                run env (Query.explain scene region suggestions) (fun r -> ExplainArrived (g, r))
 
         let request (env : Env<Message>) (scene : SceneState) (region : Region) (suggestions : bool) =
             generation <- generation + 1
@@ -179,79 +177,34 @@ module UpdateHelpers =
                     send env
                 } |> ignore
 
-    module JointMap =
-        let mutable private generation = 0
-
-        let isCurrent (g : int) = g = generation
-
-        let request (env : Env<Message>) (scene : SceneState) (boxId : string) =
-            generation <- generation + 1
-            let g = generation
+    // A kind of request of which only the answer to the latest one counts.
+    type Latest() =
+        let mutable generation = 0
+        member _.IsCurrent (g : int) = g = generation
+        member _.Cancel () = generation <- generation + 1
+        member x.Request (env : Env<Message>, work : Async<'T>, answer : int -> Result<'T, string> -> Message) =
+            x.Cancel ()
             Requests.started ()
-            async {
-                try
-                    let! r = Query.jointmap ApiConfig.apiBase.Value scene boxId
-                    env.Emit [JointMapArrived(g, boxId, r)]
-                with e ->
-                    env.Emit [JointMapArrived(g, boxId, Result.Error e.Message)]
-            } |> Async.StartImmediate
+            run env work (answer generation)
 
-    // One optimizer request at a time; its answer is judged against the scene it was asked for.
-    module Optimize =
-        let mutable private running = false
-
-        let landed () = running <- false
-
-        let request (env : Env<Message>) (scene : SceneState) (zoneCosts : bool) =
-            if not running then
-                running <- true
-                Requests.started ()
-                async {
-                    try
-                        let! r = Query.optimize ApiConfig.apiBase.Value scene zoneCosts
-                        env.Emit [OptimizeArrived(zoneCosts, scene, Result.Ok r)]
-                    with e ->
-                        env.Emit [OptimizeArrived(zoneCosts, scene, Result.Error e.Message)]
-                } |> Async.StartImmediate
-
-    module PreviewColumns =
-        let mutable private generation = 0
-
-        let isCurrent (g : int) = g = generation
-
-        let cancel () = generation <- generation + 1
-
-        let request (env : Env<Message>) (scene : SceneState) =
-            generation <- generation + 1
-            let g = generation
-            Requests.started ()
-            async {
-                try
-                    let! r = Query.columns ApiConfig.apiBase.Value scene None
-                    env.Emit [PreviewColumnsArrived(g, r)]
-                with e ->
-                    env.Emit [PreviewColumnsArrived(g, Result.Error e.Message)]
-            } |> Async.StartImmediate
-
+    let jointMap = Latest()
+    let previewColumns = Latest()
     // Columns of the reference scenario of V10.
-    module Reference =
-        let mutable private generation = 0
+    let reference = Latest()
 
-        let isCurrent (g : int) = g = generation
+    let requestJointMap (env : Env<Message>) (scene : SceneState) (boxId : string) =
+        jointMap.Request(env, Query.jointmap scene boxId, fun g r -> JointMapArrived (g, boxId, r))
 
-        let cancel () = generation <- generation + 1
+    let requestPreview (env : Env<Message>) (scene : SceneState) =
+        previewColumns.Request(env, Query.columns scene None, fun g r -> PreviewColumnsArrived (g, r))
 
-        let request (env : Env<Message>) (id : string) (scene : SceneState) =
-            generation <- generation + 1
-            let g = generation
-            Requests.started ()
-            async {
-                try
-                    let! r = Query.columns ApiConfig.apiBase.Value scene None
-                    env.Emit [ReferenceArrived(g, id, scene, r)]
-                with e ->
-                    env.Emit [ReferenceArrived(g, id, scene, Result.Error e.Message)]
-            } |> Async.StartImmediate
+    let requestReference (env : Env<Message>) (scene : SceneState) =
+        reference.Request(env, Query.columns scene None, fun g r -> ReferenceArrived (g, scene, r))
+
+    // One at a time (Model.Optimizing); the answer is judged against the scene it was asked for.
+    let requestOptimize (env : Env<Message>) (scene : SceneState) (zoneCosts : bool) =
+        Requests.started ()
+        run env (Query.optimize scene zoneCosts) (fun r -> OptimizeArrived (zoneCosts, scene, r))
 
     // The session log: what happened since the page started. Texts the user
     // typed (scenario and file names) stay out of it.
@@ -309,7 +262,7 @@ module UpdateHelpers =
                 | FillFace _ -> "fillFace", ""
             add "edit" [ "kind", Text kind; "id", Text id ]
 
-        // The op of the live edit that CommitLive or ToolUp closes.
+        // The op of the live edit that is open.
         let mutable private liveOp : EditOp option = None
 
         // Called after every message that changed the model.
@@ -324,20 +277,23 @@ module UpdateHelpers =
             if before.RightTab <> after.RightTab then add "tab" [ "tab", Text (sprintf "%A" after.RightTab) ]
             let edited = not (obj.ReferenceEquals(before.History, after.History))
             let scenario (action : string) (id : string) = add "scenario" [ "action", Text action; "id", Text id ]
+            // Whichever message closes a live edit: a drag that ended where it began pushed no step.
+            if before.Pending.IsSome && after.Pending.IsNone then
+                if edited then liveOp |> Option.iter (edit after)
+                liveOp <- None
             match msg with
             | Live op -> liveOp <- Some op
             | Commit op when edited -> edit after op
-            | (CommitLive | ToolUp) when edited ->
-                match liveOp, before.Selection with
-                | Some op, _ -> edit after op
-                | None, BoxSel id -> edit after (MoveBox (id, 0.0, 0.0))
-                | None, _ -> ()
-                liveOp <- None
-            | OnSelection _ when edited -> add "edit" [ "kind", Text "key"; "id", Text (match before.Selection with LightSel id | BoxSel id -> id | NoSelection -> "") ]
-            | SubmitZone _ when edited -> add "edit" [ "kind", Text "zone"; "id", Text "" ]
+            | ToolUp when edited ->
+                match before.Tool, before.Ghost, before.Selection with
+                | SelectTool, BoxGhost (x0, y0, _, true), BoxSel id -> edit after (MoveBox (id, x0, y0))
+                | _ -> ()
+            | OnSelection action when edited -> selectionOp before.Scene before.Selection action |> Option.iter (edit after)
+            | SubmitZone (name, target) when edited -> zoneFormOp before.ZoneForm name target |> Option.iter (edit after)
             | Undo when edited -> add "undo" []
             | Redo when edited -> add "redo" []
-            | (Start | LoadPreset _) when edited || before.Scene.Name <> after.Scene.Name -> add "preset" [ "name", Text after.Scene.Name ]
+            | Start -> add "preset" [ "name", Text after.Scene.Name ]
+            | LoadPreset _ when edited -> add "preset" [ "name", Text after.Scene.Name ]
             | SetLegend (mode, _) | ResetLegend mode when not (obj.ReferenceEquals(before.Scene, after.Scene)) -> add "legend" [ "mode", Number (float mode) ]
             | (PreviewWithout _ | PreviewSuggestion _) when after.Preview.IsSome && not (obj.ReferenceEquals(before.Preview, after.Preview)) ->
                 add "preview" [ "edit", Text after.Preview.Value.Label ]
@@ -363,24 +319,12 @@ module UpdateHelpers =
                 | _ -> ()
             | _ -> ()
 
-    // Save, load, self-test and log export; each answer lands as a message.
     module Files =
-        let private run (env : Env<Message>) (work : Async<'T>) (answer : Result<'T, string> -> Message) =
-            async {
-                try
-                    let! r = work
-                    env.Emit [answer (Result.Ok r)]
-                with e ->
-                    env.Emit [answer (Result.Error e.Message)]
-            } |> Async.StartImmediate
-
-        let list (env : Env<Message>) = run env (Query.listSaves ApiConfig.apiBase.Value) SavesListed
-        let save (env : Env<Message>) (name : string) (json : string) =
-            run env (Query.putSave ApiConfig.apiBase.Value name json) (fun r -> Saved (name, r))
-        let load (env : Env<Message>) (name : string) =
-            run env (Query.getSave ApiConfig.apiBase.Value name) (fun r -> FileLoaded (name, r))
-        let selfTest (env : Env<Message>) = run env (Query.selfTest ApiConfig.apiBase.Value) SelfTestArrived
-        let exportLog (env : Env<Message>) = run env (Query.postLog ApiConfig.apiBase.Value (Log.json ())) LogExported
+        let list (env : Env<Message>) = run env (Query.listSaves ()) SavesListed
+        let save (env : Env<Message>) (name : string) (json : string) = run env (Query.putSave name json) (fun r -> Saved (name, r))
+        let load (env : Env<Message>) (name : string) = run env (Query.getSave name) (fun r -> FileLoaded (name, r))
+        let selfTest (env : Env<Message>) = run env (Query.selfTest ()) SelfTestArrived
+        let exportLog (env : Env<Message>) = run env (Query.postLog (Log.json ())) LogExported
 
     // script=<name>: fixed message sequences, dispatched after the first
     // load. A later stage waits until the requests of the one before have
@@ -455,9 +399,9 @@ module UpdateHelpers =
             } |> ignore
 
         let start (env : Env<Message>) =
-            if not started && ApiConfig.urlParam "bench" = Some "1" then
+            if not started then
                 started <- true
-                emitStep env 0
+                if ApiConfig.urlParam "bench" = Some "1" then emitStep env 0
 
         let mutable private original = 0.0
 

@@ -109,7 +109,7 @@ type Message =
     | RenameScenario of id : string * name : string
     | RestoreScenario of id : string
     | SetReference of id : string option
-    | ReferenceArrived of generation : int * id : string * scene : SceneState * Result<int * (string * Columns)[], string>
+    | ReferenceArrived of generation : int * scene : SceneState * Result<int * (string * Columns)[], string>
     | DeleteScenario of id : string
     | HighlightScenario of id : string option
 

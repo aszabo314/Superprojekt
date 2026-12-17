@@ -18,7 +18,7 @@ RUN dotnet publish src/Superserver/Superserver.fsproj -c Release -o /app
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /app .
-# The server looks for a `data` folder next to (or above) its binaries.
+# Save files and exported logs go to `data` under the content root (/app).
 COPY --from=build /src/src/Superserver/data ./data
 
 EXPOSE 8080

@@ -21,9 +21,6 @@ nuget Aardworx.WebAssembly      ~> 1.2.8
 nuget Aardworx.Rendering.WebGL  ~> 1.2.8
 nuget Aardworx.WebAssembly.Dom  ~> 1.2.8
 
-nuget Aardvark.Data.Wavefront ~> 5.3.10
-nuget Aardvark.Embree          ~> 0.4.2
-
 nuget Microsoft.AspNetCore.Components.WebAssembly.Server ~> 8.0.10
 
 nuget Adaptify.Core ~> 1.3.7

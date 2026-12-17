@@ -25,7 +25,6 @@ obj/
 **/.idea/**
 *.user
 **publish**
-!tools/publish-bundle.sh
 /tmp
 
 out/

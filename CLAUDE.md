@@ -226,7 +226,7 @@ Program.fs           ASP.NET startup; switches --selftest, --dump-preset, --chec
 - Server: `Microsoft.NET.Sdk.Web`, `net8.0`; references the client project for static hosting, so building or publishing the server builds the client. Dev port 8002 (launchSettings).
 - Packages come through Paket; a fresh clone needs `dotnet tool restore` and `dotnet paket restore` before the first build.
 - `precompileShaders.cmd`/`.sh` regenerate `ShaderCache.fs` (puppeteer drives a server on :5432; `src/Superserver/precompile.js` waits for `#loading-done`). `Program.fs` seeds the browser's localStorage from it once per assembly version; `?nocache=true` clears it.
-- Docker, the single-file bundle and `tools/decimate.py` are left over from the scaffold and are not maintained.
+- `Dockerfile` and `docker-compose.yml` are left over from the scaffold and have not been run against this application.
 - **Headless Chrome on a Mac whose display sleeps**: with the Metal backend of ANGLE the page presents one frame and then gets no animation frame any more, so it never reaches `#loading-done`. `tools/smoke.js` therefore starts the browser with `--use-angle=gl` on macOS. Any other puppeteer script on such a machine needs the same flag.
 
 ## F# pitfalls

@@ -40,15 +40,13 @@ module Sim =
         let lights = s.Lights |> Array.map (fun l -> buildLight geo s l.Type l.Mount l.Yaw)
         { Scene = s; Geo = geo; Lights = lights; Cols = lights |> Array.map (columns geo rho) }
 
-    let zeroColumns (n : int) : Columns =
-        { Adir = Array.zeroCreate n; Aind = Array.zeroCreate n; Blk = Array.zeroCreate n }
-
     // Columns in the order of `lights`; a light without columns yet contributes nothing.
     let aligned (sim : ClientSim) (lights : Light[]) : Columns[] =
-        let zero = lazy (zeroColumns sim.Layout.N)
+        let n = sim.Layout.N
+        let zero = lazy { Adir = Array.zeroCreate n; Aind = Array.zeroCreate n; Blk = Array.zeroCreate n }
         lights |> Array.map (fun l ->
             match Map.tryFind l.Id sim.Cols with
-            | Some c when c.Adir.Length = sim.Layout.N -> c
+            | Some c when c.Adir.Length = n -> c
             | _ -> zero.Value)
 
     let private num (x : float) = x.ToString("R", Globalization.CultureInfo.InvariantCulture)
@@ -73,67 +71,64 @@ module Sim =
     let private writeFloats (bw : BinaryWriter) (a : float32[]) =
         bw.Write(Runtime.InteropServices.MemoryMarshal.AsBytes(ReadOnlySpan<float32>(a)))
 
-    // Wire format "LSIM": version, N, L, then per light id + Adir + Aind + Blk.
-    let encode (n : int) (lights : (string * Columns)[]) : byte[] =
+    let private floatsAt (data : byte[]) (pos : int) (n : int) =
+        let a = Array.zeroCreate<float32> n
+        Buffer.BlockCopy(data, pos, a, 0, n * 4)
+        a
+
+    let private written (tag : byte[]) (write : BinaryWriter -> unit) : byte[] =
         use ms = new MemoryStream()
         use bw = new BinaryWriter(ms)
-        bw.Write("LSIM"B)
-        bw.Write(1)
-        bw.Write(n)
-        bw.Write(lights.Length)
-        for (id, c) in lights do
-            let idBytes = Encoding.UTF8.GetBytes id
-            bw.Write(idBytes.Length)
-            bw.Write(idBytes)
-            writeFloats bw c.Adir
-            writeFloats bw c.Aind
-            writeFloats bw c.Blk
+        bw.Write tag
+        write bw
         bw.Flush()
         ms.ToArray()
 
+    let private tagged (tag : byte[]) (minLength : int) (data : byte[]) =
+        data.Length >= minLength && data.AsSpan(0, 4).SequenceEqual tag
+
+    // Wire format "LSIM": version, N, L, then per light id + Adir + Aind + Blk.
+    let encode (n : int) (lights : (string * Columns)[]) : byte[] =
+        written "LSIM"B (fun bw ->
+            bw.Write(1)
+            bw.Write(n)
+            bw.Write(lights.Length)
+            for (id, c) in lights do
+                let idBytes = Encoding.UTF8.GetBytes id
+                bw.Write(idBytes.Length)
+                bw.Write(idBytes)
+                for a in [ c.Adir; c.Aind; c.Blk ] do writeFloats bw a)
+
     let decode (data : byte[]) : Result<int * (string * Columns)[], string> =
         try
-            if data.Length < 16 || data.[0] <> byte 'L' || data.[1] <> byte 'S' || data.[2] <> byte 'I' || data.[3] <> byte 'M' then
-                Error "not a column file"
+            if not (tagged "LSIM"B 16 data) then Error "not a column file"
             elif BitConverter.ToInt32(data, 4) <> 1 then Error "unsupported column format version"
             else
                 let n = BitConverter.ToInt32(data, 8)
-                let count = BitConverter.ToInt32(data, 12)
                 let mutable pos = 16
                 let readFloats () =
-                    let a = Array.zeroCreate<float32> n
-                    Buffer.BlockCopy(data, pos, a, 0, n * 4)
+                    let a = floatsAt data pos n
                     pos <- pos + n * 4
                     a
                 let lights =
-                    Array.init count (fun _ ->
+                    Array.init (BitConverter.ToInt32(data, 12)) (fun _ ->
                         let len = BitConverter.ToInt32(data, pos)
                         let id = Encoding.UTF8.GetString(data, pos + 4, len)
                         pos <- pos + 4 + len
                         let adir = readFloats ()
                         let aind = readFloats ()
-                        let blk = readFloats ()
-                        id, { Adir = adir; Aind = aind; Blk = blk })
+                        id, { Adir = adir; Aind = aind; Blk = readFloats () })
                 Ok (n, lights)
         with e -> Error ("column file damaged: " + e.Message)
 
     // Wire format "LMAP": N, then one float32 per texel.
     let encodeMap (map : float32[]) : byte[] =
-        use ms = new MemoryStream()
-        use bw = new BinaryWriter(ms)
-        bw.Write("LMAP"B)
-        bw.Write(map.Length)
-        writeFloats bw map
-        bw.Flush()
-        ms.ToArray()
+        written "LMAP"B (fun bw ->
+            bw.Write(map.Length)
+            writeFloats bw map)
 
     let decodeMap (data : byte[]) : Result<float32[], string> =
-        if data.Length < 8 || data.[0] <> byte 'L' || data.[1] <> byte 'M' || data.[2] <> byte 'A' || data.[3] <> byte 'P' then
-            Error "not a texel map"
+        if not (tagged "LMAP"B 8 data) then Error "not a texel map"
         else
             let n = BitConverter.ToInt32(data, 4)
-            if n < 0 || data.Length <> 8 + 4 * n then Error "texel map damaged"
-            else
-                let a = Array.zeroCreate<float32> n
-                Buffer.BlockCopy(data, 8, a, 0, n * 4)
-                Ok a
+            if n < 0 || data.Length <> 8 + 4 * n then Error "texel map damaged" else Ok (floatsAt data 8 n)

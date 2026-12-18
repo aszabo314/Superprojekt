@@ -7,15 +7,19 @@ open Lightsim
 
 module UpdateHelpers =
 
+    // No cancellation token (its exception is expensive on Mono WASM): callers compare a generation counter afterwards.
+    let private delayed (ms : int) (f : unit -> unit) =
+        task {
+            do! System.Threading.Tasks.Task.Delay ms
+            f ()
+        } |> ignore
+
     let mutable private toastGeneration = 0
 
     let showToast (env : Env<Message>) (text : string) (model : Model) =
         toastGeneration <- toastGeneration + 1
         let g = toastGeneration
-        task {
-            do! System.Threading.Tasks.Task.Delay 3000
-            if g = toastGeneration then env.Emit [ClearToast]
-        } |> ignore
+        delayed 3000 (fun () -> if g = toastGeneration then env.Emit [ClearToast])
         { model with Toast = Some text }
 
     let private marked = System.Collections.Generic.HashSet<string>()
@@ -33,7 +37,6 @@ module UpdateHelpers =
     // The smoke and shader-precompile scripts wait for this one.
     let markLoadingDone () = mark "loading-done"
 
-    // The answer of a server request lands as a message, a failure as its text.
     let private run (env : Env<Message>) (work : Async<'T>) (answer : Result<'T, string> -> Message) =
         async {
             try
@@ -43,7 +46,6 @@ module UpdateHelpers =
                 env.Emit [answer (Result.Error e.Message)]
         } |> Async.StartImmediate
 
-    // The edit a key means for the selection.
     let selectionOp (s : SceneState) (selection : Selection) (action : SelectionAction) : EditOp option =
         match action, selection with
         | DeleteSelected, LightSel id -> Some (DeleteLight id)
@@ -61,9 +63,9 @@ module UpdateHelpers =
         | EditZoneForm id -> Some (EditZone (id, name, target))
         | NoZoneForm -> None
 
-    // Column requests. All columns: a newer request outdates the response of
-    // an older one. One light: at most one request in flight per light; when
-    // its response lands, `sync` asks again if the light has moved on.
+    // All columns: a newer request outdates the answer of an older one.
+    // One light: at most one request in flight per light; when its answer
+    // lands, `sync` asks again if the light has moved on.
     module Columns =
 
         let mutable private generation = 0
@@ -75,17 +77,24 @@ module UpdateHelpers =
         // Light configurations whose request failed: not asked for again.
         let private failed = System.Collections.Generic.HashSet<string>()
 
+        // What the columns of a light depend on.
+        let sameConfig (a : Light) (b : Light) = a.Type = b.Type && a.Mount = b.Mount && a.Yaw = b.Yaw
+
         let private configKey (l : Light) = sprintf "%s/%s/%d/%d" l.Id l.Type l.Mount l.Yaw
 
         let isCurrent (g : int) = g = generation
 
         let idle () = not fullPending && inFlight.Count = 0
 
-        let requestAll (env : Env<Message>) (scene : SceneState) =
+        // Whatever is in flight is outdated from here on.
+        let private supersede (scene : SceneState) (pending : bool) =
             generation <- generation + 1
             fullScene <- Some scene
-            fullPending <- true
+            fullPending <- pending
             failed.Clear()
+
+        let requestAll (env : Env<Message>) (scene : SceneState) =
+            supersede scene true
             let g = generation
             let t0 = Derive.nowMs ()
             run env (Query.columns scene None) (fun r -> ColumnsArrived (g, t0, scene, r))
@@ -94,26 +103,15 @@ module UpdateHelpers =
             fullPending <- false
             if not ok then fullScene <- None
 
-        // The client already holds all columns of `scene` (an applied preview):
-        // nothing to ask for, and whatever is in flight is outdated.
-        let adopt (scene : SceneState) =
-            generation <- generation + 1
-            fullScene <- Some scene
-            fullPending <- false
-            failed.Clear()
+        // The client already holds all columns of `scene` (an applied preview).
+        let adopt (scene : SceneState) = supersede scene false
 
         let lightLanded (g : int) (light : Light) (ok : bool) =
             inFlight.Remove light.Id |> ignore
             if not ok && g = generation then failed.Add (configKey light) |> ignore
 
-        let private requestLight (env : Env<Message>) (scene : SceneState) (light : Light) =
-            if not (failed.Contains (configKey light)) && inFlight.Add light.Id then
-                let g = generation
-                run env (Query.columns scene (Some [| light.Id |])) (fun r -> LightColumnsArrived (g, light, r))
-
-        // Requests what `scene` needs beyond the columns the client holds;
-        // `colLights` says which light each held column set belongs to.
-        // Returns whether a request for all columns is in flight.
+        // Requests what `scene` needs beyond the columns held, which were computed
+        // for `colLights`. Returns whether a request for all columns is in flight.
         let sync (env : Env<Message>) (scene : SceneState) (colLights : Map<string, Light>) : bool =
             let geometryRequested =
                 match fullScene with
@@ -129,12 +127,14 @@ module UpdateHelpers =
             else
                 for l in scene.Lights do
                     match Map.tryFind l.Id colLights with
-                    | Some c when c.Type = l.Type && c.Mount = l.Mount && c.Yaw = l.Yaw -> ()
-                    | _ -> requestLight env scene l
+                    | Some c when sameConfig c l -> ()
+                    | _ ->
+                        if not (failed.Contains (configKey l)) && inFlight.Add l.Id then
+                            let g = generation
+                            run env (Query.columns scene (Some [| l.Id |])) (fun r -> LightColumnsArrived (g, l, r))
                 false
 
-    // Requests beside the columns of the scene (explain, joint map, preview)
-    // that have not landed in the reducer yet.
+    // Requests beside the columns of the scene that have not landed in the reducer yet.
     module Requests =
         let mutable private count = 0
         let started () = count <- count + 1
@@ -163,19 +163,17 @@ module UpdateHelpers =
 
         let request (env : Env<Message>) (scene : SceneState) (region : Region) (suggestions : bool) =
             generation <- generation + 1
-            let queued = latest.IsSome
-            latest <- Some (scene, region, suggestions)
             // One open request per send: a queued one is replaced, not added.
-            if not queued then Requests.started ()
-            let wait = minGapMs - (Derive.nowMs () - lastSent)
-            if wait <= 0.0 && not waiting then send env
-            elif not waiting then
-                waiting <- true
-                task {
-                    do! System.Threading.Tasks.Task.Delay(int (ceil (max 1.0 wait)))
-                    waiting <- false
-                    send env
-                } |> ignore
+            if latest.IsNone then Requests.started ()
+            latest <- Some (scene, region, suggestions)
+            if not waiting then
+                let wait = minGapMs - (Derive.nowMs () - lastSent)
+                if wait <= 0.0 then send env
+                else
+                    waiting <- true
+                    delayed (int (ceil wait)) (fun () ->
+                        waiting <- false
+                        send env)
 
     // A kind of request of which only the answer to the latest one counts.
     type Latest() =
@@ -189,7 +187,6 @@ module UpdateHelpers =
 
     let jointMap = Latest()
     let previewColumns = Latest()
-    // Columns of the reference scenario of V10.
     let reference = Latest()
 
     let requestJointMap (env : Env<Message>) (scene : SceneState) (boxId : string) =
@@ -206,8 +203,7 @@ module UpdateHelpers =
         Requests.started ()
         run env (Query.optimize scene zoneCosts) (fun r -> OptimizeArrived (zoneCosts, scene, r))
 
-    // The session log: what happened since the page started. Texts the user
-    // typed (scenario and file names) stay out of it.
+    // Texts the user typed (scenario and file names) stay out of the session log.
     module Log =
         type Value =
             | Text of string
@@ -234,11 +230,11 @@ module UpdateHelpers =
                 w.WriteEndArray())
 
         let private edit (after : Model) (op : EditOp) =
-            let last (ids : string[]) = if ids.Length > 0 then ids.[ids.Length - 1] else ""
+            let last (xs : 'T[]) (id : 'T -> string) = if xs.Length > 0 then id xs.[xs.Length - 1] else ""
             let s = after.Scene
             let kind, id =
                 match op with
-                | AddLight _ -> "addLight", last (s.Lights |> Array.map (fun l -> l.Id))
+                | AddLight _ -> "addLight", last s.Lights (fun l -> l.Id)
                 | MoveLight (id, _) -> "moveLight", id
                 | DeleteLight id -> "deleteLight", id
                 | SetLightType (id, _) -> "lightType", id
@@ -249,20 +245,19 @@ module UpdateHelpers =
                 | SetDimmings _ -> "dimmings", ""
                 | Suggested g -> "suggestion", Suggest.kindName g.Kind
                 | Restore _ -> "restore", ""
-                | AddBox _ -> "addBox", last (s.Boxes |> Array.map (fun b -> b.Id))
+                | AddBox _ -> "addBox", last s.Boxes (fun b -> b.Id)
                 | MoveBox (id, _, _) -> "moveBox", id
                 | RotateBox id -> "rotateBox", id
                 | DeleteBox id -> "deleteBox", id
                 | SetBoxFaceZone (id, _, _) -> "boxFaceZone", id
                 | SetReflectance _ -> "reflectance", ""
-                | AddZone _ -> "addZone", last (s.Zones |> Array.map (fun z -> z.Id))
+                | AddZone _ -> "addZone", last s.Zones (fun z -> z.Id)
                 | EditZone (id, _, _) -> "editZone", id
                 | DeleteZone id -> "deleteZone", id
                 | PaintDisc _ -> "paint", ""
                 | FillFace _ -> "fillFace", ""
             add "edit" [ "kind", Text kind; "id", Text id ]
 
-        // The op of the live edit that is open.
         let mutable private liveOp : EditOp option = None
 
         // Called after every message that changed the model.
@@ -275,7 +270,7 @@ module UpdateHelpers =
                 | NoSelection -> add "select" [ "kind", Text "none" ]
             if before.Scene.View.Mode <> after.Scene.View.Mode then add "mode" [ "mode", Number (float after.Scene.View.Mode) ]
             if before.RightTab <> after.RightTab then add "tab" [ "tab", Text (sprintf "%A" after.RightTab) ]
-            let edited = not (obj.ReferenceEquals(before.History, after.History))
+            let edited = not (Derive.same before.History after.History)
             let scenario (action : string) (id : string) = add "scenario" [ "action", Text action; "id", Text id ]
             // Whichever message closes a live edit: a drag that ended where it began pushed no step.
             if before.Pending.IsSome && after.Pending.IsNone then
@@ -294,8 +289,8 @@ module UpdateHelpers =
             | Redo when edited -> add "redo" []
             | Start -> add "preset" [ "name", Text after.Scene.Name ]
             | LoadPreset _ when edited -> add "preset" [ "name", Text after.Scene.Name ]
-            | SetLegend (mode, _) | ResetLegend mode when not (obj.ReferenceEquals(before.Scene, after.Scene)) -> add "legend" [ "mode", Number (float mode) ]
-            | (PreviewWithout _ | PreviewSuggestion _) when after.Preview.IsSome && not (obj.ReferenceEquals(before.Preview, after.Preview)) ->
+            | SetLegend (mode, _) | ResetLegend mode when not (Derive.same before.Scene after.Scene) -> add "legend" [ "mode", Number (float mode) ]
+            | (PreviewWithout _ | PreviewSuggestion _) when after.Preview.IsSome && not (Derive.same before.Preview after.Preview) ->
                 add "preview" [ "edit", Text after.Preview.Value.Label ]
             | ApplyPreview when edited -> add "apply" [ "edit", Text (match before.Preview with Some p -> p.Label | None -> "") ]
             | ApplySuggestion _ when edited -> add "apply" [ "edit", Text "suggestion" ]
@@ -303,14 +298,14 @@ module UpdateHelpers =
                 let r = answer.Result
                 add "optimize" [ "powerBefore", Number r.PowerBefore; "powerAfter", Number r.PowerAfter
                                  "fulfilmentBefore", Number r.FulfilmentBefore; "fulfilmentAfter", Number r.FulfilmentAfter ]
-            | Snapshot when after.Scenarios.Length > before.Scenarios.Length -> scenario "snapshot" after.Scenarios.[after.Scenarios.Length - 1].Id
+            | Snapshot when after.Scenarios.Length > before.Scenarios.Length -> scenario "snapshot" (Array.last after.Scenarios).Id
             | RestoreScenario id when edited -> scenario "restore" id
             | SetReference id when before.ReferenceId <> after.ReferenceId -> scenario "reference" (defaultArg id "")
             | DeleteScenario id when after.Scenarios.Length < before.Scenarios.Length -> scenario "delete" id
-            | RenameScenario (id, _) when not (obj.ReferenceEquals(before.Scenarios, after.Scenarios)) -> scenario "rename" id
+            | RenameScenario (id, _) when not (Derive.same before.Scenarios after.Scenarios) -> scenario "rename" id
             | Saved (_, Result.Ok ()) -> add "save" [ "scenarios", Number (float after.Scenarios.Length) ]
-            | FileLoaded _ when not (obj.ReferenceEquals(before.Scene, after.Scene)) -> add "load" [ "scenarios", Number (float after.Scenarios.Length) ]
-            | (ToolUp | SetRegion (Some _)) when (before.RegionDrag || not (obj.ReferenceEquals(before.Region, after.Region))) && after.Region.IsSome ->
+            | FileLoaded _ when not (Derive.same before.Scene after.Scene) -> add "load" [ "scenarios", Number (float after.Scenarios.Length) ]
+            | (ToolUp | SetRegion (Some _)) when (before.RegionDrag || not (Derive.same before.Region after.Region)) && after.Region.IsSome ->
                 match after.Derived with
                 | Some d when d.RegionTexels.Length > 0 ->
                     let rs = Region.stats after.Scene d.Layout d.Fields d.RegionTexels
@@ -363,10 +358,7 @@ module UpdateHelpers =
                     remaining <- Some later
                     state <- 2
                     // Deferred: this may run inside the reducer.
-                    task {
-                        do! System.Threading.Tasks.Task.Delay 1
-                        env.Emit (stage @ [ScriptEnd])
-                    } |> ignore
+                    delayed 1 (fun () -> env.Emit (stage @ [ScriptEnd]))
                 | [] ->
                     state <- 3
                     mark "script-done"
@@ -392,11 +384,9 @@ module UpdateHelpers =
         let mutable private computeMs : float list = []
 
         let private emitStep (env : Env<Message>) (k : int) =
-            task {
-                do! System.Threading.Tasks.Task.Delay 100
+            delayed 100 (fun () ->
                 startMs <- Derive.nowMs ()
-                env.Emit [BenchStep k]
-            } |> ignore
+                env.Emit [BenchStep k])
 
         let start (env : Env<Message>) =
             if not started then

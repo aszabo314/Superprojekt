@@ -50,9 +50,7 @@ module Display =
         | _ -> None
 
     let legendOfView (v : ViewSettings) (mode : int) : Legend option =
-        match Map.tryFind mode v.Legends with
-        | Some l -> Some l
-        | None -> defaultLegend mode
+        Map.tryFind mode v.Legends |> Option.orElseWith (fun () -> defaultLegend mode)
 
     let legendOf (s : SceneState) (mode : int) : Legend option = legendOfView s.View mode
 
@@ -76,7 +74,7 @@ module Display =
                 lg.Breakpoints.Length >= 2 && Array.forall System.Double.IsFinite lg.Breakpoints
                 && lg.Breakpoints |> Array.pairwise |> Array.forall (fun (a, b) -> b > a))
 
-    // Stores the legend of a mode; a legend equal to the default is not stored.
+    // A legend equal to the default is not stored.
     let withLegend (mode : int) (lg : Legend) (s : SceneState) : Result<SceneState, string> =
         if (defaultLegend mode).IsNone then Error "This mode has no editable legend."
         elif not (validLegend lg) then Error "Invalid legend."
@@ -118,28 +116,19 @@ module Display =
         let c (v : float) = int (System.Math.Round(255.0 * (if v < 0.0 then 0.0 elif v > 1.0 then 1.0 else v)))
         sprintf "#%02x%02x%02x" (c r) (c g) (c b)
 
-    let private unitPerArea (u : PowerUnit) = Emission.unitLabel u + "/m²"
-
     // The legends of the cost modes are stored in W/m² and shown in the unit of the view.
     let legendFactor (v : ViewSettings) = if v.Mode = 4 || v.Mode = 5 then Emission.convert v.Unit 1.0 else 1.0
 
     let legendInfo (s : SceneState) : LegendInfo =
         let mode = s.View.Mode
-        let title = modeNames.[mode]
-        let none = { Title = title; Unit = ""; Editable = false; Stops = [||]; Ticks = [||]; Classes = [||] }
+        let none = { Title = modeNames.[mode]; Unit = ""; Editable = false; Stops = [||]; Ticks = [||]; Classes = [||] }
         match mode with
-        | 6 ->
-            { none with
-                Classes =
-                    Array.append
-                        [| "No deficit", Catalog.causeNoDeficitColor |]
-                        (Array.zip Catalog.causeLabels Catalog.causeColors) }
+        | 6 -> { none with Classes = Array.append [| "No deficit", Catalog.causeNoDeficitColor |] (Array.zip Catalog.causeLabels Catalog.causeColors) }
         | 9 -> { none with Classes = Array.zip [| "Unmet"; "Binding"; "Slack" |] Catalog.statusColors }
         | _ ->
             match legendOf s mode with
             | None -> none
             | Some lg ->
-                let perArea = mode = 4 || mode = 5
                 let factor = legendFactor s.View
                 let label (x : float) =
                     let v = x * factor
@@ -165,9 +154,9 @@ module Display =
                             yield float m / float n, c
                             yield float (m + 1) / float n, c |],
                         lg.Breakpoints |> Array.mapi (fun m b -> float m / float n, label b)
-                { Title = title
-                  Unit = (if perArea then unitPerArea s.View.Unit else modeUnits.[mode])
-                  Editable = true; Stops = stops; Ticks = ticks; Classes = [||] }
+                { none with
+                    Unit = (if mode = 4 || mode = 5 then Emission.unitLabel s.View.Unit + "/m²" else modeUnits.[mode])
+                    Editable = true; Stops = stops; Ticks = ticks }
 
     let referenceData (l : Layout) (e : float[]) : ReferenceE =
         l.Faces |> Array.map (fun f -> f.Key, (f.Nu, f.Nv, Array.sub e f.Offset (f.Nu * f.Nv))) |> Map.ofArray
@@ -181,16 +170,14 @@ module Display =
         e
 
     let style (s : SceneState) : SurfaceStyle =
+        let plain kind = { Kind = kind; Bands = 0; Stops = [||] }
         match s.View.Mode with
-        | 0 -> { Kind = 0; Bands = 0; Stops = [||] }
-        | 6 | 9 -> { Kind = 2; Bands = 0; Stops = [||] }
+        | 0 -> plain 0
+        | 6 | 9 -> plain 2
         | mode ->
             match legendOf s mode with
-            | Some lg ->
-                { Kind = 1
-                  Bands = (if lg.Kind = Banded then max 1 (lg.Breakpoints.Length - 1) else 0)
-                  Stops = stopsOf lg.Colormap }
-            | None -> { Kind = 1; Bands = 0; Stops = [||] }
+            | Some lg -> { Kind = 1; Bands = (if lg.Kind = Banded then max 1 (lg.Breakpoints.Length - 1) else 0); Stops = stopsOf lg.Colormap }
+            | None -> plain 1
 
     // r + 256 g + 65536 b in bytes, exact in a float32.
     let private packHex (hex : string) : float32 =
@@ -262,10 +249,7 @@ module Display =
         for fi in 0 .. l.Faces.Length - 1 do
             let face = l.Faces.[fi]
             let struct (r, g, b) = Catalog.hexRgb (Layout.faceColor s face)
-            let tint =
-                match tints |> Array.tryFindBack (fun (k, _) -> k = face.Box) with
-                | Some (_, opacity) -> opacity
-                | None -> 0.0
+            let tint = tints |> Array.tryFindBack (fun (k, _) -> k = face.Box) |> Option.map snd |> Option.defaultValue 0.0
             for c in 0 .. 3 do
                 let o = 16 * fi + 4 * c
                 out.[o] <- float32 r; out.[o + 1] <- float32 g; out.[o + 2] <- float32 b; out.[o + 3] <- float32 tint

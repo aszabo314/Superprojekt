@@ -9,6 +9,16 @@ open FShade
 
 module SceneGraph =
 
+    let private buffers (geo : aval<'G>) (f : 'G -> 'T[]) = geo |> AVal.map (fun g -> ArrayBuffer (f g) :> IBuffer)
+
+    let private lines (pass : RenderPass) (depthTest : DepthTest) (segments : aval<Segment[]>) =
+        sg {
+            Sg.Pass pass
+            Sg.DepthTest (AVal.constant depthTest)
+            Sg.BlendMode (AVal.constant BlendMode.Blend)
+            Lines.render segments
+        }
+
     let private boxPos =
         [|  V3f(-0.5f, -0.5f, -0.5f); V3f( 0.5f, -0.5f, -0.5f); V3f( 0.5f,  0.5f, -0.5f); V3f(-0.5f,  0.5f, -0.5f)
             V3f(-0.5f, -0.5f,  0.5f); V3f( 0.5f, -0.5f,  0.5f); V3f( 0.5f,  0.5f,  0.5f); V3f(-0.5f,  0.5f,  0.5f) |]
@@ -24,9 +34,7 @@ module SceneGraph =
             Sg.DepthTest (AVal.constant DepthTest.None)
             Sg.BlendMode (AVal.constant BlendMode.Blend)
             Sg.NoEvents
-            Sg.VertexAttributes(
-                HashMap.ofList [ string DefaultSemantic.Positions, BufferView(AVal.constant (ArrayBuffer boxPos :> IBuffer), typeof<V3f>) ]
-            )
+            Sg.VertexAttributes(HashMap.ofList [ string DefaultSemantic.Positions, BufferView(AVal.constant (ArrayBuffer boxPos :> IBuffer), typeof<V3f>) ])
             Sg.Index(BufferView(AVal.constant (ArrayBuffer boxIdx :> IBuffer), typeof<int>))
             Sg.Render (AVal.constant boxIdx.Length)
         }
@@ -51,8 +59,6 @@ module SceneGraph =
             Sg.Text(text, color = AVal.constant (C4b(byte (color.X * 140.25), byte (color.Y * 140.25), byte (color.Z * 140.25))), align = TextAlignment.Center)
         }
 
-    // The coordinate cross at the world origin: axes of 3 m, a tick every
-    // 0.25 m, a number every metre.
     let private originCross () =
         let ticks = int (axisLength / tickSpacing)
         let segments =
@@ -70,15 +76,11 @@ module SceneGraph =
                     yield axisLabel (sprintf "%.0f" dist) color (Trafo3d.Scale(labelSize) * rot * Trafo3d.Translation(pos)) ]
         ASet.ofList (
             axisBox (V4d(0.88, 0.88, 0.88, 1.0)) (Trafo3d.Scale 0.08)
-            :: sg { Sg.Pass RenderPass.passOne
-                    Sg.DepthTest (AVal.constant DepthTest.None)
-                    Sg.BlendMode (AVal.constant BlendMode.Blend)
-                    Lines.render (AVal.constant segments) }
+            :: lines RenderPass.passOne DepthTest.None (AVal.constant segments)
             :: labels)
 
-    // The payload of Display.texels as a float texture, Texels.DataWidth texels per row.
     // The backend uploads an image bottom row first, so the rows go in in reverse and
-    // texel i ends up at (i mod width, i / width) for the integer fetches of the shader.
+    // texel i ends up at (i mod width, i / width).
     let private texelTexture (data : float32[]) : ITexture =
         let w = Texels.DataWidth
         let n = data.Length / 4
@@ -86,20 +88,13 @@ module SceneGraph =
         let img = PixImage<float32>(Col.Format.RGBA, V2i(w, h))
         let dst = img.Volume.Data
         for row in 0 .. h - 1 do
-            let count = 4 * min w (n - row * w)
-            System.Array.Copy(data, 4 * row * w, dst, 4 * (h - 1 - row) * w, count)
+            System.Array.Copy(data, 4 * row * w, dst, 4 * (h - 1 - row) * w, 4 * min w (n - row * w))
         PixTexture2d(PixImageMipMap [| img :> PixImage |], false) :> ITexture
 
-    // One quad per face in one node; buffers and the data texture are replaced,
-    // the node never is. The only node that writes the pick buffer.
+    // Buffers and the data texture are replaced, the node never is. The only node
+    // that writes the pick buffer.
     let private surface (model : AdaptiveModel) =
-        let buffer (a : float32[]) = ArrayBuffer a :> IBuffer
-        let positions = model.SurfaceGeo |> AVal.map (fun g -> buffer g.Positions)
-        let coords    = model.SurfaceGeo |> AVal.map (fun g -> buffer g.Coords)
-        let grids     = model.SurfaceGeo |> AVal.map (fun g -> buffer g.Grids)
-        let indices   = model.SurfaceGeo |> AVal.map (fun g -> ArrayBuffer g.Indices :> IBuffer)
-        let count     = model.SurfaceGeo |> AVal.map (fun g -> g.Count)
-        let faces     = model.SurfaceFaces |> AVal.map buffer
+        let geo = model.SurfaceGeo
         let stops =
             model.SurfaceStyle |> AVal.map (fun s ->
                 Array.init Texels.MaxStops (fun i ->
@@ -108,13 +103,12 @@ module SceneGraph =
                         V4f(float32 r, float32 g, float32 b, 1.0f)
                     else V4f.Zero))
         sg {
-            Sg.Active (count |> AVal.map (fun n -> n > 0))
+            Sg.Active (geo |> AVal.map (fun g -> g.Count > 0))
             Sg.Pass RenderPass.passZero
             Sg.Shader { Texels.vertex; Texels.fragment }
-            // Single-sided. Layout.faceQuads winds counter-clockwise seen from the
-            // normal side, and this WebGL backend renders the main framebuffer
-            // with mirrored winding: culling "Front" is what removes the faces
-            // seen from behind.
+            // Single-sided. Layout.faceQuads winds counter-clockwise seen from the normal
+            // side, and this WebGL backend renders the main framebuffer with mirrored
+            // winding: culling "Front" removes the faces seen from behind.
             Sg.CullMode CullMode.Front
             Sg.FrontFace WindingOrder.CounterClockwise
             Sg.Uniform("TexelData", model.SurfaceTexels |> AVal.map texelTexture)
@@ -124,110 +118,67 @@ module SceneGraph =
             Sg.Uniform("LegendStops", stops)
             Sg.VertexAttributes(
                 HashMap.ofList [
-                    string DefaultSemantic.Positions, BufferView(positions, typeof<V3f>)
-                    "TexelCoord",                     BufferView(coords, typeof<V2f>)
-                    "FaceGrid",                       BufferView(grids, typeof<V3f>)
-                    "FaceColor",                      BufferView(faces, typeof<V4f>)
+                    string DefaultSemantic.Positions, BufferView(buffers geo (fun g -> g.Positions), typeof<V3f>)
+                    "TexelCoord",                     BufferView(buffers geo (fun g -> g.Coords), typeof<V2f>)
+                    "FaceGrid",                       BufferView(buffers geo (fun g -> g.Grids), typeof<V3f>)
+                    "FaceColor",                      BufferView(buffers model.SurfaceFaces id, typeof<V4f>)
                 ])
-            Sg.Index(BufferView(indices, typeof<int>))
-            Sg.Render count
+            Sg.Index(BufferView(buffers geo (fun g -> g.Indices), typeof<int>))
+            Sg.Render (geo |> AVal.map (fun g -> g.Count))
         }
 
     let private lightMarkers (model : AdaptiveModel) =
-        let positions = model.MarkerGeo |> AVal.map (fun g -> ArrayBuffer g.Positions :> IBuffer)
-        let colors    = model.MarkerGeo |> AVal.map (fun g -> ArrayBuffer g.Colors :> IBuffer)
-        let indices   = model.MarkerGeo |> AVal.map (fun g -> ArrayBuffer g.Indices :> IBuffer)
-        let count     = model.MarkerGeo |> AVal.map (fun g -> g.Count)
+        let geo = model.MarkerGeo
         sg {
-            Sg.Active (count |> AVal.map (fun n -> n > 0))
+            Sg.Active (geo |> AVal.map (fun g -> g.Count > 0))
             Sg.NoEvents
             Sg.Pass RenderPass.passZero
             Sg.Shader { Marker.vertex; Marker.fragment }
             Sg.CullMode CullMode.None
             Sg.VertexAttributes(
                 HashMap.ofList [
-                    string DefaultSemantic.Positions, BufferView(positions, typeof<V3f>)
-                    "PackedColor",                    BufferView(colors, typeof<float32>)
+                    string DefaultSemantic.Positions, BufferView(buffers geo (fun g -> g.Positions), typeof<V3f>)
+                    "PackedColor",                    BufferView(buffers geo (fun g -> g.Colors), typeof<float32>)
                 ])
-            Sg.Index(BufferView(indices, typeof<int>))
-            Sg.Render count
+            Sg.Index(BufferView(buffers geo (fun g -> g.Indices), typeof<int>))
+            Sg.Render (geo |> AVal.map (fun g -> g.Count))
         }
 
-    // Box edges, pendant lines, lock outlines, mounting point crosses.
-    // passOne, so that the blended lines are drawn over surfaces that already
-    // exist in the framebuffer.
-    let private depthTestedLines (model : AdaptiveModel) =
-        sg {
-            Sg.Pass RenderPass.passOne
-            Sg.DepthTest (AVal.constant DepthTest.LessOrEqual)
-            Sg.BlendMode (AVal.constant BlendMode.Blend)
-            Lines.render model.EdgeLines
-            Lines.render model.MarkerLines
-            Lines.render model.MountLines
-        }
+    let build (info : Aardvark.Dom.RenderControlInfo) (view : aval<Trafo3d>) (proj : aval<Trafo3d>) (model : AdaptiveModel) =
 
-    // Selection and ghosts, never hidden by the scene.
-    let private overlayLines (pass : RenderPass) (segments : aval<(V3d * V3d * V4d * float)[]>) =
-        sg {
-            Sg.Pass pass
-            Sg.DepthTest (AVal.constant DepthTest.None)
-            Sg.BlendMode (AVal.constant BlendMode.Blend)
-            Lines.render segments
-        }
+        // Sg.DepthMask is never set: it is buggy in this Aardvark/WebGL build and silently
+        // breaks the depth pipeline. Every node writes depth; ordering is steered by
+        // Sg.DepthTest + Sg.Pass alone.
 
-    let build
-        (info : Aardvark.Dom.RenderControlInfo)
-        (view : aval<Trafo3d>)
-        (proj : aval<Trafo3d>)
-        (model : AdaptiveModel) =
-
-        // Sg.DepthMask is intentionally NEVER set: it is buggy in this
-        // Aardvark/WebGL build and silently breaks the depth pipeline. Every node
-        // writes depth from its shader; ordering is steered via Sg.DepthTest +
-        // Sg.Pass alone. The coordinate cross runs in passOne (DepthTest.None) on top.
-
-        // Orbit-centre cue: a small ring+cross at the rotation centre, shown
-        // only while the camera is MOVING (orbit drag, pan, zoom easing, fly-to).
-        // Screen-constant: eye distance = the orbit radius, so size ∝ radius.
+        // Ring and cross at the rotation centre while the camera moves. The eye distance
+        // is the orbit radius, so a size proportional to it is constant on screen.
         let orbitCue =
+            let cam = model.Camera
             let active =
                 AVal.custom (fun t ->
-                    let cam = model.Camera
+                    let differs (a : aval<float>) (b : aval<float>) (eps : float) = abs (a.GetValue t - b.GetValue t) > eps
                     let buttons = cam.dragStarts.GetValue t |> MapExt.toSeq |> Seq.map (fun (_, (_, b)) -> b) |> Seq.toList
                     let pans (b : Button) = b = cam.panButton || b = Button.Button4
                     let rotating =
-                        List.exists (pans >> not) buttons
-                        && (abs (cam.targetPhi.GetValue t - cam.phi.GetValue t) > 1e-4
-                            || abs (cam.targetTheta.GetValue t - cam.theta.GetValue t) > 1e-4)
-                    let panning = List.exists pans buttons
-                    let zooming =
-                        let r = cam.radius.GetValue t
-                        abs (cam.targetRadius.GetValue t - r) > 1e-3 * max 1e-6 r
-                    let flying =
-                        (cam.centerAnimation.GetValue t).IsSome
-                        || (cam.locationAnimation.GetValue t).IsSome
-                    rotating || panning || zooming || flying)
+                        List.exists (pans >> not) buttons && (differs cam.targetPhi cam.phi 1e-4 || differs cam.targetTheta cam.theta 1e-4)
+                    let zooming = differs cam.targetRadius cam.radius (1e-3 * max 1e-6 (cam.radius.GetValue t))
+                    let flying = (cam.centerAnimation.GetValue t).IsSome || (cam.locationAnimation.GetValue t).IsSome
+                    rotating || List.exists pans buttons || zooming || flying)
             let segs =
-                AVal.custom (fun t ->
-                    let c = model.Camera.center.GetValue t
-                    let s = model.Camera.radius.GetValue t * 0.02
-                    let out = ResizeArray<V3d * V3d * V4d * float>()
+                (cam.center, cam.radius) ||> AVal.map2 (fun c radius ->
+                    let s = radius * 0.02
+                    let out = ResizeArray<Segment>()
                     LineGlyphs.duplex (fun col w ->
                         LineGlyphs.addRing out c V3d.IOO V3d.OIO s col w 32
-                        out.Add(c - V3d.IOO * (s * 1.5), c + V3d.IOO * (s * 1.5), col, w)
-                        out.Add(c - V3d.OIO * (s * 1.5), c + V3d.OIO * (s * 1.5), col, w)
-                        out.Add(c - V3d.OOI * (s * 1.5), c + V3d.OOI * (s * 1.5), col, w)) 0.9 1.6
+                        for axis in [ V3d.IOO; V3d.OIO; V3d.OOI ] do
+                            out.Add(c - axis * (s * 1.5), c + axis * (s * 1.5), col, w)) 0.9 1.6
                     out.ToArray())
             sg {
                 Sg.Active active
-                Sg.Pass RenderPass.passOne
-                Sg.DepthTest (AVal.constant DepthTest.None)
-                Sg.BlendMode (AVal.constant BlendMode.Blend)
-                Sg.NoEvents
-                Lines.render segs
+                lines RenderPass.passOne DepthTest.None segs
             }
 
-        let viewportUni =
+        ASet.single (
             sg {
                 Sg.View view
                 Sg.Proj proj
@@ -236,11 +187,12 @@ module SceneGraph =
                 Sg.Uniform("ViewportSize", info.ViewportSize)
                 surface model
                 lightMarkers model
-                depthTestedLines model
-                overlayLines RenderPass.passOne model.OverlayLines
-                overlayLines RenderPass.passTwo model.OverlayCores
+                // passOne: the blended lines are drawn over surfaces that are in the framebuffer already.
+                lines RenderPass.passOne DepthTest.LessOrEqual model.EdgeLines
+                lines RenderPass.passOne DepthTest.LessOrEqual model.MarkerLines
+                lines RenderPass.passOne DepthTest.LessOrEqual model.MountLines
+                lines RenderPass.passOne DepthTest.None model.OverlayLines
+                lines RenderPass.passTwo DepthTest.None model.OverlayCores
                 originCross ()
                 orbitCue
-            }
-
-        ASet.single viewportUni
+            })

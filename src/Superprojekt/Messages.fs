@@ -1,6 +1,5 @@
 namespace Superprojekt
 
-open Superprojekt
 open Lightsim
 
 type EditOp =

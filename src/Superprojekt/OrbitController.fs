@@ -1,6 +1,5 @@
 namespace Superprojekt
 
-open System
 open Aardvark.Base
 open FSharp.Data.Adaptive
 open Aardvark.Rendering
@@ -20,24 +19,25 @@ type OrbitMessage =
 
 [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 module OrbitState =
-    let clamp (min : float) (max : float) (value : float) =
-        if value > max then max
-        elif value < min then min
+    let clamp (range : V2d) (value : float) =
+        if value > range.Y then range.Y
+        elif value < range.X then range.X
         else value
 
+    let direction (phi : float) (theta : float) =
+        let ct = cos theta
+        V3d(cos phi * ct, sin phi * ct, sin theta)
+
     let withView (s : OrbitState) =
-        let ct  = cos s.theta
-        let dir = V3d(cos s.phi * ct, sin s.phi * ct, sin s.theta)
+        let dir = direction s.phi s.theta
         let r  = Vec.cross V3d.OOI dir |> Vec.normalize
         let up = Vec.cross dir r       |> Vec.normalize
         { s with view = CameraView(V3d.OOI, dir * s.radius + s.center, -dir, up, r) }
 
-    let create (center : V3d) (phi : float) (theta : float) (r : float) (rotateButton : Button) (panButton : Button) =
-        let thetaRange  = V2d(-Constant.PiHalf + 0.0001, Constant.PiHalf - 0.0001)
-        let radiusRange = V2d(0.1, 40000000.0)
-        let r     = clamp radiusRange.X radiusRange.Y r
-        let theta = clamp thetaRange.X thetaRange.Y theta
-        let phi   = phi % Constant.PiTimesTwo
+    let private atRest (center : V3d) (phi : float) (theta : float) (radius : float) (radiusRange : V2d) (thetaRange : V2d)
+                       (rotateButton : Button) (panButton : Button) =
+        let r     = clamp radiusRange radius
+        let theta = clamp thetaRange theta
         withView {
             center = center
             phi    = phi
@@ -61,24 +61,14 @@ module OrbitState =
             thetaRange  = thetaRange
         }
 
+    let create (center : V3d) (phi : float) (theta : float) (r : float) (rotateButton : Button) (panButton : Button) =
+        atRest center (phi % Constant.PiTimesTwo) theta r (V2d(0.1, 40000000.0))
+            (V2d(-Constant.PiHalf + 0.0001, Constant.PiHalf - 0.0001)) rotateButton panButton
+
     // Without animation; the ranges are the limits of the scene.
     let pose (center : V3d) (phi : float) (theta : float) (radius : float)
              (radiusRange : V2d) (thetaRange : V2d) (s : OrbitState) =
-        let r = clamp radiusRange.X radiusRange.Y radius
-        let theta = clamp thetaRange.X thetaRange.Y theta
-        withView {
-            s with
-                center = center
-                phi = phi; targetPhi = phi
-                theta = theta; targetTheta = theta
-                radius = r; targetRadius = r
-                radiusRange = radiusRange
-                thetaRange = thetaRange
-                centerAnimation = None
-                locationAnimation = None
-                dragStarts = MapExt.empty
-                lastRender = None
-        }
+        atRest center phi theta radius radiusRange thetaRange s.rotateButton s.panButton
 
 module OrbitController =
     let private sw = System.Diagnostics.Stopwatch.StartNew()
@@ -91,14 +81,12 @@ module OrbitController =
     // something adaptive changed: a refreshed view instance is that change.
     let private wake (s : OrbitState) = OrbitState.withView s
 
-    let update (_env : Env<OrbitMessage>) (model : OrbitState) (msg : OrbitMessage) =
+    let update (model : OrbitState) (msg : OrbitMessage) =
         match msg with
 
         | SetTarget(center, r, phi, theta) ->
-            let phi = phi % Constant.PiTimesTwo
             let now = time()
-            let ct = cos theta
-            let location = V3d(cos phi * ct, sin phi * ct, sin theta) * r + center
+            let location = OrbitState.direction (phi % Constant.PiTimesTwo) theta * r + center
             wake
                 { model with
                     centerAnimation   = Some (animate now model.center center)
@@ -117,9 +105,7 @@ module OrbitController =
             | None -> model
 
         | Wheel delta ->
-            wake
-                { model with
-                    targetRadius = OrbitState.clamp model.radiusRange.X model.radiusRange.Y (model.targetRadius * 1.1 ** delta.Y) }
+            wake { model with targetRadius = OrbitState.clamp model.radiusRange (model.targetRadius * 1.1 ** delta.Y) }
 
         | PointerMove(id, p) ->
             match model.dragStarts.Count, MapExt.tryFind id model.dragStarts with
@@ -137,7 +123,7 @@ module OrbitController =
                             { model with
                                 dragStarts  = MapExt.add id (p, button) model.dragStarts
                                 targetPhi   = (model.targetPhi + dphi) % Constant.PiTimesTwo
-                                targetTheta = OrbitState.clamp model.thetaRange.X model.thetaRange.Y (model.targetTheta + dtheta) }
+                                targetTheta = OrbitState.clamp model.thetaRange (model.targetTheta + dtheta) }
                 elif button = Button.Button4 || button = model.panButton then
                     let up =
                         if button = Button.Button4 then model.view.Up
@@ -167,8 +153,8 @@ module OrbitController =
                     { model with
                         dragStarts   = MapExt.add id (p, button) model.dragStarts
                         targetPhi    = (model.targetPhi + delta.X * -0.005) % Constant.PiTimesTwo
-                        targetTheta  = OrbitState.clamp model.thetaRange.X model.thetaRange.Y (model.targetTheta + delta.Y * 0.005)
-                        targetRadius = OrbitState.clamp model.radiusRange.X model.radiusRange.Y (model.targetRadius / scale) }
+                        targetTheta  = OrbitState.clamp model.thetaRange (model.targetTheta + delta.Y * 0.005)
+                        targetRadius = OrbitState.clamp model.radiusRange (model.targetRadius / scale) }
             | _ -> model
 
         | Rendered ->
@@ -184,7 +170,7 @@ module OrbitController =
                 match model.lastRender with
                 | Some last -> (now - last).TotalSeconds
                 | None      -> 0.0
-            let part = if dt > 0.0 then OrbitState.clamp 0.0 1.0 (18.0 * dt) else 0.0
+            let part = if dt > 0.0 then min 1.0 (18.0 * dt) else 0.0
             let model = { model with lastRender = Some now }
 
             // At rest the view keeps its instance, so that no further frame follows.
@@ -214,6 +200,8 @@ module OrbitController =
             | None, _ -> model
 
     let getAttributes (env : Env<OrbitMessage>) =
+        let touches (msg : int -> Touch -> OrbitMessage) (e : TouchEvent) =
+            e.ChangedTouches |> HashMap.toList |> List.map (fun (id, t) -> msg id t) |> env.Emit
         att {
             Dom.OnPointerDown((fun e ->
                 // The left button belongs to the active tool: the view emits
@@ -236,24 +224,8 @@ module OrbitController =
             )
             Dom.OnContextMenu(ignore, preventDefault = true)
 
-            Dom.OnTouchStart((fun e ->
-                e.ChangedTouches |> HashMap.toList |> List.map (fun (id, t) ->
-                    PointerDown(id, Button.None, t.OffsetPosition)
-                ) |> env.Emit
-            ), preventDefault = true)
-            Dom.OnTouchMove((fun e ->
-                e.ChangedTouches |> HashMap.toList |> List.map (fun (id, t) ->
-                    PointerMove(id, t.OffsetPosition)
-                ) |> env.Emit
-            ), preventDefault = true)
-            Dom.OnTouchCancel((fun e ->
-                e.ChangedTouches |> HashMap.toList |> List.map (fun (id, t) ->
-                    PointerUp id
-                ) |> env.Emit
-            ), preventDefault = true)
-            Dom.OnTouchEnd((fun e ->
-                e.ChangedTouches |> HashMap.toList |> List.map (fun (id, t) ->
-                    PointerUp id
-                ) |> env.Emit
-            ), preventDefault = true)
+            Dom.OnTouchStart(touches (fun id t -> PointerDown(id, Button.None, t.OffsetPosition)), preventDefault = true)
+            Dom.OnTouchMove(touches (fun id t -> PointerMove(id, t.OffsetPosition)), preventDefault = true)
+            Dom.OnTouchCancel(touches (fun id _ -> PointerUp id), preventDefault = true)
+            Dom.OnTouchEnd(touches (fun id _ -> PointerUp id), preventDefault = true)
         }

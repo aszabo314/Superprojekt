@@ -1,15 +1,6 @@
 namespace Lightsim
 
-open System.Threading.Tasks
-
-type SuggestionKind =
-    | Raise
-    | Add
-    | Move
-    | RemoveBox
-    | Optimize
-    | RemoveLight
-    | LowUtil
+type SuggestionKind = Raise | Add | Move | RemoveBox | Optimize | RemoveLight | LowUtil
 
 type Suggestion =
     { Kind : SuggestionKind
@@ -28,32 +19,13 @@ module Suggest =
 
     let kindName (k : SuggestionKind) =
         match k with
-        | Raise -> "RAISE"
-        | Add -> "ADD"
-        | Move -> "MOVE"
-        | RemoveBox -> "REMOVE_BOX"
-        | Optimize -> "OPTIMIZE"
-        | RemoveLight -> "REMOVE_LIGHT"
-        | LowUtil -> "LOW_UTIL"
+        | Raise -> "RAISE" | Add -> "ADD" | Move -> "MOVE" | RemoveBox -> "REMOVE_BOX"
+        | Optimize -> "OPTIMIZE" | RemoveLight -> "REMOVE_LIGHT" | LowUtil -> "LOW_UTIL"
 
     let parseKind (name : string) =
-        match name with
-        | "RAISE" -> Some Raise
-        | "ADD" -> Some Add
-        | "MOVE" -> Some Move
-        | "REMOVE_BOX" -> Some RemoveBox
-        | "OPTIMIZE" -> Some Optimize
-        | "REMOVE_LIGHT" -> Some RemoveLight
-        | "LOW_UTIL" -> Some LowUtil
-        | _ -> None
+        [ Raise; Add; Move; RemoveBox; Optimize; RemoveLight; LowUtil ] |> List.tryFind (fun k -> kindName k = name)
 
-    let private kindOrder (k : SuggestionKind) =
-        match k with
-        | Raise -> 0
-        | Move -> 1
-        | Add -> 2
-        | RemoveBox -> 3
-        | _ -> 4
+    let private kindOrder (k : SuggestionKind) = match k with Raise -> 0 | Move -> 1 | Add -> 2 | RemoveBox -> 3 | _ -> 4
 
     let private blank kind text =
         { Kind = kind; Light = None; Type = None; Mount = None; Box = None
@@ -95,32 +67,24 @@ module Suggest =
                                     Gain = (1.0 - x.D) * aR j
                                     AddedPower = Emission.power t 1.0 - Emission.power t x.D } |]
 
-            let addCandidates = [| for m in mounts do for t in Catalog.lightTypes do yield m, t |]
-            let addGain = Array.zeroCreate<float> addCandidates.Length
-            Parallel.For(0, addCandidates.Length, fun c ->
-                let (m, t) = addCandidates.[c]
-                addGain.[c] <- virtualMean t.Key m 0) |> ignore
             let add =
-                addCandidates |> Array.mapi (fun c (m, t) ->
+                [| for m in mounts do for t in Catalog.lightTypes do yield m, t |]
+                |> Array.Parallel.map (fun (m, t) ->
                     { blank Add (sprintf "Add %s at mounting point %s." t.Key (mountText s m)) with
                         Type = Some t.Key; Mount = Some m
-                        Gain = addGain.[c]; AddedPower = Emission.power t 1.0 })
+                        Gain = virtualMean t.Key m 0; AddedPower = Emission.power t 1.0 })
 
             let nearest =
                 [| for j in 0 .. s.Lights.Length - 1 do if not s.Lights.[j].Locked then yield j |]
                 |> Array.sortBy (fun j -> hdist s.Lights.[j].Mount, j)
                 |> Array.truncate 6
-            let moveCandidates = [| for j in nearest do for m in mounts do yield j, m |]
-            let moveGain = Array.zeroCreate<float> moveCandidates.Length
-            Parallel.For(0, moveCandidates.Length, fun c ->
-                let (j, m) = moveCandidates.[c]
-                let x = s.Lights.[j]
-                if x.D > 0.0 then moveGain.[c] <- x.D * virtualMean x.Type m x.Yaw - x.D * aR j) |> ignore
             let move =
-                moveCandidates |> Array.mapi (fun c (j, m) ->
+                [| for j in nearest do for m in mounts do yield j, m |]
+                |> Array.Parallel.map (fun (j, m) ->
                     let x = s.Lights.[j]
                     { blank Move (sprintf "Move %s (%s) to mounting point %s." x.Id x.Type (mountText s m)) with
-                        Light = Some x.Id; Type = Some x.Type; Mount = Some m; Gain = moveGain.[c] })
+                        Light = Some x.Id; Type = Some x.Type; Mount = Some m
+                        Gain = (if x.D > 0.0 then x.D * virtualMean x.Type m x.Yaw - x.D * aR j else 0.0) })
 
             let att = Attribution.region l sim.Lights (Fields.dims s) texels
             let removeBox =
@@ -143,17 +107,9 @@ module Suggest =
                 |> Array.filter (fun g -> reach g >= 0.05 * deficit)
                 |> Array.map (fun g -> { g with Coverage = (min g.Gain deficit) / deficit })
                 |> Array.sortWith (fun a b ->
-                    let c = compare b.Coverage a.Coverage
-                    if c <> 0 then c
-                    else
-                        let c = compare a.AddedPower b.AddedPower
-                        if c <> 0 then c
-                        else
-                            let c = compare (kindOrder a.Kind) (kindOrder b.Kind)
-                            if c <> 0 then c
-                            else
-                                let c = compare b.Gain a.Gain
-                                if c <> 0 then c else compare (sortId a) (sortId b))
+                    seq { compare b.Coverage a.Coverage; compare a.AddedPower b.AddedPower; compare (kindOrder a.Kind) (kindOrder b.Kind)
+                          compare b.Gain a.Gain; compare (sortId a) (sortId b) }
+                    |> Seq.tryFind (fun c -> c <> 0) |> Option.defaultValue 0)
             let perKind = System.Collections.Generic.Dictionary<SuggestionKind, int>()
             let kept =
                 sorted

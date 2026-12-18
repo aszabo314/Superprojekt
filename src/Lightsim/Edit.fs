@@ -31,13 +31,15 @@ module Edit =
 
     let tryLight (s : SceneState) (id : string) = s.Lights |> Array.tryFind (fun l -> l.Id = id)
 
-    let private updateLight (s : SceneState) (id : string) (f : Light -> Light) : Result<SceneState, string> =
-        match s.Lights |> Array.tryFindIndex (fun l -> l.Id = id) with
-        | None -> Error "No such light."
-        | Some i ->
-            let l' = f s.Lights.[i]
-            if l' = s.Lights.[i] then Ok s
-            else Ok { s with Lights = s.Lights |> Array.mapi (fun k l -> if k = i then l' else l) }
+    // The item with `id` replaced by the answer of `f`; the same state when nothing changes.
+    let private update (items : 'T[]) (idOf : 'T -> string) (missing : string) (id : string) (f : 'T -> Result<'T, string>)
+                       (s : SceneState) (store : 'T[] -> SceneState) : Result<SceneState, string> =
+        match items |> Array.tryFindIndex (fun x -> idOf x = id) with
+        | None -> Error missing
+        | Some i -> f items.[i] |> Result.map (fun x -> if x = items.[i] then s else store (Array.updateAt i x items))
+
+    let private updateLight (s : SceneState) (id : string) (f : Light -> Light) =
+        update s.Lights (fun l -> l.Id) "No such light." id (f >> Ok) s (fun lights -> { s with Lights = lights })
 
     // Free = unblocked and not used; the point used by `moving` counts as free.
     let mountFree (s : SceneState) (moving : string option) (m : int) =
@@ -143,15 +145,8 @@ module Edit =
                 Ok { s with Boxes = Array.append s.Boxes [| b |]
                             Counters = { s.Counters with Box = s.Counters.Box + 1 } }
 
-    let private updateBox (s : SceneState) (id : string) (f : Box -> Result<Box, string>) : Result<SceneState, string> =
-        match s.Boxes |> Array.tryFindIndex (fun b -> b.Id = id) with
-        | None -> Error "No such box."
-        | Some i ->
-            match f s.Boxes.[i] with
-            | Error e -> Error e
-            | Ok b' ->
-                if b' = s.Boxes.[i] then Ok s
-                else Ok { s with Boxes = s.Boxes |> Array.mapi (fun k b -> if k = i then b' else b) }
+    let private updateBox (s : SceneState) (id : string) (f : Box -> Result<Box, string>) =
+        update s.Boxes (fun b -> b.Id) "No such box." id f s (fun boxes -> { s with Boxes = boxes })
 
     let moveBox (id : string) (x0 : float) (y0 : float) (s : SceneState) : Result<SceneState, string> =
         updateBox s id (fun b ->
@@ -159,23 +154,17 @@ module Edit =
             elif not (boxFits s (Some id) x0 y0 b.Size) then Error "The box does not fit there."
             else Ok { b with X0 = x0; Y0 = y0 })
 
-    // 90° about the box centre, then the minimum corner snaps to SNAP_FURN.
-    let rotatedBox (b : Box) : struct (float * float * V3) =
-        let cx = b.X0 + b.Size.X * 0.5
-        let cy = b.Y0 + b.Size.Y * 0.5
-        let size = V3.mk b.Size.Y b.Size.X b.Size.Z
-        struct (snapFurn (cx - size.X * 0.5), snapFurn (cy - size.Y * 0.5), size)
-
+    // 90° about the box centre, then the minimum corner snaps to SNAP_FURN. The side
+    // faces turn with the box (counter-clockwise seen from above).
     let rotateBox (id : string) (s : SceneState) : Result<SceneState, string> =
         updateBox s id (fun b ->
+            let size = V3.mk b.Size.Y b.Size.X b.Size.Z
+            let x0 = snapFurn (b.X0 + b.Size.X * 0.5 - size.X * 0.5)
+            let y0 = snapFurn (b.Y0 + b.Size.Y * 0.5 - size.Y * 0.5)
+            let z = b.FaceZones
             if not b.Movable then Error "This box is fixed."
-            else
-                let struct (x0, y0, size) = rotatedBox b
-                if not (boxFits s (Some id) x0 y0 size) then Error "The rotated box does not fit here."
-                else
-                    // the side faces turn with the box (counter-clockwise seen from above)
-                    let z = b.FaceZones
-                    Ok { b with X0 = x0; Y0 = y0; Size = size; FaceZones = [| z.[0]; z.[4]; z.[3]; z.[1]; z.[2] |] })
+            elif not (boxFits s (Some id) x0 y0 size) then Error "The rotated box does not fit here."
+            else Ok { b with X0 = x0; Y0 = y0; Size = size; FaceZones = [| z.[0]; z.[4]; z.[3]; z.[1]; z.[2] |] })
 
     let deleteBox (id : string) (s : SceneState) : Result<SceneState, string> =
         match tryBox s id with
@@ -183,10 +172,7 @@ module Edit =
         | Some b when not b.Movable -> Error "This box is fixed."
         | Some _ -> Ok { s with Boxes = s.Boxes |> Array.filter (fun b -> b.Id <> id) }
 
-    let zoneIndex (s : SceneState) (id : string) =
-        match s.Zones |> Array.tryFindIndex (fun z -> z.Id = id) with
-        | Some i -> i
-        | None -> -1
+    let zoneIndex (s : SceneState) (id : string) = s.Zones |> Array.tryFindIndex (fun z -> z.Id = id) |> Option.defaultValue -1
 
     let private zoneError (name : string) (target : float) =
         if not (target > 0.0 && target < infinity) then Some "The target must be greater than 0 lx."
@@ -203,14 +189,11 @@ module Edit =
                         Counters = { s.Counters with Zone = s.Counters.Zone + 1 } }
 
     let editZone (id : string) (name : string) (target : float) (s : SceneState) : Result<SceneState, string> =
-        let i = zoneIndex s id
-        match zoneError name target with
-        | _ when i < 0 -> Error "No such zone."
-        | Some e -> Error e
-        | None ->
-            let z' = { s.Zones.[i] with Name = name.Trim(); Target = target }
-            if z' = s.Zones.[i] then Ok s
-            else Ok { s with Zones = s.Zones |> Array.mapi (fun k z -> if k = i then z' else z) }
+        let edit (z : Zone) =
+            match zoneError name target with
+            | Some e -> Error e
+            | None -> Ok { z with Name = name.Trim(); Target = target }
+        update s.Zones (fun z -> z.Id) "No such zone." id edit s (fun zones -> { s with Zones = zones })
 
     // Clears the assignments of the zone; later zones move up by one index.
     let deleteZone (id : string) (s : SceneState) : Result<SceneState, string> =
@@ -226,8 +209,7 @@ module Edit =
 
     let private validZone (s : SceneState) (zone : int) = zone >= -1 && zone < s.Zones.Length
 
-    let private withPaint (s : SceneState) (slot : int) (paint : int[]) =
-        { s with RoomPaint = s.RoomPaint |> Array.mapi (fun k a -> if k = slot then paint else a) }
+    let private withPaint (s : SceneState) (slot : int) (paint : int[]) = { s with RoomPaint = Array.updateAt slot paint s.RoomPaint }
 
     // Every texel of room face `slot` whose centre lies within `radius` of
     // `hit` gets `zone` (-1 erases). Returns the same state when nothing changes.
@@ -259,10 +241,7 @@ module Edit =
     let setBoxFaceZone (boxId : string) (slot : int) (zone : int) (s : SceneState) : Result<SceneState, string> =
         if slot < 0 || slot > 4 then Error "Not a box face."
         elif not (validZone s zone) then Error "No such zone."
-        else
-            updateBox s boxId (fun b ->
-                if b.FaceZones.[slot] = zone then Ok b
-                else Ok { b with FaceZones = b.FaceZones |> Array.mapi (fun k z -> if k = slot then zone else z) })
+        else updateBox s boxId (fun b -> Ok { b with FaceZones = Array.updateAt slot zone b.FaceZones })
 
     let setReflectance (r : Reflectance) (s : SceneState) : Result<SceneState, string> =
         let r' = { Ceiling = clamp 0.05 0.90 r.Ceiling; Walls = clamp 0.05 0.90 r.Walls; Floor = clamp 0.05 0.90 r.Floor }
@@ -284,7 +263,4 @@ module Edit =
 
     // None restores the default legend of the mode.
     let setLegend (mode : int) (legend : Legend option) =
-        view (fun v ->
-            match legend with
-            | Some l -> { v with Legends = Map.add mode l v.Legends }
-            | None -> { v with Legends = Map.remove mode v.Legends })
+        view (fun v -> { v with Legends = (match legend with Some l -> Map.add mode l v.Legends | None -> Map.remove mode v.Legends) })

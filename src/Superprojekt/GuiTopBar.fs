@@ -9,36 +9,30 @@ module GuiTopBar =
     let private modeLabel (m : int) = sprintf "V%d  %s" m Display.modeNames.[m]
 
     let topBar (env : Env<Message>) (model : AdaptiveModel) =
-        let mode = model.ViewSettings |> AVal.map (fun v -> v.Mode)
-        let showZones = model.ViewSettings |> AVal.map (fun v -> v.ShowZones)
-        let showMounts = model.ViewSettings |> AVal.map (fun v -> v.ShowMounts)
+        let setting (f : ViewSettings -> 'T) = model.ViewSettings |> AVal.map f
+        let mode = setting (fun v -> v.Mode)
+        let unit = setting (fun v -> v.Unit)
         let presets =
             [ "preset-office", "Office", AVal.constant false, (fun () -> env.Emit [LoadPreset "office"])
               "preset-hall",   "Hall",   AVal.constant false, (fun () -> env.Emit [LoadPreset "hall"]) ]
         let modes =
             [ for m in 0 .. 10 ->
-                sprintf "mode-V%d" m, modeLabel m, (mode |> AVal.map (fun x -> x = m)), (fun () -> env.Emit [SetMode m]) ]
-        let toolButton (id : string) (text : string) (hint : string) (tool : Tool) =
+                sprintf "mode-V%d" m, modeLabel m, (mode |> AVal.map ((=) m)), (fun () -> env.Emit [SetMode m]) ]
+        let choice (cls : string) (id : string) (text : string) (hint : string) (active : aval<bool>) (msg : Message) =
             button {
                 Attribute("id", id)
                 Attribute("title", hint)
-                Class "tb-btn"
-                Primitives.classWhen "tb-btn-active" (model.Tool |> AVal.map (fun t -> t = tool))
-                Dom.OnClick(fun _ -> env.Emit [SetTool tool])
+                Class cls
+                Primitives.classWhen (cls + "-active") active
+                Dom.OnClick(fun _ -> env.Emit [msg])
                 text
             }
+        let toolButton (id : string) (text : string) (hint : string) (tool : Tool) =
+            choice "tb-btn" id text hint (model.Tool |> AVal.map ((=) tool)) (SetTool tool)
+        let unitButton (id : string) (u : PowerUnit) (hint : string) =
+            choice "cbb-btn" id (Emission.unitLabel u) hint (unit |> AVal.map ((=) u)) (SetUnit u)
         let barButton (id : string) (text : string) (hint : string) (enabled : aval<bool>) (msg : Message) =
             Primitives.tbButton id hint enabled text (fun () -> env.Emit [msg])
-        let unit = model.ViewSettings |> AVal.map (fun v -> v.Unit)
-        let unitButton (id : string) (u : PowerUnit) (hint : string) =
-            button {
-                Attribute("id", id)
-                Attribute("title", hint)
-                Class "cbb-btn"
-                Primitives.classWhen "cbb-btn-active" (unit |> AVal.map (fun x -> x = u))
-                Dom.OnClick(fun _ -> env.Emit [SetUnit u])
-                Emission.unitLabel u
-            }
         div {
             Class "top-bar"
             span { Class "tb-title"; "Light demonstrator" }
@@ -62,9 +56,9 @@ module GuiTopBar =
                 unitButton "unit-kWh" KwhYear "Energy per year"
                 unitButton "unit-EUR" EurYear "Energy cost per year"
             }
-            Primitives.compactToggle "Zones" showZones (fun () ->
+            Primitives.compactToggle "Zones" (setting (fun v -> v.ShowZones)) (fun () ->
                 env.Emit [SetShowZones (not (AVal.force model.ViewSettings).ShowZones)])
-            Primitives.compactToggle "Mounting points" showMounts (fun () ->
+            Primitives.compactToggle "Mounting points" (setting (fun v -> v.ShowMounts)) (fun () ->
                 env.Emit [SetShowMounts (not (AVal.force model.ViewSettings).ShowMounts)])
             span { Class "tb-sep" }
             barButton "btn-save" "Save" "Store the scene and the scenarios on the server" Primitives.always OpenSaveDialog

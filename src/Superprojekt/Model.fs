@@ -7,10 +7,12 @@ open Adaptify
 open Aardvark.Dom
 open Lightsim
 
-// Adaptify keeps a record-typed field in a cval, and a cval compares old and
-// new value structurally on every model update. Payload records are therefore
-// reference types by equality as well: one pointer comparison instead of a walk
-// over every array.
+// A cval compares old and new value structurally on every model update. Payload records
+// are therefore compared by reference: one pointer comparison instead of a walk over
+// every array.
+
+// A line of Lines.render: from, to, colour, width in pixels.
+type Segment = V3d * V3d * V4d * float
 
 // One quad per face (Layout.faceQuads). Count = number of indices to draw.
 [<ReferenceEquality>]
@@ -47,7 +49,6 @@ type Ghost =
     // A light as a suggestion would place it, or the light a suggestion names.
     | LightOutline of Light
 
-// The inline form of the zone list.
 type ZoneForm =
     | NoZoneForm
     | NewZoneForm
@@ -60,7 +61,6 @@ type RightTab =
     | SuggestionsTab
     | ScenariosTab
 
-// The dialog of the top bar buttons Save and Load.
 type FileDialog =
     | NoFileDialog
     | SaveDialog of name : string
@@ -87,8 +87,7 @@ type Derived =
       Layout : Layout             // layout of SurfaceGeo and EdgeLines
       RegionTexels : int[] }      // texels of the probe region as the colours highlight them, empty without one
 
-// A temporary scene with one edit applied, shown instead of the scene once
-// its columns have arrived.
+// A temporary scene with one edit applied, shown instead of the scene once its columns have arrived.
 [<ReferenceEquality>]
 type Preview =
     { Label : string
@@ -189,7 +188,6 @@ type Model =
 
         [<NonAdaptive>]
         Scenarios : Scenario[]
-        // Number of the next snapshot.
         [<NonAdaptive>]
         ScenarioCounter : int
         [<NonAdaptive>]
@@ -201,18 +199,15 @@ type Model =
         // None while the Scenarios tab is closed.
         ScenarioVM : ScenarioVM option
         ScenarioRows : int
-        // Scenario whose dot was clicked.
         ScenarioHighlight : string option
         FileDialog : FileDialog
         HelpOpen : bool
         SelfTestText : string
-        // File name the server gave the exported session log.
         LogFile : string
 
         // None while the Cost tab is closed.
         CostVM : CostVM option
-        // Row counts of the Cost and Suggestions tables: their rows are built
-        // once per count and only their texts follow the view model.
+        // Row counts: table rows are built once per count and only their texts follow the view model.
         CostZoneRows : int
         CostLightRows : int
         SuggestRows1 : int
@@ -231,12 +226,12 @@ type Model =
         SurfaceFaces  : float32[]
         SurfaceStyle  : SurfaceStyle
         MarkerGeo     : MarkerGeo
-        EdgeLines     : (V3d * V3d * V4d * float)[]
-        MarkerLines   : (V3d * V3d * V4d * float)[]
-        MountLines    : (V3d * V3d * V4d * float)[]
+        EdgeLines     : Segment[]
+        MarkerLines   : Segment[]
+        MountLines    : Segment[]
         // Ink under-strokes (drawn first) and cores (drawn above them) of selection and ghosts.
-        OverlayLines  : (V3d * V3d * V4d * float)[]
-        OverlayCores  : (V3d * V3d * V4d * float)[]
+        OverlayLines  : Segment[]
+        OverlayCores  : Segment[]
 
         StatusVM    : StatusVM
         RecomputeMs : float

@@ -19,7 +19,7 @@ module Primitives =
 
     let always = AVal.constant true
 
-    // A button of the bars and panels; an empty id or hint is left out.
+    // An empty id or hint is left out.
     let tbButton (id : string) (hint : string) (enabled : aval<bool>) (text : string) (onClick : unit -> unit) =
         button {
             if id <> "" then Attribute("id", id)
@@ -42,11 +42,10 @@ module Primitives =
             labelText
         }
 
-    // A control sanitises its value at the moment it is assigned (a range
-    // against min/max/step, a select against its options), and the framework
-    // applies attributes in no fixed order — a value landing before its step
-    // sticks at a wrong thumb position. The value therefore rides data-v and
-    // is re-applied after every change of what `observe` names.
+    // A control sanitises its value when it is assigned (a range against min/max/step,
+    // a select against its options), and the framework applies attributes in no fixed
+    // order. The value therefore rides data-v and is re-applied after every change of
+    // what `observe` names.
     let private syncJs (observe : string) (extra : string) = [
         "(function(){ var el=__THIS__;"
         "function sync(){ var v=el.getAttribute('data-v'); if(v!==null && el.value!==v) el.value=v; }"
@@ -58,9 +57,8 @@ module Primitives =
     // An edit the model refused leaves data-v as it was: the control returns to it.
     let private resyncJs = "el.addEventListener('change', function(){ setTimeout(sync, 300); });"
 
-    // A text input that shows `value`; any attribute change (`rev`) makes it
-    // show the value again. `live` reports every keystroke and keeps what was
-    // typed, otherwise the confirmed text is reported.
+    // Any attribute change (`rev`) makes the input show `value` again. `live` reports
+    // every keystroke and keeps what was typed, otherwise the confirmed text is reported.
     let textInput (cls : string) (hint : string) (value : aval<string>) (rev : aval<int>) (live : bool) (onText : string -> unit) =
         input {
             Class cls
@@ -88,17 +86,24 @@ module Primitives =
             Dom.OnChange(fun e -> parseFloat e.Value |> Option.iter onChange)
         }
 
+    let labelRow (labelText : string) (control : DomNode) =
+        div { Class "is"; span { Class "is-label"; labelText }; control }
+
+    let private slider (labelText : string) (thumb : DomNode) (text : aval<string>) (onText : float -> unit) =
+        div {
+            Class "is"
+            span { Class "is-label"; labelText }
+            thumb
+            textInput "is-value" "" text noRev false (fun t -> parseFloat t |> Option.iter onText)
+        }
+
     // `onChange` fires for every step of a drag, `onRelease` once when the
     // thumb is let go (or a typed value is confirmed).
     let dragSlider (labelText : string) (minV : float) (maxV : float) (stepV : float) (format : float -> string)
                    (value : aval<float>) (onChange : float -> unit) (onRelease : unit -> unit) =
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
-            range minV maxV stepV value "" onChange (fun _ -> onRelease ())
-            textInput "is-value" "" (value |> AVal.map format) noRev false (fun text ->
-                parseFloat text |> Option.iter (fun v -> onChange v; onRelease ()))
-        }
+        slider labelText (range minV maxV stepV value "" onChange (fun _ -> onRelease ())) (value |> AVal.map format) (fun v ->
+            onChange v
+            onRelease ())
 
     let inlineSlider labelText minV maxV stepV (format : float -> string) (value : aval<float>) (onChange : float -> unit) =
         dragSlider labelText minV maxV stepV format value onChange ignore
@@ -110,19 +115,12 @@ module Primitives =
         let mirror =
             sprintf "el.addEventListener('input', function(){ var t = el.parentElement.querySelector('.is-value'); if(t) t.value = parseFloat(el.value).toFixed(%d); });" decimals
         let text = value |> AVal.map (fun v -> v.ToString("F" + string decimals, System.Globalization.CultureInfo.InvariantCulture))
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
-            range minV maxV stepV value mirror ignore onRelease
-            textInput "is-value" "" text noRev false (fun t -> parseFloat t |> Option.iter onRelease)
-        }
+        slider labelText (range minV maxV stepV value mirror ignore onRelease) text onRelease
 
     // options = (value, text). The select gives up the focus after a choice:
     // a key typed next is a shortcut, not a search in its options.
     let dropdown (labelText : string) (options : aval<(string * string)[]>) (value : aval<string>) (onChange : string -> unit) =
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
+        labelRow labelText (
             select {
                 Class "is-select"
                 value |> AVal.map (fun v -> Some (Attribute("data-v", v)))
@@ -132,28 +130,17 @@ module Primitives =
                 |> AVal.map IndexList.ofArray
                 |> AList.ofAVal
                 |> AList.map (fun (v, text) -> option { Attribute("value", v); text })
-            }
-        }
+            })
 
-    let labelled (labelText : string) (value : aval<string>) =
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
-            span { Class "is-text-ro"; value }
-        }
+    let labelled (labelText : string) (value : aval<string>) = labelRow labelText (span { Class "is-text-ro"; value })
 
     // An edit the model rejects is undone by bumping `rev`.
     let textField (labelText : string) (value : aval<string>) (rev : aval<int>) (onChange : string -> unit) =
-        div {
-            Class "is"
-            span { Class "is-label"; labelText }
-            textInput "is-value is-text" "" value rev false onChange
-        }
+        labelRow labelText (textInput "is-value is-text" "" value rev false onChange)
 
-    // Drop-down of the top bar; entries = (element id, text, active, action).
-    // Open/closed is DOM state (class "open" on the wrapper). The document
-    // listener runs after the wrapper's own and closes every menu that was
-    // not just asked to open.
+    // entries = (element id, text, active, action). Open/closed is DOM state (class
+    // "open" on the wrapper). The document listener runs after the wrapper's own and
+    // closes every menu that was not just asked to open.
     let menu (label : aval<string>) (entries : (string * string * aval<bool> * (unit -> unit)) list) =
         div {
             Class "tb-menu"

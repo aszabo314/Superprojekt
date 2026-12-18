@@ -28,29 +28,23 @@ type OccluderShare = { Id : string; Shap : float; Sole : float; Joint : float }
 module Region =
 
     let resolve (s : SceneState) (l : Layout) (f : Fields) (r : Region) : int[] =
-        let ofFace (fi : int) (keep : int -> int -> bool) =
-            let face = l.Faces.[fi]
-            [| for iv in 0 .. face.Nv - 1 do
-                for iu in 0 .. face.Nu - 1 do
-                    let i = face.Offset + iv * face.Nu + iu
-                    if l.Valid.[i] && keep iu iv then yield i |]
-        match r with
-        | Disc (key, c, radius) ->
+        let ofFace (key : string) (keep : Face -> int -> int -> bool) =
             match Layout.faceIndex l key with
+            | None -> [||]
             | Some fi ->
                 let face = l.Faces.[fi]
-                ofFace fi (fun iu iv -> V3.dist (Layout.texelCenter face iu iv) c <= radius)
-            | None -> [||]
+                [| for iv in 0 .. face.Nv - 1 do
+                    for iu in 0 .. face.Nu - 1 do
+                        let i = face.Offset + iv * face.Nu + iu
+                        if l.Valid.[i] && keep face iu iv then yield i |]
+        match r with
+        | Disc (key, c, radius) -> ofFace key (fun face iu iv -> V3.dist (Layout.texelCenter face iu iv) c <= radius)
         | ZoneRegion id ->
             match s.Zones |> Array.tryFindIndex (fun z -> z.Id = id) with
             | Some zi -> f.Targets |> Array.filter (fun i -> f.Zone.[i] = zi)
             | None -> [||]
         | Deficit -> f.Targets |> Array.filter (fun i -> f.Cause.[i] > 0)
-        | Faces keys ->
-            keys |> Array.collect (fun key ->
-                match Layout.faceIndex l key with
-                | Some fi -> ofFace fi (fun _ _ -> true)
-                | None -> [||])
+        | Faces keys -> keys |> Array.collect (fun key -> ofFace key (fun _ _ _ -> true))
 
     // The same texels in another layout: faces are matched by key and grid
     // size, texels of faces without a match are dropped.

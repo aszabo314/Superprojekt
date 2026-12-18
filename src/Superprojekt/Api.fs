@@ -9,20 +9,17 @@ module ApiConfig =
     let apiBase =
         lazy (
             let uri = System.Uri(Window.Location.Href)
-            let mutable path = uri.AbsolutePath
-            if path.Contains('.') then path <- path.Substring(0, path.LastIndexOf('/') + 1)
-            path <- path.TrimEnd('/')
-            uri.GetLeftPart(System.UriPartial.Authority) + path + "/api"
+            let path = uri.AbsolutePath
+            let dir = if path.Contains('.') then path.Substring(0, path.LastIndexOf('/') + 1) else path
+            uri.GetLeftPart(System.UriPartial.Authority) + dir.TrimEnd('/') + "/api"
         )
 
     let private urlParams =
         lazy (
-            let uri = System.Uri(Window.Location.Href)
-            uri.Query.TrimStart('?').Split('&')
+            System.Uri(Window.Location.Href).Query.TrimStart('?').Split('&')
             |> Array.choose (fun kv ->
                 let i = kv.IndexOf '='
-                if i > 0 then
-                    Some (kv.Substring(0, i), System.Uri.UnescapeDataString(kv.Substring(i + 1).Replace('+', ' ')))
+                if i > 0 then Some (kv.Substring(0, i), System.Uri.UnescapeDataString(kv.Substring(i + 1).Replace('+', ' ')))
                 else None)
             |> Map.ofArray
         )

@@ -3,8 +3,7 @@ namespace Superprojekt
 open Aardvark.Base
 open Lightsim
 
-// Render payloads and view models from scene and columns. Every step runs
-// only if its inputs changed, and a payload keeps its instance otherwise.
+// Every step runs only if its inputs changed, and a payload keeps its instance otherwise.
 module Derive =
 
     let private clock = System.Diagnostics.Stopwatch.StartNew()
@@ -23,8 +22,8 @@ module Derive =
     // Outward by 2 mm so that the lines win the depth test against their own box.
     let private edgeOffset = 0.002
 
-    let edges (l : Layout) : (V3d * V3d * V4d * float)[] =
-        let out = ResizeArray<V3d * V3d * V4d * float>()
+    let edges (l : Layout) : Segment[] =
+        let out = ResizeArray<Segment>()
         let col = V4d(LineGlyphs.ink, 0.4)
         for k in 0 .. l.BoxMin.Length / 3 - 1 do
             let mn = V3d(l.BoxMin.[3 * k], l.BoxMin.[3 * k + 1], l.BoxMin.[3 * k + 2])
@@ -38,26 +37,25 @@ module Derive =
     // Below the light position, clear of the ceiling texels.
     let private markerDrop = 0.02
 
-    // Centre and half extents of the marker of a light.
     let private markerRect (s : SceneState) (x : Light) : V3d * float * float =
         let p = Layout.lightPos s x
         let struct (hx, hy) = Layout.markerHalf x
         V3d(p.X, p.Y, p.Z - markerDrop), hx, hy
 
-    let markers (s : SceneState) : MarkerGeo * (V3d * V3d * V4d * float)[] =
+    let markers (s : SceneState) : MarkerGeo * Segment[] =
         let n = s.Lights.Length
         let pos = Array.zeroCreate<float32> (12 * max 1 n)
         let col = Array.zeroCreate<float32> (4 * max 1 n)
         let idx = Array.zeroCreate<int> (6 * max 1 n)
-        let lines = ResizeArray<V3d * V3d * V4d * float>()
+        let lines = ResizeArray<Segment>()
         let ink = V4d(LineGlyphs.ink, 1.0)
+        let quad = [| 0; 1; 2; 0; 2; 3 |]
         for j in 0 .. n - 1 do
             let x = s.Lights.[j]
             let p = Layout.lightPos s x
             let struct (hx, hy) = Layout.markerHalf x
-            let z = p.Z - markerDrop
             let corner (c : int) =
-                V3d((if c = 1 || c = 2 then p.X + hx else p.X - hx), (if c >= 2 then p.Y + hy else p.Y - hy), z)
+                V3d((if c = 1 || c = 2 then p.X + hx else p.X - hx), (if c >= 2 then p.Y + hy else p.Y - hy), p.Z - markerDrop)
             let struct (r, g, b) = Catalog.hexRgb (Catalog.lightType x.Type).Color
             let k = 255.0 * (0.35 + 0.65 * x.D)
             let packed = packRgb (int (r * k + 0.5)) (int (g * k + 0.5)) (int (b * k + 0.5))
@@ -66,16 +64,13 @@ module Derive =
                 let o = 12 * j + 3 * c
                 pos.[o] <- float32 q.X; pos.[o + 1] <- float32 q.Y; pos.[o + 2] <- float32 q.Z
                 col.[4 * j + c] <- packed
-            let v = 4 * j
-            let o = 6 * j
-            idx.[o] <- v; idx.[o + 1] <- v + 1; idx.[o + 2] <- v + 2
-            idx.[o + 3] <- v; idx.[o + 4] <- v + 2; idx.[o + 5] <- v + 3
+            for k in 0 .. 5 do idx.[6 * j + k] <- 4 * j + quad.[k]
             if x.Type = "PENDANT" then lines.Add(V3d(p.X, p.Y, p.Z), V3d(p.X, p.Y, s.Room.Size.Z), ink, 1.5)
             if x.Locked then
                 for c in 0 .. 3 do lines.Add(corner c, corner ((c + 1) % 4), ink, 2.0)
         { Positions = pos; Colors = col; Indices = idx; Count = 6 * n }, lines.ToArray()
 
-    let private rect (out : ResizeArray<V3d * V3d * V4d * float>) (c : V3d) (hx : float) (hy : float) (col : V4d) (w : float) =
+    let private rect (out : ResizeArray<Segment>) (c : V3d) (hx : float) (hy : float) (col : V4d) (w : float) =
         let p (sx : float) (sy : float) = V3d(c.X + sx * hx, c.Y + sy * hy, c.Z)
         out.Add(p -1.0 -1.0, p 1.0 -1.0, col, w)
         out.Add(p 1.0 -1.0, p 1.0 1.0, col, w)
@@ -85,12 +80,12 @@ module Derive =
     let private white = V4d(1.0, 1.0, 1.0, 1.0)
     let private invalidRed = let struct (r, g, b) = Catalog.hexRgb "#e74c3c" in V4d(r, g, b, 1.0)
 
-    // Selection (duplex), links of the Explain tab (status colour over ink)
-    // and ghost (single stroke): under-strokes, then the strokes drawn above them.
-    let overlays (m : Model) : (V3d * V3d * V4d * float)[] * (V3d * V3d * V4d * float)[] =
+    // Selection (duplex), links of the Explain tab (status colour over ink) and ghost
+    // (single stroke): the under-strokes, and the strokes drawn above them.
+    let overlays (m : Model) : Segment[] * Segment[] =
         let s = m.Scene
-        let under = ResizeArray<V3d * V3d * V4d * float>()
-        let cores = ResizeArray<V3d * V3d * V4d * float>()
+        let under = ResizeArray<Segment>()
+        let cores = ResizeArray<Segment>()
         match m.ExplainVM with
         | Some vm ->
             let ink = LineGlyphs.ink
@@ -144,8 +139,8 @@ module Derive =
         under.ToArray(), cores.ToArray()
 
     // Crosses of 0.15 m at the free side of the ceiling; blocked points are left out.
-    let mounts (s : SceneState) : (V3d * V3d * V4d * float)[] =
-        let out = ResizeArray<V3d * V3d * V4d * float>()
+    let mounts (s : SceneState) : Segment[] =
+        let out = ResizeArray<Segment>()
         let col = V4d(0.467, 0.467, 0.467, 1.0)
         let z = s.Room.Size.Z - 0.01
         for k in 0 .. Layout.mountCount s.Mount - 1 do
@@ -282,9 +277,7 @@ module Derive =
                             | None -> s, l, cols, fields, regionTexels
                         let texels = if m.Region.IsSome then region else Region.resolve es el ef Deficit
                         let vm = Panels.explain es el ecols (Region.stats es el ef texels) m.Region.IsSome m.ExplainOcc
-                        match m.ExplainVM with
-                        | Some current when current = vm -> m.ExplainVM
-                        | _ -> Some vm
+                        if m.ExplainVM = Some vm then m.ExplainVM else Some vm
                     else m.ExplainVM
                 let m = if same vm m.ExplainVM then m else { m with ExplainVM = vm }
 
@@ -299,28 +292,17 @@ module Derive =
                 let shownLight = contributionLight m
                 let colorsNew =
                     fieldsNew || not (same old.ReferenceE m.ReferenceE)
-                    || (match prev with
-                        | Some d ->
-                            not (sameColorView d.ColorScene.View s.View) || d.ColorLight <> shownLight
-                            || not (same d.RegionTexels regionTexels) || not (same d.ColorJoint joint)
-                            || not (same d.ColorTints tints || d.ColorTints = tints)
-                        | None -> true)
-                let markersNew =
-                    match prev with
-                    | Some d -> not (same d.Lights s.Lights)
-                    | None -> true
-                let geometryNew =
-                    match m.Derived with
-                    | Some d -> not (same d.Layout l)
-                    | None -> true
+                    || prev |> Option.forall (fun d ->
+                        not (sameColorView d.ColorScene.View s.View) || d.ColorLight <> shownLight
+                        || not (same d.RegionTexels regionTexels) || not (same d.ColorJoint joint)
+                        || not (same d.ColorTints tints || d.ColorTints = tints))
+                let markersNew = prev |> Option.forall (fun d -> not (same d.Lights s.Lights))
+                let geometryNew = m.Derived |> Option.forall (fun d -> not (same d.Layout l))
                 let d =
                     { Cols = cols; Lights = s.Lights; Stats = stats; Fields = fields
                       FieldScene = (match prev with Some d when not fieldsNew -> d.FieldScene | _ -> s)
                       ColorScene = (match prev with Some d when not colorsNew -> d.ColorScene | _ -> s)
-                      ColorLight = shownLight
-                      ColorTints = tints; ColorJoint = joint
-                      Layout = l
-                      RegionTexels = regionTexels }
+                      ColorLight = shownLight; ColorTints = tints; ColorJoint = joint; Layout = l; RegionTexels = regionTexels }
                 let m = { m with GeoKey = geoKey; Derived = Some d }
                 let m = if geometryNew then { m with SurfaceGeo = surface l; EdgeLines = edges l } else m
                 let m =
@@ -377,9 +359,8 @@ module Derive =
                       Ready = p.Sim.IsSome })
             if vm = m.PreviewVM then m else { m with PreviewVM = vm }
 
-    // The Cost tab describes what the viewport shows (under a preview the
-    // preview scene, like the status bar); nothing is computed while the tab
-    // is closed or while the columns are behind the scene.
+    // The Cost tab describes what the viewport shows (under a preview the preview scene,
+    // like the status bar).
     let private costStage (old : Model) (m : Model) : Model =
         let unit = m.Scene.View.Unit
         let m =
@@ -396,22 +377,18 @@ module Derive =
                 let unchanged =
                     m.CostVM.IsSome && old.RightTab = CostTab && old.Scene.View.Unit = unit
                     && same old.ZoneCosts m.ZoneCosts && same old.Region m.Region
-                    && (match old.Derived with
-                        | Some o -> same o.Fields d.Fields && same o.RegionTexels d.RegionTexels
-                        | None -> false)
+                    && old.Derived |> Option.exists (fun o -> same o.Fields d.Fields && same o.RegionTexels d.RegionTexels)
                 if unchanged then m
                 else
                     let region = if m.Region.IsSome then d.RegionTexels else noTexels
                     // The zone costs belong to the scene, not to a preview of it.
                     let zoneCosts = if inPreview then None else m.ZoneCosts
                     let vm = Panels.cost s d.Layout d.Cols d.Stats d.Fields region zoneCosts
-                    match m.CostVM with
-                    | Some current when current = vm -> m
-                    | _ -> { m with CostVM = Some vm; CostZoneRows = vm.Zones.Length; CostLightRows = vm.Lights.Length }
+                    if m.CostVM = Some vm then m
+                    else { m with CostVM = Some vm; CostZoneRows = vm.Zones.Length; CostLightRows = vm.Lights.Length }
             | _ -> m
 
-    // List 2 and the view model of the Suggestions tab. Under a preview the
-    // tab keeps the lists of the scene, whose rows the buttons refer to.
+    // Under a preview the tab keeps the lists of the scene, whose rows the buttons refer to.
     let private suggestStage (old : Model) (m : Model) : Model =
         if m.RightTab <> SuggestionsTab then
             if m.SuggestVM.IsNone then m
@@ -423,23 +400,19 @@ module Derive =
                 let was = sceneData old
                 let fieldsSame =
                     m.SuggestVM.IsSome && old.RightTab = SuggestionsTab && old.Scene.View.Unit = s.View.Unit
-                    && (match was with Some o -> same o.Fields d.Fields | None -> false)
-                let regionSame =
-                    same old.Region m.Region
-                    && (match was with Some o -> same o.RegionTexels d.RegionTexels | None -> false)
+                    && was |> Option.exists (fun o -> same o.Fields d.Fields)
+                let regionSame = same old.Region m.Region && was |> Option.exists (fun o -> same o.RegionTexels d.RegionTexels)
                 if fieldsSame && regionSame && same old.SuggestList1 m.SuggestList1 then m
                 else
                     let list2 = if fieldsSame then m.SuggestList2 else Suggest.list2 s d.Fields
                     let stats = if m.Region.IsSome then Some (Region.stats s d.Layout d.Fields d.RegionTexels) else None
                     let vm = Panels.suggestions s stats m.SuggestList1 list2
                     let m = if same list2 m.SuggestList2 then m else { m with SuggestList2 = list2 }
-                    match m.SuggestVM with
-                    | Some current when current = vm -> m
-                    | _ -> { m with SuggestVM = Some vm; SuggestRows1 = vm.List1.Length; SuggestRows2 = vm.List2.Length }
+                    if m.SuggestVM = Some vm then m
+                    else { m with SuggestVM = Some vm; SuggestRows1 = vm.List1.Length; SuggestRows2 = vm.List2.Length }
             | None -> m
 
-    // The Scenarios tab: the stored summaries and, as the hollow dot, the
-    // summary of what the viewport shows.
+    // The stored summaries and, as the hollow dot, the summary of what the viewport shows.
     let private scenarioStage (old : Model) (m : Model) : Model =
         if m.RightTab <> ScenariosTab then
             if m.ScenarioVM.IsNone then m else { m with ScenarioVM = None; ScenarioRows = 0 }
@@ -451,13 +424,11 @@ module Derive =
                 let unchanged =
                     m.ScenarioVM.IsSome && old.RightTab = ScenariosTab && old.Scene.View.Unit = unit
                     && same old.Scenarios m.Scenarios && old.ReferenceId = m.ReferenceId
-                    && (match old.Derived with Some o -> same o.Fields d.Fields | None -> false)
+                    && old.Derived |> Option.exists (fun o -> same o.Fields d.Fields)
                 if unchanged then m
                 else
                     let vm = Panels.scenarios unit m.Scenarios m.ReferenceId (Panels.summary s d.Fields)
-                    match m.ScenarioVM with
-                    | Some current when current = vm -> m
-                    | _ -> { m with ScenarioVM = Some vm; ScenarioRows = vm.Rows.Length }
+                    if m.ScenarioVM = Some vm then m else { m with ScenarioVM = Some vm; ScenarioRows = vm.Rows.Length }
             | _ -> m
 
     let private mountsShown (m : Model) =
@@ -466,8 +437,7 @@ module Derive =
     // An empty array is not replaced by another empty one: no buffer upload for nothing.
     let private keepEmpty (current : 'T[]) (next : 'T[]) = if current.Length = 0 && next.Length = 0 then current else next
 
-    // Selection outline, ghost and mounting point crosses; they follow the
-    // scene even while its columns are still on their way.
+    // These follow the scene even while its columns are still on their way.
     let private overlayStage (old : Model) (m : Model) : Model =
         let s = m.Scene
         let m =

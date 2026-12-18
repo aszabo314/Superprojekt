@@ -9,8 +9,6 @@ open Microsoft.Extensions.Logging
 open Giraffe
 open Lightsim
 
-// One error shell for every query handler: malformed / degenerate bodies → 400,
-// a missing item → 404, anything unexpected → 500.
 let tryQuery (name : string) (body : HttpContext -> Task<HttpHandler>) : HttpHandler =
     fun next ctx -> task {
         let log = ctx.GetLogger "Superserver"
@@ -46,14 +44,12 @@ let private readScene (root : JsonElement) : SceneState =
     | :? Collections.Generic.KeyNotFoundException | :? IndexOutOfRangeException
     | :? NullReferenceException | :? ArgumentException as e -> raise (FormatException ("Malformed scene: " + e.Message))
 
-// A query whose body is a JSON object that carries the scene.
 let private sceneQuery (name : string) (answer : JsonElement -> SceneState -> HttpHandler) : HttpHandler =
     tryQuery name (fun ctx -> task {
         let! body = ctx.ReadBodyFromRequestAsync()
         use doc = JsonDocument.Parse body
         return answer doc.RootElement (readScene doc.RootElement) })
 
-// Geometry and per-light data of a scene, from the cache or computed.
 let private simulate (s : SceneState) (lights : Light[]) : GeoData * LightData[] =
     let geoKey = Sim.geometryKey s
     let geo = SimCache.geo geoKey (fun () -> Sim.buildGeo s)
@@ -73,20 +69,16 @@ let private binary (bytes : byte[]) : HttpHandler =
 let private json (write : Utf8JsonWriter -> unit) : HttpHandler =
     setHttpHeader "Content-Type" "application/json" >=> setBodyFromString (Json.toText write)
 
-// Occluder attribution of a region (shap, sole and joint per box, in lx)
-// and, if asked for, the edits that fix its deficit.
-let explained (s : SceneState) (region : Region) (suggestions : bool) : OccluderShare[] * Suggestion[] option =
-    let geo, data, cols = simulateCols s s.Lights
-    let sim = { Scene = s; Geo = geo; Lights = data; Cols = cols }
-    let fields = Fields.computeFull sim s
-    let texels = Region.resolve s geo.Layout fields region
-    let shares = Attribution.shares s (Attribution.region geo.Layout data (Fields.dims s) texels)
-    shares, (if suggestions then Some (Suggest.list1 sim s fields (Region.stats s geo.Layout fields texels)) else None)
-
 let explain : HttpHandler =
     sceneQuery "explain" (fun root s ->
         let wanted = (prop root "suggestions").GetBoolean()
-        let shares, list = explained s (Json.readRegion (prop root "region")) wanted
+        let region = Json.readRegion (prop root "region")
+        let geo, data, cols = simulateCols s s.Lights
+        let sim = { Scene = s; Geo = geo; Lights = data; Cols = cols }
+        let fields = Fields.computeFull sim s
+        let texels = Region.resolve s geo.Layout fields region
+        let shares = Attribution.shares s (Attribution.region geo.Layout data (Fields.dims s) texels)
+        let list = if wanted then Some (Suggest.list1 sim s fields (Region.stats s geo.Layout fields texels)) else None
         json (fun w ->
             w.WriteStartObject()
             Json.writeOccluders w "occluders" shares
@@ -159,9 +151,7 @@ let putSave (name : string) : HttpHandler =
     tryQuery "saves" (fun ctx -> task {
         let path = savePath ctx name
         let! bytes = body ctx
-        match Json.fileOfJson (Text.Encoding.UTF8.GetString bytes) with
-        | Error e -> raise (FormatException e)
-        | Ok _ -> ()
+        Json.fileOfJson (Text.Encoding.UTF8.GetString bytes) |> Result.defaultWith (fun e -> raise (FormatException e)) |> ignore
         do! File.WriteAllBytesAsync(path, bytes)
         return setStatusCode 204 })
 

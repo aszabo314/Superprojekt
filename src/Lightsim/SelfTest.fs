@@ -253,19 +253,16 @@ module SelfTest =
             h <- History.push s h
             s <- s'
         let edited = s
-        for _ in 1 .. 5 do
-            match History.undo s h with
-            | Some (s', h') ->
-                s <- s'
-                h <- h'
-            | None -> failwith "undo stack empty"
+        let walk (move : SceneState -> History -> (SceneState * History) option) (stack : string) =
+            for _ in 1 .. 5 do
+                match move s h with
+                | Some (s', h') ->
+                    s <- s'
+                    h <- h'
+                | None -> failwithf "%s stack empty" stack
+        walk History.undo "undo"
         let undone = s = s0
-        for _ in 1 .. 5 do
-            match History.redo s h with
-            | Some (s', h') ->
-                s <- s'
-                h <- h'
-            | None -> failwith "redo stack empty"
+        walk History.redo "redo"
         let redone = s = edited
         check (changed = 5 && undone && redone && edited <> s0)
             (sprintf "editsApplied=%d undoRestoresInitial=%b redoRestoresEdited=%b" changed undone redone)

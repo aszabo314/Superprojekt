@@ -106,32 +106,21 @@ module Fields =
     // Everything that is per texel, per zone or per light once the sums exist.
     let private finish (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (p : float[])
                        (edir : float[]) (eind : float[]) (gocc : float[]) (c : float[]) : Fields =
-        let n = l.N
-        let nl = cols.Length
-        let e = Array.zeroCreate<float> n
-        let gdim = Array.zeroCreate<float> n
-        let gboth = Array.zeroCreate<float> n
+        let n, nl, nz = l.N, cols.Length, s.Zones.Length
+        let zeros (count : int) = Array.zeroCreate<float> count
+        let e, gdim, gboth, tgt, over, off = zeros n, zeros n, zeros n, zeros n, zeros n, zeros n
+        // need-factor min(1, Tgt/E) per texel, 0 off-target: reused per light below
+        let factor = zeros n
         let zone = Layout.zoneOfTexels s l
-        let tgt = Array.zeroCreate<float> n
-        let cause = Array.create n -1
-        let status = Array.create n -1
-        let over = Array.zeroCreate<float> n
-        let off = Array.zeroCreate<float> n
-        let bySurface = Array.zeroCreate<float> 5
+        let cause, status = Array.create n -1, Array.create n -1
+        let bySurface = zeros 5
         let faceSurface = l.Faces |> Array.map (fun f -> f.Surface)
-        let nz = s.Zones.Length
-        let zArea = Array.zeroCreate<float> nz
-        let zSum = Array.zeroCreate<float> nz
+        let zArea, zSum, zMet, zPower, zOver = zeros nz, zeros nz, zeros nz, zeros nz, zeros nz
         let zMin = Array.create nz infinity
-        let zMet = Array.zeroCreate<float> nz
-        let zPower = Array.zeroCreate<float> nz
-        let zOver = Array.zeroCreate<float> nz
         let targets = ResizeArray<int>()
         let mutable pNeed = 0.0
         let mutable pOver = 0.0
         let mutable pOff = 0.0
-        // need-factor min(1, Tgt/E) per texel, 0 off-target: reused per light below
-        let factor = Array.zeroCreate<float> n
         for i in 0 .. n - 1 do
             let ei = edir.[i] + eind.[i]
             e.[i] <- ei
@@ -139,7 +128,8 @@ module Fields =
             gboth.[i] <- max 0.0 (stats.ASum.[i] + stats.BSum.[i] - ei)
             if l.Valid.[i] then
                 let a = l.Area.[i]
-                bySurface.[faceSurface.[l.FaceOf.[i]]] <- bySurface.[faceSurface.[l.FaceOf.[i]]] + a * c.[i]
+                let surface = faceSurface.[l.FaceOf.[i]]
+                bySurface.[surface] <- bySurface.[surface] + a * c.[i]
                 let z = zone.[i]
                 if z >= 0 then
                     let t = s.Zones.[z].Target
@@ -163,10 +153,7 @@ module Fields =
                     off.[i] <- c.[i]
                     pOff <- pOff + a * c.[i]
         let targets = targets.ToArray()
-        let lightNeed = Array.zeroCreate<float> nl
-        let lightOver = Array.zeroCreate<float> nl
-        let lightOff = Array.zeroCreate<float> nl
-        let util = Array.zeroCreate<float> nl
+        let lightNeed, lightOver, lightOff, util = zeros nl, zeros nl, zeros nl, zeros nl
         let removal = Array.zeroCreate<int> nl
         for j in 0 .. nl - 1 do
             let adir = cols.[j].Adir
@@ -211,29 +198,24 @@ module Fields =
           Fulfilment = (if areaAll > 0.0 then Array.sum zMet / areaAll else 1.0)
           WorstZone = worst }
 
+    // Steps sums that hold the lights at the levels `d0` and powers `p0` to the levels of `s`.
+    let private step (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (d0 : int -> float) (p0 : int -> float)
+                     (edir : float[]) (eind : float[]) (gocc : float[]) (c : float[]) : Fields =
+        let p = lightPowers s
+        for j in 0 .. cols.Length - 1 do
+            addLight l.N cols.[j] (s.Lights.[j].D - d0 j) (costPerLux stats j (p.[j] - p0 j)) edir eind gocc c
+        finish s l cols stats p edir eind gocc c
+
     // `cols` and `stats` are aligned with s.Lights.
     let compute (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) : Fields =
-        let p = lightPowers s
-        let edir = Array.zeroCreate<float> l.N
-        let eind = Array.zeroCreate<float> l.N
-        let gocc = Array.zeroCreate<float> l.N
-        let c = Array.zeroCreate<float> l.N
-        for j in 0 .. cols.Length - 1 do
-            addLight l.N cols.[j] s.Lights.[j].D (costPerLux stats j p.[j]) edir eind gocc c
-        finish s l cols stats p edir eind gocc c
+        let zeros () = Array.zeroCreate<float> l.N
+        step s l cols stats (fun _ -> 0.0) (fun _ -> 0.0) (zeros ()) (zeros ()) (zeros ()) (zeros ())
 
     // The fields of `s` from the fields `f` of `before`, for two scenes that
     // differ only in dimming levels: O(texels) per changed light instead of
     // O(texels × lights). Equal to `compute` up to rounding.
     let redim (before : SceneState) (f : Fields) (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) : Fields =
-        let p = lightPowers s
-        let edir = Array.copy f.Edir
-        let eind = Array.copy f.Eind
-        let gocc = Array.copy f.Gocc
-        let c = Array.copy f.C
-        for j in 0 .. cols.Length - 1 do
-            addLight l.N cols.[j] (s.Lights.[j].D - before.Lights.[j].D) (costPerLux stats j (p.[j] - f.P.[j])) edir eind gocc c
-        finish s l cols stats p edir eind gocc c
+        step s l cols stats (fun j -> before.Lights.[j].D) (fun j -> f.P.[j]) (Array.copy f.Edir) (Array.copy f.Eind) (Array.copy f.Gocc) (Array.copy f.C)
 
     let computeFull (sim : FullSim) (s : SceneState) : Fields =
         compute s sim.Geo.Layout sim.Cols (colStats sim.Geo.Layout sim.Cols)

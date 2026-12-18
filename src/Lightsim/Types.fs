@@ -2,42 +2,25 @@ namespace Lightsim
 
 [<AutoOpen>]
 module Constants =
-    [<Literal>]
-    let TEXEL_ROOM = 0.25
-    [<Literal>]
-    let TEXEL_FURN = 0.125
-    [<Literal>]
-    let PATCH = 1.0
-    [<Literal>]
-    let EPS = 0.0001
-    [<Literal>]
-    let R2_MIN = 0.01
-    [<Literal>]
-    let BOUNCES = 1
-    [<Literal>]
-    let MAX_OCCLUDERS = 64
-    [<Literal>]
-    let SNAP_FURN = 0.25
-    [<Literal>]
-    let LIGHT_SNAP_RADIUS = 1.0
-    [<Literal>]
-    let HOURS_PER_YEAR = 2750.0
-    [<Literal>]
-    let PRICE_PER_KWH = 0.25
-    [<Literal>]
-    let BINDING_TOL = 0.02
-    [<Literal>]
-    let TOP_N = 8
-    [<Literal>]
-    let UNDO_DEPTH = 50
-    [<Literal>]
-    let FOV = 45.0
-    [<Literal>]
-    let UNREACHABLE_KEEP = 0.9
+    let [<Literal>] TEXEL_ROOM = 0.25
+    let [<Literal>] TEXEL_FURN = 0.125
+    let [<Literal>] PATCH = 1.0
+    let [<Literal>] EPS = 0.0001
+    let [<Literal>] R2_MIN = 0.01
+    let [<Literal>] BOUNCES = 1
+    let [<Literal>] MAX_OCCLUDERS = 64
+    let [<Literal>] SNAP_FURN = 0.25
+    let [<Literal>] LIGHT_SNAP_RADIUS = 1.0
+    let [<Literal>] HOURS_PER_YEAR = 2750.0
+    let [<Literal>] PRICE_PER_KWH = 0.25
+    let [<Literal>] BINDING_TOL = 0.02
+    let [<Literal>] TOP_N = 8
+    let [<Literal>] UNDO_DEPTH = 50
+    let [<Literal>] FOV = 45.0
+    let [<Literal>] UNREACHABLE_KEEP = 0.9
     // Relative tolerance of "E reaches the target": the feasibility tolerance
     // of the optimizer's repair step, applied wherever E is compared with Tgt.
-    [<Literal>]
-    let MET_TOL = 1e-6
+    let [<Literal>] MET_TOL = 1e-6
 
 [<Struct>]
 type V3 =
@@ -80,18 +63,13 @@ type Zone = { Id : string; Name : string; Target : float; Color : string }
 
 type Counters = { Light : int; Box : int; Zone : int }
 
-type LegendKind =
-    | Continuous
-    | Banded
+type LegendKind = Continuous | Banded
 
 type Legend =
     { Kind : LegendKind; Min : float; Max : float; Log : bool
       Breakpoints : float[]; Colormap : string }
 
-type PowerUnit =
-    | Watt
-    | KwhYear
-    | EurYear
+type PowerUnit = Watt | KwhYear | EurYear
 
 // Angles in degrees.
 type Camera = { F : V3; Az : float; El : float; Dist : float }

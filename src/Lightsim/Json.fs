@@ -15,17 +15,9 @@ module Json =
         | true, m when m >= 0 && m <= 10 -> Some m
         | _ -> None
 
-    let unitName (u : PowerUnit) =
-        match u with
-        | Watt -> "W"
-        | KwhYear -> "kWh"
-        | EurYear -> "EUR"
+    let unitName (u : PowerUnit) = match u with Watt -> "W" | KwhYear -> "kWh" | EurYear -> "EUR"
 
-    let parseUnit (s : string) =
-        match s with
-        | "kWh" -> KwhYear
-        | "EUR" -> EurYear
-        | _ -> Watt
+    let parseUnit (s : string) = match s with "kWh" -> KwhYear | "EUR" -> EurYear | _ -> Watt
 
     let toText (write : Utf8JsonWriter -> unit) : string =
         use ms = new MemoryStream()
@@ -35,133 +27,107 @@ module Json =
         )
         Encoding.UTF8.GetString(ms.ToArray())
 
-    let private writeV3 (w : Utf8JsonWriter) (name : string) (v : V3) =
+    // A property for a name, a value for null.
+    let private writeObject (w : Utf8JsonWriter) (name : string) (fields : unit -> unit) =
+        if isNull name then w.WriteStartObject() else w.WriteStartObject name
+        fields ()
+        w.WriteEndObject()
+
+    let private writeArray (w : Utf8JsonWriter) (name : string) (items : seq<'T>) (item : 'T -> unit) =
         w.WriteStartArray name
-        w.WriteNumberValue v.X; w.WriteNumberValue v.Y; w.WriteNumberValue v.Z
+        for x in items do item x
         w.WriteEndArray()
 
+    let private writeObjects (w : Utf8JsonWriter) (name : string) (items : seq<'T>) (fields : 'T -> unit) =
+        writeArray w name items (fun x -> writeObject w null (fun () -> fields x))
+
+    let private writeNumbers (w : Utf8JsonWriter) (fields : (string * float) list) =
+        for (name, x) in fields do w.WriteNumber(name, x)
+
+    let private writeV3 (w : Utf8JsonWriter) (name : string) (v : V3) = writeArray w name [ v.X; v.Y; v.Z ] w.WriteNumberValue
+
     let private writeLegend (w : Utf8JsonWriter) (name : string) (l : Legend) =
-        w.WriteStartObject name
-        w.WriteString("kind", (match l.Kind with Continuous -> "continuous" | Banded -> "banded"))
-        w.WriteNumber("min", l.Min)
-        w.WriteNumber("max", l.Max)
-        w.WriteBoolean("log", l.Log)
-        w.WriteStartArray "breakpoints"
-        for b in l.Breakpoints do w.WriteNumberValue b
-        w.WriteEndArray()
-        w.WriteString("colormap", l.Colormap)
-        w.WriteEndObject()
+        writeObject w name (fun () ->
+            w.WriteString("kind", (match l.Kind with Continuous -> "continuous" | Banded -> "banded"))
+            writeNumbers w [ "min", l.Min; "max", l.Max ]
+            w.WriteBoolean("log", l.Log)
+            writeArray w "breakpoints" l.Breakpoints w.WriteNumberValue
+            w.WriteString("colormap", l.Colormap))
 
     let private zoneId (s : SceneState) (z : int) =
         if z >= 0 && z < s.Zones.Length then s.Zones.[z].Id else null
 
     let writeStateValue (w : Utf8JsonWriter) (s : SceneState) =
-        w.WriteStartObject()
-        w.WriteNumber("version", s.Version)
-        w.WriteString("name", s.Name)
-        w.WriteStartObject "room"
-        writeV3 w "size" s.Room.Size
-        w.WriteStartObject "reflectance"
-        w.WriteNumber("ceiling", s.Room.Reflectance.Ceiling)
-        w.WriteNumber("walls", s.Room.Reflectance.Walls)
-        w.WriteNumber("floor", s.Room.Reflectance.Floor)
-        w.WriteEndObject()
-        w.WriteEndObject()
-        w.WriteStartObject "texel"
-        w.WriteNumber("room", s.Texel.Room)
-        w.WriteNumber("furniture", s.Texel.Furniture)
-        w.WriteEndObject()
-        w.WriteStartObject "mount"
-        w.WriteNumber("x0", s.Mount.X0); w.WriteNumber("y0", s.Mount.Y0)
-        w.WriteNumber("dx", s.Mount.Dx); w.WriteNumber("dy", s.Mount.Dy)
-        w.WriteNumber("nx", s.Mount.Nx); w.WriteNumber("ny", s.Mount.Ny)
-        w.WriteEndObject()
-        w.WriteStartArray "lights"
-        for l in s.Lights do
-            w.WriteStartObject()
-            w.WriteString("id", l.Id)
-            w.WriteString("type", l.Type)
-            w.WriteNumber("mount", l.Mount)
-            w.WriteNumber("yaw", l.Yaw)
-            w.WriteNumber("d", l.D)
-            w.WriteBoolean("locked", l.Locked)
-            w.WriteEndObject()
-        w.WriteEndArray()
-        w.WriteStartArray "boxes"
-        for b in s.Boxes do
-            w.WriteStartObject()
-            w.WriteString("id", b.Id)
-            w.WriteString("kind", b.Kind)
-            w.WriteStartArray "pos"
-            w.WriteNumberValue b.X0; w.WriteNumberValue b.Y0
-            w.WriteEndArray()
-            writeV3 w "size" b.Size
-            w.WriteBoolean("movable", b.Movable)
-            w.WriteStartObject "faceZones"
-            for slot in 0 .. 4 do
-                let id = zoneId s b.FaceZones.[slot]
-                if not (isNull id) then w.WriteString(Layout.boxFaceNames.[slot], id)
-            w.WriteEndObject()
-            w.WriteEndObject()
-        w.WriteEndArray()
-        w.WriteStartArray "zones"
-        for z in s.Zones do
-            w.WriteStartObject()
-            w.WriteString("id", z.Id)
-            w.WriteString("name", z.Name)
-            w.WriteNumber("target", z.Target)
-            w.WriteString("color", z.Color)
-            w.WriteEndObject()
-        w.WriteEndArray()
-        w.WriteStartObject "roomPaint"
-        for slot in 0 .. 5 do
-            let paint = s.RoomPaint.[slot]
-            if paint |> Array.exists (fun z -> z >= 0) then
-                let nu, nv = Layout.roomPaintSize s slot
-                w.WriteStartObject Layout.roomFaceNames.[slot]
-                w.WriteNumber("nu", nu)
-                w.WriteNumber("nv", nv)
-                w.WriteStartArray "runs"
-                let mutable i = 0
-                while i < paint.Length do
-                    let z = paint.[i]
-                    let mutable j = i
-                    while j < paint.Length && paint.[j] = z do j <- j + 1
-                    w.WriteStartArray()
-                    let id = zoneId s z
-                    if isNull id then w.WriteNullValue() else w.WriteStringValue id
-                    w.WriteNumberValue (j - i)
-                    w.WriteEndArray()
-                    i <- j
-                w.WriteEndArray()
-                w.WriteEndObject()
-        w.WriteEndObject()
-        w.WriteStartObject "counters"
-        w.WriteNumber("light", s.Counters.Light)
-        w.WriteNumber("box", s.Counters.Box)
-        w.WriteNumber("zone", s.Counters.Zone)
-        w.WriteEndObject()
         let v = s.View
-        w.WriteStartObject "view"
-        w.WriteString("mode", modeName v.Mode)
-        w.WriteString("unit", unitName v.Unit)
-        w.WriteNumber("exposure", v.Exposure)
-        w.WriteNumber("referenceLevel", v.ReferenceLevel)
-        w.WriteBoolean("showZones", v.ShowZones)
-        w.WriteBoolean("showMounts", v.ShowMounts)
-        w.WriteNumber("brushRadius", v.BrushRadius)
-        w.WriteNumber("probeRadius", v.ProbeRadius)
-        w.WriteStartObject "legends"
-        for KeyValue (mode, l) in v.Legends do writeLegend w (modeName mode) l
-        w.WriteEndObject()
-        w.WriteStartObject "camera"
-        writeV3 w "f" v.Camera.F
-        w.WriteNumber("az", v.Camera.Az)
-        w.WriteNumber("el", v.Camera.El)
-        w.WriteNumber("dist", v.Camera.Dist)
-        w.WriteEndObject()
-        w.WriteEndObject()
-        w.WriteEndObject()
+        writeObject w null (fun () ->
+            w.WriteNumber("version", s.Version)
+            w.WriteString("name", s.Name)
+            writeObject w "room" (fun () ->
+                writeV3 w "size" s.Room.Size
+                writeObject w "reflectance" (fun () ->
+                    writeNumbers w [ "ceiling", s.Room.Reflectance.Ceiling; "walls", s.Room.Reflectance.Walls; "floor", s.Room.Reflectance.Floor ]))
+            writeObject w "texel" (fun () -> writeNumbers w [ "room", s.Texel.Room; "furniture", s.Texel.Furniture ])
+            writeObject w "mount" (fun () ->
+                writeNumbers w [ "x0", s.Mount.X0; "y0", s.Mount.Y0; "dx", s.Mount.Dx; "dy", s.Mount.Dy ]
+                w.WriteNumber("nx", s.Mount.Nx); w.WriteNumber("ny", s.Mount.Ny))
+            writeObjects w "lights" s.Lights (fun l ->
+                w.WriteString("id", l.Id)
+                w.WriteString("type", l.Type)
+                w.WriteNumber("mount", l.Mount)
+                w.WriteNumber("yaw", l.Yaw)
+                w.WriteNumber("d", l.D)
+                w.WriteBoolean("locked", l.Locked))
+            writeObjects w "boxes" s.Boxes (fun b ->
+                w.WriteString("id", b.Id)
+                w.WriteString("kind", b.Kind)
+                writeArray w "pos" [ b.X0; b.Y0 ] w.WriteNumberValue
+                writeV3 w "size" b.Size
+                w.WriteBoolean("movable", b.Movable)
+                writeObject w "faceZones" (fun () ->
+                    for slot in 0 .. 4 do
+                        let id = zoneId s b.FaceZones.[slot]
+                        if not (isNull id) then w.WriteString(Layout.boxFaceNames.[slot], id)))
+            writeObjects w "zones" s.Zones (fun z ->
+                w.WriteString("id", z.Id)
+                w.WriteString("name", z.Name)
+                w.WriteNumber("target", z.Target)
+                w.WriteString("color", z.Color))
+            writeObject w "roomPaint" (fun () ->
+                for slot in 0 .. 5 do
+                    let paint = s.RoomPaint.[slot]
+                    if paint |> Array.exists (fun z -> z >= 0) then
+                        let nu, nv = Layout.roomPaintSize s slot
+                        writeObject w Layout.roomFaceNames.[slot] (fun () ->
+                            w.WriteNumber("nu", nu)
+                            w.WriteNumber("nv", nv)
+                            w.WriteStartArray "runs"
+                            let mutable i = 0
+                            while i < paint.Length do
+                                let z = paint.[i]
+                                let mutable j = i
+                                while j < paint.Length && paint.[j] = z do j <- j + 1
+                                w.WriteStartArray()
+                                let id = zoneId s z
+                                if isNull id then w.WriteNullValue() else w.WriteStringValue id
+                                w.WriteNumberValue (j - i)
+                                w.WriteEndArray()
+                                i <- j
+                            w.WriteEndArray()))
+            writeObject w "counters" (fun () ->
+                w.WriteNumber("light", s.Counters.Light)
+                w.WriteNumber("box", s.Counters.Box)
+                w.WriteNumber("zone", s.Counters.Zone))
+            writeObject w "view" (fun () ->
+                w.WriteString("mode", modeName v.Mode)
+                w.WriteString("unit", unitName v.Unit)
+                writeNumbers w [ "exposure", v.Exposure; "referenceLevel", v.ReferenceLevel ]
+                w.WriteBoolean("showZones", v.ShowZones)
+                w.WriteBoolean("showMounts", v.ShowMounts)
+                writeNumbers w [ "brushRadius", v.BrushRadius; "probeRadius", v.ProbeRadius ]
+                writeObject w "legends" (fun () -> for KeyValue (mode, l) in v.Legends do writeLegend w (modeName mode) l)
+                writeObject w "camera" (fun () ->
+                    writeV3 w "f" v.Camera.F
+                    writeNumbers w [ "az", v.Camera.Az; "el", v.Camera.El; "dist", v.Camera.Dist ])))
 
     let writeState (w : Utf8JsonWriter) (name : string) (s : SceneState) =
         w.WritePropertyName name
@@ -174,17 +140,16 @@ module Json =
         if e.ValueKind = JsonValueKind.Object && e.TryGetProperty(name, &v) && v.ValueKind <> JsonValueKind.Null then Some v
         else None
 
-    let private num (e : JsonElement) (name : string) (def : float) =
-        match tryProp e name with Some v -> v.GetDouble() | None -> def
+    let private field (read : JsonElement -> 'T) (e : JsonElement) (name : string) (def : 'T) =
+        match tryProp e name with Some v -> read v | None -> def
 
-    let private int' (e : JsonElement) (name : string) (def : int) =
-        match tryProp e name with Some v -> v.GetInt32() | None -> def
+    let private num = field (fun v -> v.GetDouble())
+    let private int' = field (fun v -> v.GetInt32())
+    let private str = field (fun v -> v.GetString())
+    let private bool' = field (fun v -> v.GetBoolean())
 
-    let private str (e : JsonElement) (name : string) (def : string) =
-        match tryProp e name with Some v -> v.GetString() | None -> def
-
-    let private bool' (e : JsonElement) (name : string) (def : bool) =
-        match tryProp e name with Some v -> v.GetBoolean() | None -> def
+    // Throws on a missing field.
+    let private number (e : JsonElement) (name : string) = e.GetProperty(name).GetDouble()
 
     let private floats (e : JsonElement) = [| for v in e.EnumerateArray() -> v.GetDouble() |]
 
@@ -249,20 +214,15 @@ module Json =
         let zones =
             [| for z in (e.GetProperty "zones").EnumerateArray() ->
                 { Id = str z "id" ""; Name = str z "name" ""; Target = num z "target" 100.0; Color = str z "color" "#888888" } |]
-        let zoneIdx (id : string) =
-            match zones |> Array.tryFindIndex (fun z -> z.Id = id) with
-            | Some i -> i
-            | None -> -1
+        let zoneIdx (id : string) = zones |> Array.tryFindIndex (fun z -> z.Id = id) |> Option.defaultValue -1
         let boxes =
             [| for b in (e.GetProperty "boxes").EnumerateArray() ->
                 let pos = floats (b.GetProperty "pos")
                 let fz = Array.create 5 -1
-                match tryProp b "faceZones" with
-                | Some o ->
+                tryProp b "faceZones" |> Option.iter (fun o ->
                     for p in o.EnumerateObject() do
                         let slot = System.Array.IndexOf(Layout.boxFaceNames, p.Name)
-                        if slot >= 0 && p.Value.ValueKind = JsonValueKind.String then fz.[slot] <- zoneIdx (p.Value.GetString())
-                | None -> ()
+                        if slot >= 0 && p.Value.ValueKind = JsonValueKind.String then fz.[slot] <- zoneIdx (p.Value.GetString()))
                 { Id = str b "id" ""; Kind = str b "kind" "desk"; X0 = pos.[0]; Y0 = pos.[1]
                   Size = readV3 (b.GetProperty "size"); Movable = bool' b "movable" true; FaceZones = fz } |]
         let lights =
@@ -309,27 +269,22 @@ module Json =
               View = view }
         validate s
         let paint = Layout.emptyRoomPaint s
-        match tryProp e "roomPaint" with
-        | Some o ->
-            for slot in 0 .. 5 do
-                match tryProp o Layout.roomFaceNames.[slot] with
-                | Some f ->
-                    let nu, nv = Layout.roomPaintSize s slot
-                    // An entry of another grid size is dropped.
-                    if int' f "nu" -1 = nu && int' f "nv" -1 = nv then
-                        let a = Array.create (nu * nv) -1
-                        let mutable i = 0
-                        let mutable ok = true
-                        for run in (f.GetProperty "runs").EnumerateArray() do
-                            let z = if run.[0].ValueKind = JsonValueKind.String then zoneIdx (run.[0].GetString()) else -1
-                            let count = run.[1].GetInt32()
-                            if count < 0 || i + count > a.Length then ok <- false
-                            else
-                                for j in i .. i + count - 1 do a.[j] <- z
-                                i <- i + count
-                        if ok && i = a.Length then paint.[slot] <- a
-                | None -> ()
-        | None -> ()
+        for slot in 0 .. 5 do
+            tryProp e "roomPaint" |> Option.bind (fun o -> tryProp o Layout.roomFaceNames.[slot]) |> Option.iter (fun f ->
+                let nu, nv = Layout.roomPaintSize s slot
+                // An entry of another grid size is dropped.
+                if int' f "nu" -1 = nu && int' f "nv" -1 = nv then
+                    let a = Array.create (nu * nv) -1
+                    let mutable i = 0
+                    let mutable ok = true
+                    for run in (f.GetProperty "runs").EnumerateArray() do
+                        let z = if run.[0].ValueKind = JsonValueKind.String then zoneIdx (run.[0].GetString()) else -1
+                        let count = run.[1].GetInt32()
+                        if count < 0 || i + count > a.Length then ok <- false
+                        else
+                            for j in i .. i + count - 1 do a.[j] <- z
+                            i <- i + count
+                    if ok && i = a.Length then paint.[slot] <- a)
         { s with RoomPaint = paint }
 
     let private parse (json : string) (read : JsonElement -> 'T) : Result<'T, string> =
@@ -343,23 +298,20 @@ module Json =
     // Region descriptor of the query bodies. "faces" carries the named
     // regions that span whole faces.
     let writeRegion (w : Utf8JsonWriter) (name : string) (r : Region) =
-        w.WriteStartObject name
-        match r with
-        | Disc (face, c, radius) ->
-            w.WriteString("kind", "disc")
-            w.WriteString("face", face)
-            writeV3 w "center" c
-            w.WriteNumber("radius", radius)
-        | ZoneRegion id ->
-            w.WriteString("kind", "zone")
-            w.WriteString("zone", id)
-        | Deficit -> w.WriteString("kind", "deficit")
-        | Faces keys ->
-            w.WriteString("kind", "faces")
-            w.WriteStartArray "faces"
-            for k in keys do w.WriteStringValue k
-            w.WriteEndArray()
-        w.WriteEndObject()
+        writeObject w name (fun () ->
+            match r with
+            | Disc (face, c, radius) ->
+                w.WriteString("kind", "disc")
+                w.WriteString("face", face)
+                writeV3 w "center" c
+                w.WriteNumber("radius", radius)
+            | ZoneRegion id ->
+                w.WriteString("kind", "zone")
+                w.WriteString("zone", id)
+            | Deficit -> w.WriteString("kind", "deficit")
+            | Faces keys ->
+                w.WriteString("kind", "faces")
+                writeArray w "faces" keys w.WriteStringValue)
 
     let readRegion (e : JsonElement) : Region =
         let text (name : string) =
@@ -381,46 +333,36 @@ module Json =
         | other -> bad (sprintf "Unknown region kind \"%s\"." other)
 
     let writeOccluders (w : Utf8JsonWriter) (name : string) (shares : OccluderShare[]) =
-        w.WriteStartArray name
-        for o in shares do
-            w.WriteStartObject()
+        writeObjects w name shares (fun o ->
             w.WriteString("id", o.Id)
-            w.WriteNumber("shap", o.Shap)
-            w.WriteNumber("sole", o.Sole)
-            w.WriteNumber("joint", o.Joint)
-            w.WriteEndObject()
-        w.WriteEndArray()
+            writeNumbers w [ "shap", o.Shap; "sole", o.Sole; "joint", o.Joint ])
 
     let readOccluders (e : JsonElement) : OccluderShare[] =
         [| for o in e.EnumerateArray() ->
-            { Id = o.GetProperty("id").GetString()
-              Shap = o.GetProperty("shap").GetDouble()
-              Sole = o.GetProperty("sole").GetDouble()
-              Joint = o.GetProperty("joint").GetDouble() } |]
+            { Id = o.GetProperty("id").GetString(); Shap = number o "shap"; Sole = number o "sole"; Joint = number o "joint" } |]
 
     // Fields that do not apply to the kind are null.
     let writeSuggestions (w : Utf8JsonWriter) (name : string) (list : Suggestion[] option) =
         match list with
         | None -> w.WriteNull name
         | Some list ->
-            let text (field : string) (v : string option) =
-                match v with Some x -> w.WriteString(field, x) | None -> w.WriteNull field
-            w.WriteStartArray name
-            for g in list do
-                w.WriteStartObject()
+            let optional (field : string) (v : 'T option) (write : 'T -> unit) =
+                match v with
+                | Some x ->
+                    w.WritePropertyName field
+                    write x
+                | None -> w.WriteNull field
+            writeObjects w name list (fun g ->
                 w.WriteString("kind", Suggest.kindName g.Kind)
-                text "light" g.Light
-                text "type" g.Type
-                (match g.Mount with Some m -> w.WriteNumber("mount", m) | None -> w.WriteNull "mount")
-                text "box" g.Box
+                optional "light" g.Light w.WriteStringValue
+                optional "type" g.Type w.WriteStringValue
+                optional "mount" g.Mount w.WriteNumberValue
+                optional "box" g.Box w.WriteStringValue
                 w.WriteNumber("gain", g.Gain)
-                (match g.GainMax with Some x -> w.WriteNumber("gainMax", x) | None -> w.WriteNull "gainMax")
-                w.WriteNumber("coverage", g.Coverage)
-                w.WriteNumber("addedPower", g.AddedPower)
-                (match g.SideEffect with Some n -> w.WriteNumber("sideEffect", n) | None -> w.WriteNull "sideEffect")
-                w.WriteString("text", g.Text)
-                w.WriteEndObject()
-            w.WriteEndArray()
+                optional "gainMax" g.GainMax w.WriteNumberValue
+                writeNumbers w [ "coverage", g.Coverage; "addedPower", g.AddedPower ]
+                optional "sideEffect" g.SideEffect w.WriteNumberValue
+                w.WriteString("text", g.Text))
 
     // None for null: the request did not ask for suggestions.
     let readSuggestions (e : JsonElement) : Suggestion[] option =
@@ -428,36 +370,24 @@ module Json =
         else
             Some [| for o in e.EnumerateArray() ->
                     let name = o.GetProperty("kind").GetString()
+                    let text (field : string) = tryProp o field |> Option.map (fun v -> v.GetString())
+                    let integer (field : string) = tryProp o field |> Option.map (fun v -> v.GetInt32())
                     { Kind = (match Suggest.parseKind name with Some k -> k | None -> bad (sprintf "Unknown suggestion kind \"%s\"." name))
-                      Light = tryProp o "light" |> Option.map (fun v -> v.GetString())
-                      Type = tryProp o "type" |> Option.map (fun v -> v.GetString())
-                      Mount = tryProp o "mount" |> Option.map (fun v -> v.GetInt32())
-                      Box = tryProp o "box" |> Option.map (fun v -> v.GetString())
-                      Gain = num o "gain" 0.0
-                      GainMax = tryProp o "gainMax" |> Option.map (fun v -> v.GetDouble())
-                      Coverage = num o "coverage" 0.0
-                      AddedPower = num o "addedPower" 0.0
-                      SideEffect = tryProp o "sideEffect" |> Option.map (fun v -> v.GetInt32())
-                      Text = str o "text" "" } |]
+                      Light = text "light"; Type = text "type"; Mount = integer "mount"; Box = text "box"
+                      Gain = num o "gain" 0.0; GainMax = tryProp o "gainMax" |> Option.map (fun v -> v.GetDouble())
+                      Coverage = num o "coverage" 0.0; AddedPower = num o "addedPower" 0.0
+                      SideEffect = integer "sideEffect"; Text = str o "text" "" } |]
 
     // Levels of the unlocked lights by light id, zone costs in W by zone id.
     let writeOptimize (w : Utf8JsonWriter) (s : SceneState) (r : OptResult) (zoneCosts : float[] option) =
-        w.WriteStartObject()
-        w.WriteStartObject "d"
-        s.Lights |> Array.iteri (fun j x -> if not x.Locked then w.WriteNumber(x.Id, r.D.[j]))
-        w.WriteEndObject()
-        w.WriteNumber("powerBefore", r.PowerBefore)
-        w.WriteNumber("powerAfter", r.PowerAfter)
-        w.WriteNumber("fulfilmentBefore", r.FulfilmentBefore)
-        w.WriteNumber("fulfilmentAfter", r.FulfilmentAfter)
-        w.WriteNumber("unreachable", r.Unreachable)
-        match zoneCosts with
-        | Some costs ->
-            w.WriteStartObject "zoneCosts"
-            s.Zones |> Array.iteri (fun z zone -> w.WriteNumber(zone.Id, costs.[z]))
-            w.WriteEndObject()
-        | None -> w.WriteNull "zoneCosts"
-        w.WriteEndObject()
+        writeObject w null (fun () ->
+            writeObject w "d" (fun () -> s.Lights |> Array.iteri (fun j x -> if not x.Locked then w.WriteNumber(x.Id, r.D.[j])))
+            writeNumbers w [ "powerBefore", r.PowerBefore; "powerAfter", r.PowerAfter
+                             "fulfilmentBefore", r.FulfilmentBefore; "fulfilmentAfter", r.FulfilmentAfter ]
+            w.WriteNumber("unreachable", r.Unreachable)
+            match zoneCosts with
+            | Some costs -> writeObject w "zoneCosts" (fun () -> s.Zones |> Array.iteri (fun z zone -> w.WriteNumber(zone.Id, costs.[z])))
+            | None -> w.WriteNull "zoneCosts")
 
     // `Result.D` is empty: the levels come by id.
     let readOptimize (e : JsonElement) : OptAnswer =
@@ -465,41 +395,30 @@ module Json =
         { Levels = byId (e.GetProperty "d")
           Result =
             { D = [||]
-              PowerBefore = e.GetProperty("powerBefore").GetDouble()
-              PowerAfter = e.GetProperty("powerAfter").GetDouble()
-              FulfilmentBefore = e.GetProperty("fulfilmentBefore").GetDouble()
-              FulfilmentAfter = e.GetProperty("fulfilmentAfter").GetDouble()
+              PowerBefore = number e "powerBefore"; PowerAfter = number e "powerAfter"
+              FulfilmentBefore = number e "fulfilmentBefore"; FulfilmentAfter = number e "fulfilmentAfter"
               Unreachable = e.GetProperty("unreachable").GetInt32() }
           ZoneCosts = tryProp e "zoneCosts" |> Option.map byId }
 
     let writeSummary (w : Utf8JsonWriter) (name : string) (m : ScenarioSummary) =
-        w.WriteStartObject name
-        w.WriteNumber("power", m.Power)
-        w.WriteNumber("fulfilment", m.Fulfilment)
-        w.WriteNumber("worstZone", m.WorstZone)
-        w.WriteNumber("lights", m.Lights)
-        w.WriteNumber("investment", m.Investment)
-        w.WriteNumber("unneeded", m.Unneeded)
-        w.WriteEndObject()
+        writeObject w name (fun () ->
+            writeNumbers w [ "power", m.Power; "fulfilment", m.Fulfilment; "worstZone", m.WorstZone ]
+            w.WriteNumber("lights", m.Lights)
+            writeNumbers w [ "investment", m.Investment; "unneeded", m.Unneeded ])
 
     let fileToJson (f : ScenarioFile) : string =
         toText (fun w ->
-            w.WriteStartObject()
-            w.WriteNumber("version", 1)
-            writeState w "current" f.Current
-            w.WriteStartArray "scenarios"
-            for sc in f.Scenarios do
-                w.WriteStartObject()
-                w.WriteString("id", sc.Id)
-                w.WriteString("name", sc.Name)
-                writeState w "state" sc.State
-                writeSummary w "summary" sc.Summary
-                w.WriteEndObject()
-            w.WriteEndArray()
-            match f.Reference with
-            | Some id -> w.WriteString("reference", id)
-            | None -> w.WriteNull "reference"
-            w.WriteEndObject())
+            writeObject w null (fun () ->
+                w.WriteNumber("version", 1)
+                writeState w "current" f.Current
+                writeObjects w "scenarios" f.Scenarios (fun sc ->
+                    w.WriteString("id", sc.Id)
+                    w.WriteString("name", sc.Name)
+                    writeState w "state" sc.State
+                    writeSummary w "summary" sc.Summary)
+                match f.Reference with
+                | Some id -> w.WriteString("reference", id)
+                | None -> w.WriteNull "reference"))
 
     let fileOfJson (json : string) : Result<ScenarioFile, string> =
         parse json (fun e ->

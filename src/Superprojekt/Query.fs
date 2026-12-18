@@ -3,35 +3,22 @@ namespace Superprojekt
 module Query =
 
     open System.Net.Http
-    open System.Text
     open System.Text.Json
+    open System.Threading.Tasks
     open Lightsim
 
-    let private url (path : string) = ApiConfig.apiBase.Value.TrimEnd('/') + path
+    let private url (path : string) = ApiConfig.apiBase.Value + path
 
-    let private send (request : string -> HttpContent -> System.Threading.Tasks.Task<HttpResponseMessage>)
-                     (path : string) (json : string) (read : HttpContent -> System.Threading.Tasks.Task<'T>) : Async<'T> =
+    let private send (request : string * HttpContent -> Task<HttpResponseMessage>) (path : string) (json : string)
+                     (read : HttpContent -> Task<'T>) : Async<'T> =
         async {
-            use content = new StringContent(json, Encoding.UTF8, "application/json")
-            use! resp = request (url path) content |> Async.AwaitTask
+            use content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+            use! resp = request (url path, content) |> Async.AwaitTask
             // The text of the server names the rule a refused request broke.
             if not resp.IsSuccessStatusCode then
                 let! text = resp.Content.ReadAsStringAsync() |> Async.AwaitTask
                 failwith (if text = "" then string resp.StatusCode else text)
             return! read resp.Content |> Async.AwaitTask
-        }
-
-    let private postBytes (path : string) (json : string) : Async<byte[]> =
-        send (fun u c -> Http.client.PostAsync(u, c)) path json (fun c -> c.ReadAsByteArrayAsync())
-
-    // The parser runs inside the document's scope so the JsonDocument (whose
-    // backing buffer is an ArrayPool rental) can be disposed — parsers must
-    // fully materialise their result, nothing lazy may escape the callback.
-    let private post (path : string) (json : string) (parse : JsonElement -> 'T) : Async<'T> =
-        async {
-            let! text = send (fun u c -> Http.client.PostAsync(u, c)) path json (fun c -> c.ReadAsStringAsync())
-            use doc = JsonDocument.Parse text
-            return parse doc.RootElement
         }
 
     let private get (path : string) : Async<string> =
@@ -41,6 +28,18 @@ module Query =
             return! resp.Content.ReadAsStringAsync() |> Async.AwaitTask
         }
 
+    // The JsonDocument is pooled and disposed here: a parser must fully
+    // materialise its result, nothing lazy may escape it.
+    let private parsed (parse : JsonElement -> 'T) (text : Async<string>) : Async<'T> =
+        async {
+            let! text = text
+            use doc = JsonDocument.Parse text
+            return parse doc.RootElement
+        }
+
+    let private post (path : string) (json : string) (parse : JsonElement -> 'T) : Async<'T> =
+        send Http.client.PostAsync path json (fun c -> c.ReadAsStringAsync()) |> parsed parse
+
     let private sceneBody (scene : SceneState) (rest : Utf8JsonWriter -> unit) : string =
         Json.toText (fun w ->
             w.WriteStartObject()
@@ -48,10 +47,12 @@ module Query =
             rest w
             w.WriteEndObject())
 
-    let private orFail (r : Result<'T, string>) : 'T =
-        match r with
-        | Result.Ok v -> v
-        | Result.Error e -> failwith e
+    let private postBinary (path : string) (scene : SceneState) (rest : Utf8JsonWriter -> unit)
+                           (decode : byte[] -> Result<'T, string>) : Async<'T> =
+        async {
+            let! bytes = send Http.client.PostAsync path (sceneBody scene rest) (fun c -> c.ReadAsByteArrayAsync())
+            return match decode bytes with Result.Ok v -> v | Result.Error e -> failwith e
+        }
 
     // Occluder shares of a region (shap, sole, joint per box, in lx) and,
     // with `suggestions`, the edits that fix its deficit.
@@ -66,38 +67,26 @@ module Query =
 
     // Joint value of one box per texel, in lx.
     let jointmap (scene : SceneState) (boxId : string) : Async<float32[]> =
-        async {
-            let! bytes = postBytes "/sim/jointmap" (sceneBody scene (fun w -> w.WriteString("box", boxId)))
-            return orFail (Sim.decodeMap bytes)
-        }
+        postBinary "/sim/jointmap" scene (fun w -> w.WriteString("box", boxId)) Sim.decodeMap
 
     // Texel count and columns of the listed lights (None = all lights).
     let columns (scene : SceneState) (lights : string[] option) : Async<int * (string * Columns)[]> =
-        async {
-            let json =
-                sceneBody scene (fun w ->
-                    match lights with
-                    | Some ids ->
-                        w.WriteStartArray "lights"
-                        for id in ids do w.WriteStringValue id
-                        w.WriteEndArray()
-                    | None -> w.WriteNull "lights")
-            let! bytes = postBytes "/sim/columns" json
-            return orFail (Sim.decode bytes)
-        }
+        let lightIds (w : Utf8JsonWriter) =
+            match lights with
+            | Some ids ->
+                w.WriteStartArray "lights"
+                for id in ids do w.WriteStringValue id
+                w.WriteEndArray()
+            | None -> w.WriteNull "lights"
+        postBinary "/sim/columns" scene lightIds Sim.decode
 
     let listSaves () : Async<string[]> =
-        async {
-            let! text = get "/saves"
-            use doc = JsonDocument.Parse text
-            return [| for e in doc.RootElement.EnumerateArray() -> e.GetString() |]
-        }
+        get "/saves" |> parsed (fun root -> [| for e in root.EnumerateArray() -> e.GetString() |])
 
     let getSave (name : string) : Async<string> = get ("/saves/" + System.Uri.EscapeDataString name)
 
     let putSave (name : string) (json : string) : Async<unit> =
-        send (fun u c -> Http.client.PutAsync(u, c)) ("/saves/" + System.Uri.EscapeDataString name) json
-             (fun _ -> System.Threading.Tasks.Task.FromResult ())
+        send Http.client.PutAsync ("/saves/" + System.Uri.EscapeDataString name) json (fun _ -> Task.FromResult ())
 
     // The file name the server stored the log under.
     let postLog (json : string) : Async<string> = post "/logs" json (fun root -> root.GetProperty("file").GetString())

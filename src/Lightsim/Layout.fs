@@ -133,21 +133,15 @@ module Layout =
         | "HIGHBAY" -> struct (0.2, 0.2)
         | _ -> struct (0.1, 0.1)
 
+    let private material (s : SceneState) (f : Face) (floor : 'T) (ceiling : 'T) (walls : 'T) (ofKind : BoxKind -> 'T) =
+        if f.Box >= 0 then ofKind (Catalog.boxKind s.Boxes.[f.Box].Kind)
+        else match f.Surface with 0 -> floor | 2 -> ceiling | _ -> walls
+
     let faceReflectance (s : SceneState) (f : Face) =
-        if f.Box < 0 then
-            match f.Surface with
-            | 0 -> s.Room.Reflectance.Floor
-            | 2 -> s.Room.Reflectance.Ceiling
-            | _ -> s.Room.Reflectance.Walls
-        else (Catalog.boxKind s.Boxes.[f.Box].Kind).Reflectance
+        material s f s.Room.Reflectance.Floor s.Room.Reflectance.Ceiling s.Room.Reflectance.Walls (fun k -> k.Reflectance)
 
     let faceColor (s : SceneState) (f : Face) =
-        if f.Box < 0 then
-            match f.Surface with
-            | 0 -> Catalog.roomColorFloor
-            | 2 -> Catalog.roomColorCeiling
-            | _ -> Catalog.roomColorWalls
-        else (Catalog.boxKind s.Boxes.[f.Box].Kind).Color
+        material s f Catalog.roomColorFloor Catalog.roomColorCeiling Catalog.roomColorWalls (fun k -> k.Color)
 
     let build (s : SceneState) : Layout =
         let faces = ResizeArray<Face>()
@@ -161,27 +155,14 @@ module Layout =
         for k in 0 .. s.Boxes.Length - 1 do
             for slot in 0 .. 4 do add (boxFace s k slot)
         let faces = faces.ToArray()
-        let n = offset
-        let np = patchOffset
-        let nb = s.Boxes.Length
-        let boxMin = Array.zeroCreate<float> (3 * nb)
-        let boxMax = Array.zeroCreate<float> (3 * nb)
-        for k in 0 .. nb - 1 do
-            let b = s.Boxes.[k]
-            boxMin.[3 * k] <- b.X0; boxMin.[3 * k + 1] <- b.Y0; boxMin.[3 * k + 2] <- 0.0
-            boxMax.[3 * k] <- b.X0 + b.Size.X; boxMax.[3 * k + 1] <- b.Y0 + b.Size.Y; boxMax.[3 * k + 2] <- b.Size.Z
-        let px = Array.zeroCreate<float> n
-        let py = Array.zeroCreate<float> n
-        let pz = Array.zeroCreate<float> n
-        let faceOf = Array.zeroCreate<int> n
-        let area = Array.zeroCreate<float> n
-        let valid = Array.zeroCreate<bool> n
-        let patchOf = Array.zeroCreate<int> n
+        let n, np, nb = offset, patchOffset, s.Boxes.Length
+        let boxMin = s.Boxes |> Array.collect (fun b -> [| b.X0; b.Y0; 0.0 |])
+        let boxMax = s.Boxes |> Array.collect (fun b -> [| b.X0 + b.Size.X; b.Y0 + b.Size.Y; b.Size.Z |])
+        let zeros (count : int) = Array.zeroCreate<float> count
+        let px, py, pz, area = zeros n, zeros n, zeros n, zeros n
+        let faceOf, patchOf, valid = Array.zeroCreate<int> n, Array.zeroCreate<int> n, Array.zeroCreate<bool> n
         let patchFace = Array.zeroCreate<int> np
-        let patchArea = Array.zeroCreate<float> np
-        let patchX = Array.zeroCreate<float> np
-        let patchY = Array.zeroCreate<float> np
-        let patchZ = Array.zeroCreate<float> np
+        let patchArea, patchX, patchY, patchZ = zeros np, zeros np, zeros np, zeros np
         let sx, sy, sz = s.Room.Size.X, s.Room.Size.Y, s.Room.Size.Z
         for fi in 0 .. faces.Length - 1 do
             let f = faces.[fi]
@@ -225,7 +206,7 @@ module Layout =
 
     let faceIndex (l : Layout) (key : string) = l.Faces |> Array.tryFindIndex (fun f -> f.Key = key)
 
-    // Texel of face `f` under the surface point `p`, clamped to the grid.
+    // Clamped to the grid.
     let texelAt (f : Face) (p : V3) : struct (int * int) =
         let d = p - f.O
         let iu = int (floor (V3.dot d f.U / f.Du))
@@ -264,7 +245,8 @@ module Layout =
             let cx = f.U.Y * f.V.Z - f.U.Z * f.V.Y
             let cy = f.U.Z * f.V.X - f.U.X * f.V.Z
             let cz = f.U.X * f.V.Y - f.U.Y * f.V.X
-            let ccw = cx * f.N.X + cy * f.N.Y + cz * f.N.Z > 0.0
+            let corners = if cx * f.N.X + cy * f.N.Y + cz * f.N.Z > 0.0 then [| 0; 1; 2; 0; 2; 3 |] else [| 0; 2; 1; 0; 3; 2 |]
+            for k in 0 .. 5 do idx.[fi * 6 + k] <- fi * 4 + corners.[k]
             for c in 0 .. 3 do
                 let du = if c = 1 || c = 2 then 1.0 else 0.0
                 let dv = if c >= 2 then 1.0 else 0.0
@@ -273,12 +255,4 @@ module Layout =
                 pos.[3 * v] <- float32 p.X; pos.[3 * v + 1] <- float32 p.Y; pos.[3 * v + 2] <- float32 p.Z
                 coord.[2 * v] <- float32 (du * float f.Nu); coord.[2 * v + 1] <- float32 (dv * float f.Nv)
                 grid.[3 * v] <- float32 f.Offset; grid.[3 * v + 1] <- float32 f.Nu; grid.[3 * v + 2] <- float32 f.Nv
-            let v0 = fi * 4
-            let t = fi * 6
-            if ccw then
-                idx.[t] <- v0; idx.[t + 1] <- v0 + 1; idx.[t + 2] <- v0 + 2
-                idx.[t + 3] <- v0; idx.[t + 4] <- v0 + 2; idx.[t + 5] <- v0 + 3
-            else
-                idx.[t] <- v0; idx.[t + 1] <- v0 + 2; idx.[t + 2] <- v0 + 1
-                idx.[t + 3] <- v0; idx.[t + 4] <- v0 + 3; idx.[t + 5] <- v0 + 2
         pos, coord, grid, idx

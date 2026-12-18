@@ -41,16 +41,16 @@ module Catalog =
     let kindSize (roomHeight : float) (k : BoxKind) =
         if k.Size.Z <= 0.0 then V3.mk k.Size.X k.Size.Y roomHeight else k.Size
 
-    let private up (down : float[]) (upper : float[]) = Array.append down upper
-    let private zeros9 = Array.zeroCreate<float> 9
+    // Tables that emit nothing above the horizontal.
+    let private down (lower : float[]) = Array.append lower (Array.zeroCreate 9)
 
-    let LAMBERT = up [| 1.000; 0.985; 0.940; 0.866; 0.766; 0.643; 0.500; 0.342; 0.174; 0.0 |] zeros9
-    let NARROW  = up [| 1.000; 0.885; 0.608; 0.316; 0.119; 0.029; 0.004; 0.0; 0.0; 0.0 |] zeros9
-    let BATWING = up [| 0.55; 0.62; 0.78; 0.95; 1.00; 0.85; 0.50; 0.18; 0.04; 0.0 |] zeros9
-    let MEDIUM  = up [| 1.000; 0.955; 0.830; 0.650; 0.450; 0.266; 0.125; 0.040; 0.005; 0.0 |] zeros9
+    let LAMBERT = down [| 1.000; 0.985; 0.940; 0.866; 0.766; 0.643; 0.500; 0.342; 0.174; 0.0 |]
+    let NARROW  = down [| 1.000; 0.885; 0.608; 0.316; 0.119; 0.029; 0.004; 0.0; 0.0; 0.0 |]
+    let BATWING = down [| 0.55; 0.62; 0.78; 0.95; 1.00; 0.85; 0.50; 0.18; 0.04; 0.0 |]
+    let MEDIUM  = down [| 1.000; 0.955; 0.830; 0.650; 0.450; 0.266; 0.125; 0.040; 0.005; 0.0 |]
     let UPDOWN  =
-        up [| 0.600; 0.591; 0.564; 0.520; 0.460; 0.386; 0.300; 0.205; 0.104; 0.0 |]
-           [| 0.069; 0.137; 0.200; 0.257; 0.306; 0.346; 0.376; 0.394; 0.400 |]
+        Array.append [| 0.600; 0.591; 0.564; 0.520; 0.460; 0.386; 0.300; 0.205; 0.104; 0.0 |]
+                     [| 0.069; 0.137; 0.200; 0.257; 0.306; 0.346; 0.376; 0.394; 0.400 |]
 
     let lightTypes : LightType[] =
         [| { Key = "PANEL"; Name = "Panel 60×60"; Flux = 6500.0; Drop = 0.05

@@ -16,13 +16,9 @@ module View =
     let farPlane = 500.0
 
     let private projTrafo (size : V2i) =
-        let aspect = float size.X / float (max 1 size.Y)
         let top = nearPlane * tan (fovYDeg * 0.5 * Constant.RadiansPerDegree)
-        let right = top * aspect
-        let fr : Frustum =
-            { left = -right; right = right; bottom = -top; top = top
-              near = nearPlane; far = farPlane; isOrtho = false }
-        Frustum.projTrafo fr
+        let right = top * float size.X / float (max 1 size.Y)
+        Frustum.projTrafo { left = -right; right = right; bottom = -top; top = top; near = nearPlane; far = farPlane; isOrtho = false }
 
     let private nowMs () = float System.DateTime.UtcNow.Ticks / 10000.0
 
@@ -38,13 +34,10 @@ module View =
     let view (env : Env<Message>) (model : AdaptiveModel) =
 
         let viewportSize = cval (V2i(1, 1))
-        // Browsers fire no dblclick for the right button, hence the manual
-        // two-click detector.
+        // Browsers fire no dblclick for the right button.
         let mutable lastRightDown : (float * V2d) option = None
         let mutable started = false
         let mutable leftDrag = Idle
-
-        let legendJson = model.Legend |> AVal.map GuiOverlays.legendJson
 
         body {
             OnBoot [
@@ -70,12 +63,9 @@ module View =
                 let! size = RenderControl.ViewportSize
                 let! client = RenderControl.ClientSize
 
-                // ViewportSize is framebuffer px (CSS × devicePixelRatio);
-                // anything mixing with DOM coordinates needs CSS px. ClientSize
-                // is V2i.II until the first DOM event, hence the fallback.
-                let overlaySize =
-                    (client, size) ||> AVal.map2 (fun c v ->
-                        if c.X > 1 && c.Y > 1 then c else v)
+                // CSS px, for everything that meets DOM coordinates; ViewportSize is framebuffer
+                // px, and ClientSize is V2i.II until the first DOM event.
+                let overlaySize = (client, size) ||> AVal.map2 (fun c v -> if c.X > 1 && c.Y > 1 then c else v)
 
                 // p in CSS px relative to the control.
                 let rayAt (p : V2i) : Ray =
@@ -87,10 +77,9 @@ module View =
                           Az = AVal.force cam.phi * Constant.DegreesPerRadian
                           El = AVal.force cam.theta * Constant.DegreesPerRadian
                           Dist = AVal.force cam.radius }
-                    let ndcX = 2.0 * (float p.X + 0.5) / float (max 1 size.X) - 1.0
-                    let ndcY = 1.0 - 2.0 * (float p.Y + 0.5) / float (max 1 size.Y)
-                    let aspect = float size.X / float (max 1 size.Y)
-                    Pick.ray c fovYDeg aspect ndcX ndcY
+                    let w = float (max 1 size.X)
+                    let h = float (max 1 size.Y)
+                    Pick.ray c fovYDeg (float size.X / h) (2.0 * (float p.X + 0.5) / w - 1.0) (1.0 - 2.0 * (float p.Y + 0.5) / h)
 
                 let pickAt (scene : SceneState) (ray : Ray) : PickResult =
                     match model.Sim with
@@ -111,7 +100,10 @@ module View =
                         BoxGhost (x0, y0, size, scene.Boxes.Length < MAX_OCCLUDERS && Edit.boxFits scene None x0 y0 size)
                     | None -> NoGhost
 
-                // The room face under the pointer: its slot and the hit point.
+                let onFace (hit : PickResult) = hit.Kind = PickRoomFace || hit.Kind = PickBoxFace
+
+                let probeDisc (scene : SceneState) (hit : PickResult) = DragRegion (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius))
+
                 let roomFaceAt (hit : PickResult) : (int * V3) option =
                     match model.Sim with
                     | Some sim when hit.Kind = PickRoomFace -> Some (sim.Layout.Faces.[hit.Face].Slot, hit.Point)
@@ -166,7 +158,7 @@ module View =
                                 | PickRoomFace | PickBoxFace ->
                                     leftDrag <- ProbeDrag
                                     setGhost NoGhost
-                                    env.Emit [DragRegion (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius))]
+                                    env.Emit [probeDisc scene hit]
                                 | PickNone -> orbit e.PointerId e.OffsetPosition e.OffsetPosition
                                 | _ -> ()
                             | SelectTool ->
@@ -215,9 +207,9 @@ module View =
                     if e.PointerType = PointerType.Mouse then
                         // A release the control never saw (capture lost) ends the drag here.
                         if leftDrag <> Idle && e.Buttons = Buttons.None then endLeftDrag e.OffsetPosition
+                        let scene = AVal.force model.Scene
                         match leftDrag with
                         | DragLight id ->
-                            let scene = AVal.force model.Scene
                             match Pick.snapMount scene (Some id) (rayAt e.OffsetPosition), Edit.tryLight scene id with
                             | Some mount, Some light when light.Mount <> mount -> env.Emit [Live (MoveLight (id, mount))]
                             | _ -> ()
@@ -225,33 +217,23 @@ module View =
                             let d = e.OffsetPosition - start
                             // A click with a trembling hand is not a move.
                             if model.Ghost <> NoGhost || abs d.X > 3 || abs d.Y > 3 then
-                                let scene = AVal.force model.Scene
                                 match Pick.boxCandidate scene size offX offY (rayAt e.OffsetPosition) with
                                 | Some (struct (x0, y0)) -> setGhost (BoxGhost (x0, y0, size, Edit.boxFits scene (Some id) x0 y0 size))
                                 | None -> ()
                         | PaintStroke (slot, zone) ->
                             // The stroke stays on the face it started on.
-                            let scene = AVal.force model.Scene
                             match roomFaceAt (pickAt scene (rayAt e.OffsetPosition)) with
                             | Some (s, point) when s = slot -> env.Emit [Live (PaintDisc (slot, point, zone))]
                             | _ -> ()
                         | ProbeDrag ->
-                            let scene = AVal.force model.Scene
                             let hit = pickAt scene (rayAt e.OffsetPosition)
-                            match hit.Kind with
-                            | PickRoomFace | PickBoxFace -> env.Emit [DragRegion (Disc (hit.FaceKey, hit.Point, scene.View.ProbeRadius))]
-                            | _ -> ()
+                            if onFace hit then env.Emit [probeDisc scene hit]
                         | Orbit _ -> ()
                         | Idle ->
                             if e.Buttons = Buttons.None && model.Preview.IsNone then
-                                let scene = AVal.force model.Scene
                                 let ray = rayAt e.OffsetPosition
                                 let hit = pickAt scene ray
-                                setHover (
-                                    match hit.Kind with
-                                    | PickLight -> LightHover hit.ObjId
-                                    | PickBoxFace | PickRoomFace -> TexelHover hit.Texel
-                                    | _ -> NoHover)
+                                setHover (if hit.Kind = PickLight then LightHover hit.ObjId elif onFace hit then TexelHover hit.Texel else NoHover)
                                 match AVal.force model.Tool with
                                 | LightTool ->
                                     setGhost (match Pick.snapMount scene None ray with Some mount -> LightGhost mount | None -> NoGhost)
@@ -261,11 +243,7 @@ module View =
                                         match roomFaceAt hit with
                                         | Some (_, point) -> RingGhost (hit.Face, point, scene.View.BrushRadius)
                                         | None -> NoGhost)
-                                | ProbeTool ->
-                                    setGhost (
-                                        match hit.Kind with
-                                        | PickRoomFace | PickBoxFace -> RingGhost (hit.Face, hit.Point, scene.View.ProbeRadius)
-                                        | _ -> NoGhost)
+                                | ProbeTool -> setGhost (if onFace hit then RingGhost (hit.Face, hit.Point, scene.View.ProbeRadius) else NoGhost)
                                 | SelectTool -> ()
                 )
 
@@ -279,8 +257,7 @@ module View =
 
                 RenderControl.OnRendered(fun _ ->
                     let s = AVal.force overlaySize
-                    if viewportSize.Value <> s then
-                        transact (fun () -> viewportSize.Value <- s)
+                    if viewportSize.Value <> s then transact (fun () -> viewportSize.Value <- s)
                     if not started then
                         started <- true
                         env.Emit [Start]
@@ -295,25 +272,19 @@ module View =
                 let view = model.Camera.view |> AVal.map CameraView.viewTrafo
                 let proj = size |> AVal.map projTrafo
 
-                let recentreOn (frontmost : V3d option) =
-                    match frontmost with
-                    | Some p -> env.Emit [CameraMessage (OrbitMessage.SetTargetCenter p)]
-                    | None -> ()
+                // Sg events fire on background misses too: the depth tells a surface from the far plane.
+                let recentre (depth : float) (p : V3d) =
+                    if depth < 0.9999 then env.Emit [CameraMessage (OrbitMessage.SetTargetCenter p)]
 
                 Sg.View view
                 Sg.Proj proj
 
                 Sg.Pass RenderPass.passZero
 
-                Dom.OnMouseWheel(fun e ->
-                    let delta = V2d(e.DeltaX, e.DeltaY) / 120.0
-                    env.Emit [CameraMessage (OrbitMessage.Wheel delta)]
-                )
+                Dom.OnMouseWheel(fun e -> env.Emit [CameraMessage (OrbitMessage.Wheel (V2d(e.DeltaX, e.DeltaY) / 120.0))])
 
-                // Sg tap/pointer events fire on background misses too — the
-                // depth gate tells a surface hit from the far plane.
                 Sg.OnDoubleTap(fun e ->
-                    recentreOn (if e.Location.Depth < 0.9999 then Some e.WorldPosition else None)
+                    recentre e.Location.Depth e.WorldPosition
                     false
                 )
 
@@ -326,8 +297,7 @@ module View =
                             | Some (t0, p0) -> now - t0 < 400.0 && Vec.length (pos - p0) < 8.0
                             | None -> false
                         lastRightDown <- if isDouble then None else Some (now, pos)
-                        if isDouble then
-                            recentreOn (if e.Location.Depth < 0.9999 then Some e.WorldPosition else None)
+                        if isDouble then recentre e.Location.Depth e.WorldPosition
                 )
 
                 SceneGraph.build info view proj model
@@ -371,8 +341,7 @@ module View =
                 | "Delete" | "Backspace" -> env.Emit [OnSelection DeleteSelected]
                 | "y" | "Y" -> env.Emit [OnSelection RotateSelected]
                 | "k" | "K" -> env.Emit [OnSelection LockSelected]
-                | key when key.Length = 1 && key.[0] >= '0' && key.[0] <= '9' ->
-                    env.Emit [SetMode (int key.[0] - int '0')]
+                | key when key.Length = 1 && System.Char.IsAsciiDigit key.[0] -> env.Emit [SetMode (int key.[0] - int '0')]
                 | _ -> ()
             )
 
@@ -381,7 +350,7 @@ module View =
             GuiPanels.rightPanel env model
             GuiOverlays.previewBanner model
             GuiOverlays.toast model
-            GuiOverlays.colorLegend (model.SurfaceGeo |> AVal.map (fun g -> g.Count > 0)) legendJson (fun () ->
+            GuiOverlays.colorLegend (model.SurfaceGeo |> AVal.map (fun g -> g.Count > 0)) (model.Legend |> AVal.map GuiOverlays.legendJson) (fun () ->
                 if (AVal.force model.Legend).Editable then
                     env.Emit [SetLegendEditor (not (AVal.force model.LegendEditorOpen))])
             GuiOverlays.legendEditor env model

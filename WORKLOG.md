@@ -1,8 +1,8 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-18 (user change F1 after the run, see the section "User changes after the build" at the end of this file; before that the audit of 2026-12-17, section "Audit")
-- User changes beyond the original spec: F1 (surfaces are coloured per pixel)
+- Updated: 2026-12-18 (user changes F1 and F2 after the run, see the section "User changes after the build" at the end of this file; before that the audit of 2026-12-17, section "Audit")
+- User changes beyond the original spec: F1 (surfaces are coloured per pixel), F2 (code compaction, no change of behaviour)
 - Run status: FINISHED
 - Prompt: P9
 - Task: none; all prompts P0 to P9 are done
@@ -1049,3 +1049,14 @@ Everything in this section was asked for by the user after the autonomous run an
 1. A finer grid as a setting of the scene (the scene file already carries `texel.room` and `texel.furniture`; there is no control for them). Clean, because light and paint get finer together; the cost is the table above, about 4 times the data per step, and the paint of the scene has to be resampled when the setting changes.
 2. A paint mask finer than the simulation grid, sampled at the texel centres for the analysis. Cheap in data, but the picture would then show painted area that no target texel stands for.
 
+
+### F2 Code compaction (2026-12-18)
+
+Requested: eliminate redundancy, raise abstraction, shorten code, minimise comments. No change of behaviour intended.
+
+- F# sources without generated files: 9719 → 8917 lines. Library and server 4496 → 4200, client 5223 → 4717.
+- Main merges: JSON writers and readers on shared helpers; `Fields.compute` and `Fields.redim` on one step; one update helper for lights, boxes and zones in `Edit.fs`; shared row helpers in `GuiPanels.fs`, `Primitives.labelRow`; the surface shader on helper functions, the frustum clip of `Lines` as a loop; `Segment` as the type of a 3D line; arrival messages, undo/redo and delays in the reducer and its helpers.
+- Removed, used nowhere else: `Sim.zeroColumns`, `Edit.rotatedBox`, `QueryHandlers.explained`. `OrbitController.update` lost its unused `env` parameter. Shader cache regenerated (two shaders changed).
+- Checks on the final tree: build 0 errors, no FS warning; self-test `passed=19 failed=1` (T13, O1), every T line equal to the run of F1 except the timings of T17; preset dumps byte-identical; endpoint checks and `--check-explain` pass; smoke 28 of 29 (`office-optimize`, O1) with the result texts of the F1 run; shader cache 5 shipped, 0 compiled at run time.
+- Screenshots of the 29 smoke cases against those of F1, above the status bar: 13 identical; the others differ in 1 to 75 pixels by one level of 255, and in three by the origin cube of the coordinate cross lying above or below the axis lines. Two runs of the same build differ in the same way (the order within one pass is arbitrary), so this is noise of the renderer; a few single pixels differ by one level in every run, from reordered shader arithmetic.
+- Not verified: touch input of the camera, and everything listed as not verified under F1.

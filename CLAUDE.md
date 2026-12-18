@@ -100,7 +100,7 @@ Buggy in this Aardvark/Aardworx WebGL build — it silently breaks the depth pip
 
 ### 3D marks (`LineShader.fs`)
 
-- `Lines.render` — alpha-blended, pixel-constant-width segments `(p0, p1, colour, widthPx)[]` in render space.
+- `Lines.render` — alpha-blended, pixel-constant-width segments in render space: `Segment[]`, a `Segment` (Model.fs) being `(p0, p1, colour, widthPx)`.
 - `LineGlyphs` — CPU builders into a segment list: `duplex`, ring, box outline.
 
 ## Picking
@@ -202,7 +202,7 @@ CameraModel.fs / .g.fs OrbitState [<ModelType>]
 OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark library one)
 Model.fs / .g.fs       Model
 LineShader.fs          RenderPass, flat colour, Marker (packed vertex colours), Texels (surfaces: per-pixel legend from the texel data texture), pixel-constant 3D lines, LineGlyphs
-Primitives.fs          widgets: tbButton, sliders, textInput, dropdown, menu; showWhen, observedRender
+Primitives.fs          widgets: tbButton, labelRow, sliders, textInput, dropdown, menu; showWhen, observedRender
 Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, Suggestions, Scenarios, overlays, properties (called by the reducer)
 Messages.fs            Message DU
 UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, Latest (joint map, preview columns, reference), optimizer request, Log, Files, Script, Bench

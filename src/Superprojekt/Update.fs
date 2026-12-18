@@ -8,6 +8,8 @@ open Lightsim
 
 module Update =
 
+    let private same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
+
     let private rad (deg : float) = deg * Constant.RadiansPerDegree
 
     // Elevation 5° to 89°, distance 1 m to 3 room diagonals.
@@ -16,13 +18,10 @@ module Update =
         OrbitState.pose (Derive.v3d c.F) (rad c.Az) (rad c.El) c.Dist
             (V2d(1.0, 3.0 * V3.length s.Room.Size)) (V2d(rad 5.0, rad 89.0)) cam
 
-    let private camera (env : Env<Message>) (msg : OrbitMessage) (model : Model) =
-        let cam = OrbitController.update (Env.map CameraMessage env) model.Camera msg
-        if obj.ReferenceEquals(cam, model.Camera) then model else { model with Camera = cam }
+    let private camera (msg : OrbitMessage) (model : Model) =
+        let cam = OrbitController.update model.Camera msg
+        if same cam model.Camera then model else { model with Camera = cam }
 
-    let private same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
-
-    // A scene from outside (preset, file): selection, region and camera start afresh.
     let private openScene (env : Env<Message>) (s : SceneState) (model : Model) =
         Columns.requestAll env s
         { model with
@@ -48,13 +47,12 @@ module Update =
             let history = if model.Sim.IsSome then History.push model.Scene model.History else model.History
             { openScene env s model with History = history }
 
-    // View settings: not an undo step.
     let private viewEdit (env : Env<Message>) (f : SceneState -> Result<SceneState, string>) (model : Model) =
         match f model.Scene with
         | Result.Ok s -> if same s model.Scene then model else { model with Scene = s }
         | Result.Error e -> showToast env e model
 
-    // The parts of a scene that edits change; its view settings are not among them.
+    // Everything of a scene that an edit changes.
     let private sameContent (a : SceneState) (b : SceneState) =
         same a.Lights b.Lights && same a.Boxes b.Boxes && same a.Room b.Room
         && same a.Zones b.Zones && same a.RoomPaint b.RoomPaint
@@ -84,7 +82,6 @@ module Update =
         | PaintDisc (slot, hit, zone) -> fun s -> Edit.paintDisc slot hit s.View.BrushRadius zone s
         | FillFace (slot, zone) -> Edit.fillFace slot zone
 
-    // Closes an uncommitted live edit as one undo step.
     let private commitPending (model : Model) =
         match model.Pending with
         | None -> model
@@ -94,7 +91,6 @@ module Update =
                && same before.RoomPaint s.RoomPaint && same before.Zones s.Zones then { model with Pending = None }
             else { model with Pending = None; History = History.push before model.History }
 
-    // One undo step. A placed object becomes the selection.
     let private tryCommit (op : EditOp) (model : Model) : Result<Model, string> =
         let model = commitPending model
         apply model op model.Scene |> Result.map (fun s ->
@@ -102,9 +98,9 @@ module Update =
             else
                 let model = { model with Scene = s; History = History.push model.Scene model.History }
                 match op with
-                | AddLight _ -> { model with Selection = LightSel s.Lights.[s.Lights.Length - 1].Id }
-                | AddBox _ -> { model with Selection = BoxSel s.Boxes.[s.Boxes.Length - 1].Id }
-                | AddZone _ -> { model with ActiveZone = Some s.Zones.[s.Zones.Length - 1].Id }
+                | AddLight _ -> { model with Selection = LightSel (Array.last s.Lights).Id }
+                | AddBox _ -> { model with Selection = BoxSel (Array.last s.Boxes).Id }
+                | AddZone _ -> { model with ActiveZone = Some (Array.last s.Zones).Id }
                 | _ -> model)
 
     let private commit (env : Env<Message>) (op : EditOp) (model : Model) =
@@ -118,24 +114,15 @@ module Update =
         | Result.Ok s -> { model with Scene = s; Pending = (if model.Pending.IsNone then Some model.Scene else model.Pending) }
         | Result.Error e -> showToast env e model
 
-    let private restore (env : Env<Message>) (model : Model) (step : (SceneState * History) option) =
-        match step with
-        | Some (s, h) ->
-            Columns.requestAll env s
-            { model with Scene = s; History = h; Ghost = NoGhost }
-        | None -> model
-
     let private dropPreview (model : Model) =
         if model.Preview.IsNone then model
         else
             previewColumns.Cancel ()
             { model with Preview = None }
 
-    // The columns of the scene as it is: nothing asked for, nothing on its way.
     let private settled (model : Model) = model.Sim.IsSome && model.SimGeoKey = model.GeoKey && Columns.idle ()
 
-    // The columns of an answer on the layout of their scene. The layout the
-    // model holds is kept for the same geometry, so that the surfaces stay.
+    // The layout the model holds is kept for the same geometry, so that the surfaces stay.
     let private clientSim (model : Model) (scene : SceneState) (answer : Result<int * (string * Columns)[], string>) =
         answer |> Result.bind (fun (n, cols) ->
             let layout =
@@ -171,7 +158,7 @@ module Update =
                     Ghost = NoGhost
                     HoverTarget = NoHover }
 
-    let private suggestionAt (model : Model) (list : int) (row : int) : Suggestion option =
+    let private suggestionAt (model : Model) (list : int, row : int) : Suggestion option =
         let rows = if list = 1 then defaultArg model.SuggestList1 [||] else model.SuggestList2
         if row >= 0 && row < rows.Length then Some rows.[row] else None
 
@@ -186,8 +173,7 @@ module Update =
         | RemoveBox, _, _, Some b -> BoxGhost (b.X0, b.Y0, b.Size, true)
         | _ -> NoGhost
 
-    // Change of E on the region when a light goes: minus its contribution,
-    // which the columns give without a simulation.
+    // Change of E on the region when the light goes: minus its contribution.
     let private removalGain (model : Model) (lightId : string) : float option =
         Derive.sceneData model |> Option.bind (fun d ->
             d.Lights |> Array.tryFindIndex (fun x -> x.Id = lightId) |> Option.map (fun j ->
@@ -195,68 +181,58 @@ module Update =
                 let adir, aind, _ = Region.lightMeans d.Layout [| d.Cols.[j] |] texels
                 -(d.Lights.[j].D * (adir.[0] + aind.[0]))))
 
-    // A preview is looked at, then applied or cancelled; the scene under it does not change.
-    let private changesScene (msg : Message) =
-        match msg with
-        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ | RunOptimize _
-        | Snapshot | RestoreScenario _ | LoadFile _ -> true
-        | _ -> false
+    let private soleOf (boxId : string) (shares : OccluderShare[]) =
+        shares |> Array.tryFind (fun o -> o.Id = boxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0
 
-    let private cameraOf (cam : OrbitState) : Camera =
-        { F = V3.mk cam.center.X cam.center.Y cam.center.Z
-          Az = cam.phi * Constant.DegreesPerRadian
-          El = cam.theta * Constant.DegreesPerRadian
-          Dist = cam.radius }
-
-    // The scene with the camera of the viewport in its view settings, as a
-    // snapshot or a file stores it.
+    // The scene as a snapshot or a file stores it: with the camera of the viewport.
     let private withCamera (model : Model) : SceneState =
-        match Edit.setCamera (cameraOf model.Camera) model.Scene with
-        | Result.Ok s -> s
-        | Result.Error _ -> model.Scene
+        let cam = model.Camera
+        let stored : Camera =
+            { F = V3.mk cam.center.X cam.center.Y cam.center.Z
+              Az = cam.phi * Constant.DegreesPerRadian
+              El = cam.theta * Constant.DegreesPerRadian
+              Dist = cam.radius }
+        Edit.setCamera stored model.Scene |> Result.defaultValue model.Scene
 
     let private clearReference (model : Model) =
         reference.Cancel ()
         { model with ReferenceId = None; ReferenceE = None }
 
-    // The Explain tab reads the occluder shares of any region, the Suggestions
-    // tab list 1, which exists for a probe region only.
+    // The Suggestions tab reads list 1, which exists for a probe region only.
     let private asksExplain (m : Model) = m.RightTab = ExplainTab || (m.RightTab = SuggestionsTab && m.Region.IsSome)
 
     let private nextCounter (scenarios : Scenario[]) =
-        let number (sc : Scenario) =
-            match System.Int32.TryParse (sc.Id.TrimStart 'S') with
-            | true, n -> n
-            | _ -> 0
+        let number (sc : Scenario) = match System.Int32.TryParse (sc.Id.TrimStart 'S') with | true, n -> n | _ -> 0
         1 + (scenarios |> Array.fold (fun m sc -> max m (number sc)) 0)
 
     let private step (env : Env<Message>) (model : Model) (msg : Message) : Model =
         match msg with
-        | _ when model.Preview.IsSome && changesScene msg ->
+        | ExplainArrived _ | JointMapArrived _ | PreviewColumnsArrived _ | OptimizeArrived _ | ReferenceArrived _ -> Requests.landed ()
+        | _ -> ()
+        match msg with
+        // The scene under a preview does not change.
+        | Commit _ | Live _ | OnSelection _ | Undo | Redo | LoadPreset _ | SubmitZone _ | RunOptimize _
+        | Snapshot | RestoreScenario _ | LoadFile _ when model.Preview.IsSome ->
             showToast env "Apply or cancel the preview first." model
         | CameraMessage msg ->
             if msg = OrbitMessage.Rendered then Bench.frameRendered env model.RecomputeMs
-            camera env msg model
+            camera msg model
         | CameraHome ->
             let c = Layout.defaultCamera model.Scene.Room.Size
-            camera env (OrbitMessage.SetTarget(Derive.v3d c.F, c.Dist, rad c.Az, rad c.El)) model
+            camera (OrbitMessage.SetTarget(Derive.v3d c.F, c.Dist, rad c.Az, rad c.El)) model
         | CameraTop ->
-            camera env (OrbitMessage.SetTarget(model.Camera.center, model.Camera.radius, rad -90.0, rad 89.0)) model
+            camera (OrbitMessage.SetTarget(model.Camera.center, model.Camera.radius, rad -90.0, rad 89.0)) model
         | CameraFocus ->
             let s = model.Scene
             let target =
                 match model.Selection with
                 | LightSel id -> Edit.tryLight s id |> Option.map (fun l -> Derive.v3d (Layout.lightPos s l))
-                | BoxSel id ->
-                    Edit.tryBox s id |> Option.map (fun b ->
-                        V3d(b.X0 + b.Size.X * 0.5, b.Y0 + b.Size.Y * 0.5, b.Size.Z * 0.5))
+                | BoxSel id -> Edit.tryBox s id |> Option.map (fun b -> V3d(b.X0 + b.Size.X * 0.5, b.Y0 + b.Size.Y * 0.5, b.Size.Z * 0.5))
                 | NoSelection -> None
             let target = target |> Option.defaultValue (V3d(s.Room.Size.X * 0.5, s.Room.Size.Y * 0.5, 1.0))
-            camera env (OrbitMessage.SetTargetCenter target) model
-        | ShowToast s ->
-            showToast env s model
-        | ClearToast ->
-            if model.Toast.IsNone then model else { model with Toast = None }
+            camera (OrbitMessage.SetTargetCenter target) model
+        | ShowToast s -> showToast env s model
+        | ClearToast -> if model.Toast.IsNone then model else { model with Toast = None }
 
         | Start ->
             let asked = ApiConfig.urlParam "preset" |> Option.defaultValue "office"
@@ -272,16 +248,14 @@ module Update =
             let model = loadPreset env (if known then asked else "office") mode { model with RightTab = tab }
             let model = { model with Region = ApiConfig.urlParam "probe" |> Option.bind Region.named }
             if known then model else showToast env (sprintf "Unknown preset \"%s\": the office is shown." asked) model
-        | LoadPreset name ->
-            loadPreset env name None (commitPending model)
-        | ColumnsArrived (generation, _, scene, result) ->
-            if not (Columns.isCurrent generation) then model
-            else
-                let sim = clientSim model scene result
-                Columns.allLanded (Result.isOk sim)
-                match sim with
-                | Result.Ok sim -> withSim scene sim model
-                | Result.Error e -> showToast env ("The simulation request failed: " + e) { model with Busy = false }
+        | LoadPreset name -> loadPreset env name None (commitPending model)
+        | ColumnsArrived (generation, _, _, _) when not (Columns.isCurrent generation) -> model
+        | ColumnsArrived (_, _, scene, result) ->
+            let sim = clientSim model scene result
+            Columns.allLanded (Result.isOk sim)
+            match sim with
+            | Result.Ok sim -> withSim scene sim model
+            | Result.Error e -> showToast env ("The simulation request failed: " + e) { model with Busy = false }
         | LightColumnsArrived (generation, light, result) ->
             Columns.lightLanded generation light (Result.isOk result)
             match result with
@@ -291,8 +265,7 @@ module Update =
                 match model.Sim, Edit.tryLight model.Scene light.Id with
                 // Still the configuration the scene has; otherwise the light moved on and is asked for again.
                 | Some sim, Some current
-                    when Columns.isCurrent generation && n = sim.Layout.N && cols.Length = 1
-                         && current.Type = light.Type && current.Mount = light.Mount && current.Yaw = light.Yaw ->
+                    when Columns.isCurrent generation && n = sim.Layout.N && cols.Length = 1 && Columns.sameConfig current light ->
                     { model with
                         Sim = Some { sim with Cols = Map.add light.Id (snd cols.[0]) sim.Cols }
                         ColLights = Map.add light.Id light model.ColLights }
@@ -311,39 +284,30 @@ module Update =
             | Result.Error _ -> { model with LegendRev = model.LegendRev + 1 }
         | ResetLegend mode -> viewEdit env (Edit.setLegend mode None) model
         | RejectLegendInput -> { model with LegendRev = model.LegendRev + 1 }
-        | SetLegendEditor on ->
-            if model.LegendEditorOpen = on then model else { model with LegendEditorOpen = on }
+        | SetLegendEditor on -> if model.LegendEditorOpen = on then model else { model with LegendEditorOpen = on }
 
-        | SetHover target ->
-            if model.HoverTarget = target then model else { model with HoverTarget = target }
+        | SetHover target -> if model.HoverTarget = target then model else { model with HoverTarget = target }
 
-        | SetTool tool ->
-            if model.Tool = tool then model else { commitPending model with Tool = tool; Ghost = NoGhost }
+        | SetTool tool -> if model.Tool = tool then model else { commitPending model with Tool = tool; Ghost = NoGhost }
         | SetActiveLightType key ->
             if model.Tool = LightTool && model.ActiveLightType = key then model
             else { commitPending model with ActiveLightType = key; Tool = LightTool; Ghost = NoGhost }
         | SetActiveBoxKind key ->
             if model.Tool = BoxTool && model.ActiveBoxKind = key then model
             else { commitPending model with ActiveBoxKind = key; Tool = BoxTool; Ghost = NoGhost }
-        | SetActiveZone zone ->
-            if model.ActiveZone = zone then model else { model with ActiveZone = zone }
+        | SetActiveZone zone -> if model.ActiveZone = zone then model else { model with ActiveZone = zone }
         | SetZoneForm form ->
             if model.ZoneForm = form then model
             else { model with ZoneForm = form; ZoneFormRev = model.ZoneFormRev + 1 }
         | SubmitZone (name, target) ->
-            match zoneFormOp model.ZoneForm name target with
+            match zoneFormOp model.ZoneForm name target |> Option.map (fun op -> tryCommit op model) with
             | None -> model
-            | Some op ->
-                // A refused input (toast) keeps the form open.
-                match tryCommit op model with
-                | Result.Ok m -> { m with ZoneForm = NoZoneForm }
-                | Result.Error e -> showToast env e model
-        | SetRightTab tab ->
-            if model.RightTab = tab then model else { model with RightTab = tab }
-        | Select selection ->
-            if model.Selection = selection then model else { model with Selection = selection }
-        | SetGhost ghost ->
-            if model.Ghost = ghost then model else { model with Ghost = ghost }
+            | Some (Result.Ok m) -> { m with ZoneForm = NoZoneForm }
+            // A refused input keeps the form open.
+            | Some (Result.Error e) -> showToast env e model
+        | SetRightTab tab -> if model.RightTab = tab then model else { model with RightTab = tab }
+        | Select selection -> if model.Selection = selection then model else { model with Selection = selection }
+        | SetGhost ghost -> if model.Ghost = ghost then model else { model with Ghost = ghost }
 
         | Commit op -> commit env op model
         | Live op -> live env op model
@@ -359,12 +323,13 @@ module Update =
             match selectionOp model.Scene model.Selection action with
             | Some op -> commit env op model
             | None -> model
-        | Undo ->
+        | Undo | Redo ->
             let model = commitPending model
-            restore env model (History.undo model.Scene model.History)
-        | Redo ->
-            let model = commitPending model
-            restore env model (History.redo model.Scene model.History)
+            match (match msg with Undo -> History.undo | _ -> History.redo) model.Scene model.History with
+            | Some (s, h) ->
+                Columns.requestAll env s
+                { model with Scene = s; History = h; Ghost = NoGhost }
+            | None -> model
         | ScriptEnd ->
             Script.processed ()
             model
@@ -374,31 +339,21 @@ module Update =
         | DragRegion region ->
             if model.RegionDrag && model.Region = Some region then model
             else { model with Region = Some region; RegionDrag = true }
-        | SetLinkHover light ->
-            if model.LinkHover = light then model else { model with LinkHover = light }
-        | ExplainArrived (generation, result) ->
-            Requests.landed ()
-            // Inputs that changed while no tab asked started no newer request.
-            if not (Explain.isCurrent generation) || not (asksExplain model) then model
-            else
-                match result with
-                | Result.Ok (shares, list) ->
-                    let model = { model with ExplainOcc = Some shares; SuggestList1 = list }
-                    // A preview without a box that started before the answer gets its prediction now.
-                    match model.Preview with
-                    | Some ({ RemovedBox = Some box } as p) when p.Predicted.IsNone ->
-                        let sole = shares |> Array.tryFind (fun o -> o.Id = box) |> Option.map (fun o -> o.Sole)
-                        { model with Preview = Some { p with Predicted = Some (defaultArg sole 0.0) } }
-                    | _ -> model
-                | Result.Error e ->
-                    showToast env ("The explain request failed: " + e) { model with ExplainOcc = Some [||]; SuggestList1 = Some [||] }
-        | JointMapArrived (generation, boxId, result) ->
-            Requests.landed ()
-            if not (jointMap.IsCurrent generation) then model
-            else
-                match result with
-                | Result.Ok map -> { model with JointMap = Some (boxId, map) }
-                | Result.Error e -> showToast env ("The blocked light of the box could not be computed: " + e) model
+        | SetLinkHover light -> if model.LinkHover = light then model else { model with LinkHover = light }
+        // Inputs that changed while no tab asked started no newer request.
+        | ExplainArrived (generation, _) when not (Explain.isCurrent generation) || not (asksExplain model) -> model
+        | ExplainArrived (_, Result.Ok (shares, list)) ->
+            let model = { model with ExplainOcc = Some shares; SuggestList1 = list }
+            // A preview without a box that started before the answer gets its prediction now.
+            match model.Preview with
+            | Some ({ RemovedBox = Some box } as p) when p.Predicted.IsNone ->
+                { model with Preview = Some { p with Predicted = Some (soleOf box shares) } }
+            | _ -> model
+        | ExplainArrived (_, Result.Error e) ->
+            showToast env ("The explain request failed: " + e) { model with ExplainOcc = Some [||]; SuggestList1 = Some [||] }
+        | JointMapArrived (generation, _, _) when not (jointMap.IsCurrent generation) -> model
+        | JointMapArrived (_, boxId, Result.Ok map) -> { model with JointMap = Some (boxId, map) }
+        | JointMapArrived (_, _, Result.Error e) -> showToast env ("The blocked light of the box could not be computed: " + e) model
 
         | PreviewWithout boxId ->
             let s = model.Scene
@@ -406,19 +361,16 @@ module Update =
             let without =
                 if (Edit.tryBox s boxId).IsNone then Result.Error "No such box."
                 else Result.Ok { s with Boxes = s.Boxes |> Array.filter (fun b -> b.Id <> boxId) }
-            let sole =
-                model.ExplainOcc |> Option.map (fun shares ->
-                    shares |> Array.tryFind (fun o -> o.Id = boxId) |> Option.map (fun o -> o.Sole) |> Option.defaultValue 0.0)
+            let sole = model.ExplainOcc |> Option.map (soleOf boxId)
             startPreview env ("without " + boxId) (Some boxId) directOnly sole (Edit.deleteBox boxId) without model
         | HoverSuggestion target ->
             let ghost =
-                match target with
-                | Some (list, row) when model.Preview.IsNone ->
-                    (match suggestionAt model list row with Some g -> suggestionGhost model.Scene g | None -> NoGhost)
+                match target |> Option.bind (suggestionAt model) with
+                | Some g when model.Preview.IsNone -> suggestionGhost model.Scene g
                 | _ -> NoGhost
             if model.Ghost = ghost then model else { model with Ghost = ghost }
         | PreviewSuggestion (list, row) ->
-            match suggestionAt model list row with
+            match suggestionAt model (list, row) with
             | None -> model
             | Some g ->
                 let predicted, label =
@@ -429,14 +381,13 @@ module Update =
                 let removed = if g.Kind = RemoveBox then g.Box else None
                 startPreview env g.Text removed label predicted (Suggest.apply g) (Suggest.apply g model.Scene) model
         | ApplySuggestion (list, row) ->
-            match suggestionAt model list row with
+            match suggestionAt model (list, row) with
             | None -> model
             | Some { Kind = LowUtil; Light = Some id } ->
                 if model.Selection = LightSel id then model else { model with Selection = LightSel id }
             | Some _ when model.Preview.IsSome -> showToast env "Apply or cancel the preview first." model
             | Some g -> { commit env (Suggested g) model with Ghost = NoGhost }
         | PreviewColumnsArrived (generation, result) ->
-            Requests.landed ()
             match model.Preview with
             | Some p when previewColumns.IsCurrent generation ->
                 match clientSim model p.Scene result with
@@ -449,20 +400,16 @@ module Update =
         | RunOptimize zoneCosts ->
             if model.Optimizing then model
             else
-                let model = commitPending model
                 requestOptimize env model.Scene zoneCosts
-                { model with Optimizing = true }
+                { commitPending model with Optimizing = true }
         | OptimizeArrived (zoneCosts, scene, result) ->
-            Requests.landed ()
             let model = { model with Optimizing = false }
             match result with
             | Result.Error e -> showToast env ("The optimizer request failed: " + e) model
             | Result.Ok _ when not (sameContent scene model.Scene) ->
                 showToast env "The scene changed while the optimizer ran. Its result was dropped." model
             | Result.Ok answer when zoneCosts -> { model with ZoneCosts = answer.ZoneCosts }
-            | Result.Ok answer ->
-                let model = commit env (SetDimmings answer.Levels) model
-                { model with OptResult = Some answer.Result }
+            | Result.Ok answer -> { commit env (SetDimmings answer.Levels) model with OptResult = Some answer.Result }
         | ApplyPreview ->
             match model.Preview with
             | Some ({ Sim = Some sim } as p) ->
@@ -499,32 +446,28 @@ module Update =
                     Columns.requestAll env restored.Scene
                     { restored with Ghost = NoGhost }
             | None -> model
-        | SetReference None ->
-            if model.ReferenceId.IsNone then model else clearReference model
+        | SetReference None -> if model.ReferenceId.IsNone then model else clearReference model
         | SetReference (Some id) ->
             match model.Scenarios |> Array.tryFind (fun sc -> sc.Id = id) with
             | Some sc when model.ReferenceId <> Some id ->
                 requestReference env sc.State
                 { model with ReferenceId = Some id; ReferenceE = None }
             | _ -> model
-        | ReferenceArrived (generation, scene, result) ->
-            Requests.landed ()
-            if not (reference.IsCurrent generation) then model
-            else
-                match clientSim model scene result with
-                | Result.Ok sim ->
-                    let aligned = Sim.aligned sim scene.Lights
-                    let fields = Fields.compute scene sim.Layout aligned (Fields.colStats sim.Layout aligned)
-                    { model with ReferenceE = Some (Display.referenceData sim.Layout fields.E) }
-                | Result.Error e -> showToast env ("The reference could not be simulated: " + e) { model with ReferenceId = None }
+        | ReferenceArrived (generation, _, _) when not (reference.IsCurrent generation) -> model
+        | ReferenceArrived (_, scene, result) ->
+            match clientSim model scene result with
+            | Result.Ok sim ->
+                let aligned = Sim.aligned sim scene.Lights
+                let fields = Fields.compute scene sim.Layout aligned (Fields.colStats sim.Layout aligned)
+                { model with ReferenceE = Some (Display.referenceData sim.Layout fields.E) }
+            | Result.Error e -> showToast env ("The reference could not be simulated: " + e) { model with ReferenceId = None }
         | DeleteScenario id ->
             let rest = model.Scenarios |> Array.filter (fun sc -> sc.Id <> id)
             if rest.Length = model.Scenarios.Length then model
             else
                 let model = { model with Scenarios = rest; ScenarioHighlight = (if model.ScenarioHighlight = Some id then None else model.ScenarioHighlight) }
                 if model.ReferenceId <> Some id then model else clearReference model
-        | HighlightScenario id ->
-            if model.ScenarioHighlight = id then model else { model with ScenarioHighlight = id }
+        | HighlightScenario id -> if model.ScenarioHighlight = id then model else { model with ScenarioHighlight = id }
 
         | OpenSaveDialog ->
             let name = "lightdemo-" + System.DateTime.Now.ToString "yyyyMMdd-HHmm"
@@ -532,8 +475,7 @@ module Update =
         | OpenLoadDialog ->
             Files.list env
             { model with FileDialog = LoadDialog None }
-        | CloseFileDialog ->
-            if model.FileDialog = NoFileDialog then model else { model with FileDialog = NoFileDialog }
+        | CloseFileDialog -> if model.FileDialog = NoFileDialog then model else { model with FileDialog = NoFileDialog }
         | SetSaveName name ->
             match model.FileDialog with
             | SaveDialog _ -> { model with FileDialog = SaveDialog (name.Trim()) }
@@ -551,10 +493,8 @@ module Update =
                 Files.save env name (Json.fileToJson { Current = state; Scenarios = model.Scenarios; Reference = model.ReferenceId })
                 { model with Scene = state }
             | _ -> model
-        | Saved (name, result) ->
-            match result with
-            | Result.Ok () -> showToast env (sprintf "Saved as %s.json." name) { model with FileDialog = NoFileDialog }
-            | Result.Error e -> showToast env ("Saving failed: " + e) model
+        | Saved (name, Result.Ok ()) -> showToast env (sprintf "Saved as %s.json." name) { model with FileDialog = NoFileDialog }
+        | Saved (_, Result.Error e) -> showToast env ("Saving failed: " + e) model
         | LoadFile name ->
             Files.load env name
             { model with FileDialog = NoFileDialog }
@@ -574,8 +514,7 @@ module Update =
                     ReferenceId = marked |> Option.map (fun sc -> sc.Id)
                     ReferenceE = None }
 
-        | SetHelp on ->
-            if model.HelpOpen = on then model else { model with HelpOpen = on }
+        | SetHelp on -> if model.HelpOpen = on then model else { model with HelpOpen = on }
         | RunSelfTest ->
             Files.selfTest env
             { model with SelfTestText = "running" }
@@ -584,10 +523,8 @@ module Update =
         | ExportLog ->
             Files.exportLog env
             model
-        | LogExported result ->
-            match result with
-            | Result.Ok file -> { model with LogFile = file }
-            | Result.Error e -> showToast env ("The log could not be exported: " + e) model
+        | LogExported (Result.Ok file) -> { model with LogFile = file }
+        | LogExported (Result.Error e) -> showToast env ("The log could not be exported: " + e) model
 
         | BenchStep k ->
             match Array.tryHead model.Scene.Lights with
@@ -598,9 +535,6 @@ module Update =
                 if k < Bench.steps then live env (SetDimming (light.Id, Bench.level k light.D)) model
                 else { commitPending model with Bench = Some (Bench.result ()) }
 
-    let private explainInputsSame (a : Model) (b : Model) = sameContent a.Scene b.Scene && same a.Region b.Region
-
-    // List 1 belongs to a region at rest in a committed scene.
     let private wantsList (m : Model) = m.Region.IsSome && not m.RegionDrag && m.Pending.IsNone
 
     let private reduce (env : Env<Message>) (model : Model) (msg : Message) =
@@ -616,12 +550,10 @@ module Update =
             let s = m.Scene
             let objectsChanged = not (same s.Lights model.Scene.Lights && same s.Boxes model.Scene.Boxes)
             let m =
-                if not objectsChanged then m
-                else
-                    match m.Selection with
-                    | LightSel id when (Edit.tryLight s id).IsNone -> { m with Selection = NoSelection }
-                    | BoxSel id when (Edit.tryBox s id).IsNone -> { m with Selection = NoSelection }
-                    | _ -> m
+                match m.Selection with
+                | LightSel id when objectsChanged && (Edit.tryLight s id).IsNone -> { m with Selection = NoSelection }
+                | BoxSel id when objectsChanged && (Edit.tryBox s id).IsNone -> { m with Selection = NoSelection }
+                | _ -> m
             let m =
                 if same s.Zones model.Scene.Zones then m
                 else
@@ -637,11 +569,10 @@ module Update =
                     let busy = Columns.sync env s m.ColLights
                     if busy = m.Busy then m else { m with Busy = busy }
                 else m
-            // Occluder shares and list 1: asked for again whenever what they depend
-            // on changed while a tab reads them, and once more with the list
-            // when a drag or a live edit has ended.
+            // Occluder shares and list 1: asked for again whenever their inputs changed while a tab
+            // reads them, and once more with the list when a drag or a live edit has ended.
             let m =
-                let inputsChanged = not (explainInputsSame model m)
+                let inputsChanged = not (sameContent model.Scene s && same model.Region m.Region)
                 // The target of texels without a zone, which list 1 depends on.
                 let levelChanged = s.View.ReferenceLevel <> model.Scene.View.ReferenceLevel
                 if asksExplain m && (inputsChanged || not (asksExplain model) || (wantsList m && (levelChanged || not (wantsList model)))) then
@@ -666,7 +597,6 @@ module Update =
                     let keepLine = match msg with OptimizeArrived _ -> true | _ -> false
                     if m.ZoneCosts.IsNone && (keepLine || m.OptResult.IsNone) then m
                     else { m with ZoneCosts = None; OptResult = (if keepLine then m.OptResult else None) }
-            // View settings changed under a preview: its scene follows.
             let m =
                 match m.Preview with
                 | Some p when not (same p.Scene.View s.View) -> { m with Preview = Some { p with Scene = { p.Scene with View = s.View } } }
@@ -674,8 +604,7 @@ module Update =
             if same m model then model
             else
                 let m = Derive.refresh model m
-                // A region that lost all its texels (its box moved or is gone) is dropped:
-                // the tab then explains the deficit region instead of an empty one.
+                // A region that lost all its texels (its box moved or is gone): the tab explains the deficit region instead.
                 let m =
                     match m.Region, m.Derived with
                     | Some _, Some d when d.RegionTexels.Length = 0 && m.Preview.IsNone && m.SimGeoKey = m.GeoKey ->

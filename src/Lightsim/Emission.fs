@@ -51,11 +51,7 @@ module Emission =
         | KwhYear -> watt * HOURS_PER_YEAR / 1000.0
         | EurYear -> watt * HOURS_PER_YEAR / 1000.0 * PRICE_PER_KWH
 
-    let unitLabel (unit : PowerUnit) =
-        match unit with
-        | Watt -> "W"
-        | KwhYear -> "kWh/a"
-        | EurYear -> "EUR/a"
+    let unitLabel (unit : PowerUnit) = match unit with Watt -> "W" | KwhYear -> "kWh/a" | EurYear -> "EUR/a"
 
 module Fmt =
 

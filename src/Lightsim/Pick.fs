@@ -3,11 +3,7 @@ namespace Lightsim
 [<Struct>]
 type Ray = { O : V3; D : V3 }
 
-type PickKind =
-    | PickNone
-    | PickLight
-    | PickBoxFace
-    | PickRoomFace
+type PickKind = PickNone | PickLight | PickBoxFace | PickRoomFace
 
 type PickResult =
     { Kind : PickKind
@@ -68,17 +64,12 @@ module Pick =
                         best <- Some { none with Kind = PickLight; ObjId = x.Id; Point = hit }
         best
 
-    // Nearest free, unblocked mounting point around the ceiling hit of the ray.
     let snapMount (s : SceneState) (moving : string option) (r : Ray) : int option =
-        match planeZ r s.Room.Size.Z with
-        | Some hit -> Edit.snapLight s moving hit.X hit.Y
-        | None -> None
+        planeZ r s.Room.Size.Z |> Option.bind (fun hit -> Edit.snapLight s moving hit.X hit.Y)
 
-    // Snapped and clamped minimum corner of a box dragged over the floor.
+    // The minimum corner of a box dragged over the floor.
     let boxCandidate (s : SceneState) (size : V3) (offsetX : float) (offsetY : float) (r : Ray) : (struct (float * float)) option =
-        match planeZ r 0.0 with
-        | Some hit -> Some (Edit.snapBox s size (hit.X - offsetX) (hit.Y - offsetY))
-        | None -> None
+        planeZ r 0.0 |> Option.map (fun hit -> Edit.snapBox s size (hit.X - offsetX) (hit.Y - offsetY))
 
     let private pickFace (l : Layout) (r : Ray) : PickResult option =
         let mutable bestT = infinity

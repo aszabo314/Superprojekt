@@ -27,61 +27,43 @@ module GuiOverlays =
 
     let scaleBar (model : AdaptiveModel) (viewportSize : aval<V2i>) (fovYDeg : float) =
         let targetPx = 100.0
-        let barInfo =
-            AVal.custom (fun t ->
-                let radius = model.Camera.radius.GetValue t
-                let vp = viewportSize.GetValue t
-                let h = max 1 vp.Y
-                let metersPerPixel = 2.0 * tan (fovYDeg * 0.5 * Constant.RadiansPerDegree) * radius / float h
+        let bar =
+            (model.Camera.radius, viewportSize) ||> AVal.map2 (fun radius vp ->
+                let metersPerPixel = 2.0 * tan (fovYDeg * 0.5 * Constant.RadiansPerDegree) * radius / float (max 1 vp.Y)
                 let nice = niceRoundDistance (targetPx * metersPerPixel)
                 let px = nice / metersPerPixel
-                let px = if System.Double.IsNaN px || System.Double.IsInfinity px then targetPx else max 10.0 (min (max 400.0 (2.0 * targetPx)) px)
-                px, formatMeters nice)
-        let barPx = barInfo |> AVal.map fst
-        let barLabel = barInfo |> AVal.map snd
+                (if System.Double.IsFinite px then max 10.0 (min 400.0 px) else targetPx), formatMeters nice)
         div {
             Class "scale-bar"
             div {
                 Class "sb-bar"
-                barPx |> AVal.map (fun px -> Some (Style [Width (sprintf "%.0fpx" px)]))
+                bar |> AVal.map (fun (px, _) -> Some (Style [Width (sprintf "%.0fpx" px)]))
                 span { Class "sb-cap sb-cap-l" }
                 span { Class "sb-line" }
                 span { Class "sb-cap sb-cap-r" }
             }
-            div { Class "sb-label"; barLabel }
+            div { Class "sb-label"; bar |> AVal.map snd }
         }
 
     let legendJson (l : LegendInfo) : string =
         Json.toText (fun w ->
+            let objects (name : string) (items : 'T[]) (write : 'T -> unit) =
+                w.WriteStartArray name
+                for x in items do
+                    w.WriteStartObject()
+                    write x
+                    w.WriteEndObject()
+                w.WriteEndArray()
             w.WriteStartObject()
             w.WriteString("title", l.Title)
             w.WriteString("unit", l.Unit)
             w.WriteBoolean("editable", l.Editable)
-            w.WriteStartArray "stops"
-            for (o, c) in l.Stops do
-                w.WriteStartObject()
-                w.WriteNumber("o", o)
-                w.WriteString("c", c)
-                w.WriteEndObject()
-            w.WriteEndArray()
-            w.WriteStartArray "ticks"
-            for (p, label) in l.Ticks do
-                w.WriteStartObject()
-                w.WriteNumber("p", p)
-                w.WriteString("l", label)
-                w.WriteEndObject()
-            w.WriteEndArray()
-            w.WriteStartArray "classes"
-            for (label, c) in l.Classes do
-                w.WriteStartObject()
-                w.WriteString("l", label)
-                w.WriteString("c", c)
-                w.WriteEndObject()
-            w.WriteEndArray()
+            objects "stops" l.Stops (fun (o, c) -> w.WriteNumber("o", o); w.WriteString("c", c))
+            objects "ticks" l.Ticks (fun (p, label) -> w.WriteNumber("p", p); w.WriteString("l", label))
+            objects "classes" l.Classes (fun (label, c) -> w.WriteString("l", label); w.WriteString("c", c))
             w.WriteEndObject())
 
-    // Legend of the display mode. `json` = { title, unit, editable, stops: [{o,c}],
-    // ticks: [{p,l}], classes: [{l,c}] }; a banded bar passes two equal stops per band.
+    // `json` is legendJson; a banded bar passes two equal stops per band.
     let colorLegend (visible : aval<bool>) (json : aval<string>) (onClick : unit -> unit) =
         div {
             Class "color-legend"
@@ -147,8 +129,7 @@ module GuiOverlays =
 
     let legendEditor (env : Env<Message>) (model : AdaptiveModel) =
         let legend = model.ViewSettings |> AVal.map (fun v -> Display.legendOfView v v.Mode)
-        let field (f : Legend -> 'a) (fallback : 'a) =
-            legend |> AVal.map (fun l -> match l with Some l -> f l | None -> fallback)
+        let field (f : Legend -> 'a) (fallback : 'a) = legend |> AVal.map (function Some l -> f l | None -> fallback)
         let change (f : Legend -> Legend) =
             let v = AVal.force model.ViewSettings
             match Display.legendOfView v v.Mode with
@@ -176,21 +157,15 @@ module GuiOverlays =
                 | None -> "")
         let isContinuous = field (fun l -> l.Kind = Continuous) true
         let isBanded = isContinuous |> AVal.map not
-        let visible = (model.LegendEditorOpen, legend) ||> AVal.map2 (fun o l -> o && l.IsSome)
-        let title = model.Legend |> AVal.map (fun l -> "Legend · " + l.Title)
-        let minText = shown (fun l -> [| l.Min |])
-        let maxText = shown (fun l -> [| l.Max |])
-        let isLog = field (fun l -> l.Log) false
-        let breakText = shown (fun l -> l.Breakpoints)
         let colormaps =
             [ for (name, _) in Catalog.colormaps ->
                 name, field (fun l -> l.Colormap = name) false, (fun () -> change (fun l -> { l with Colormap = name })) ]
         div {
             Class "legend-editor"
-            Primitives.showWhen visible
+            Primitives.showWhen ((model.LegendEditorOpen, legend) ||> AVal.map2 (fun o l -> o && l.IsSome))
             div {
                 Class "le-head"
-                span { title }
+                span { model.Legend |> AVal.map (fun l -> "Legend · " + l.Title) }
                 button { Class "le-close"; Dom.OnClick(fun _ -> env.Emit [SetLegendEditor false]); "×" }
             }
             div {
@@ -203,13 +178,13 @@ module GuiOverlays =
             }
             div {
                 Primitives.showWhen isContinuous
-                Primitives.textField "Min" minText model.LegendRev (number (fun x l -> { l with Min = x }))
-                Primitives.textField "Max" maxText model.LegendRev (number (fun x l -> { l with Max = x }))
-                Primitives.compactToggle "Logarithmic" isLog (fun () -> change (fun l -> { l with Log = not l.Log }))
+                Primitives.textField "Min" (shown (fun l -> [| l.Min |])) model.LegendRev (number (fun x l -> { l with Min = x }))
+                Primitives.textField "Max" (shown (fun l -> [| l.Max |])) model.LegendRev (number (fun x l -> { l with Max = x }))
+                Primitives.compactToggle "Logarithmic" (field (fun l -> l.Log) false) (fun () -> change (fun l -> { l with Log = not l.Log }))
             }
             div {
                 Primitives.showWhen isBanded
-                Primitives.textField "Breakpoints" breakText model.LegendRev breakpoints
+                Primitives.textField "Breakpoints" (shown (fun l -> l.Breakpoints)) model.LegendRev breakpoints
             }
             div {
                 Class "le-row"
@@ -224,11 +199,7 @@ module GuiOverlays =
 
     // The position follows the pointer in the DOM; the model only knows what is hovered.
     let hoverReadout (model : AdaptiveModel) =
-        let title = model.Hover |> AVal.map (fun h -> match h with Some h -> h.Title | None -> "")
-        let lines =
-            model.Hover
-            |> AVal.map (fun h -> match h with Some h -> IndexList.ofArray h.Lines | None -> IndexList.empty)
-            |> AList.ofAVal
+        let lines = model.Hover |> AVal.map (function Some h -> IndexList.ofArray h.Lines | None -> IndexList.empty) |> AList.ofAVal
         div {
             Class "hover-readout"
             Primitives.showWhen (model.Hover |> AVal.map Option.isSome)
@@ -244,13 +215,8 @@ module GuiOverlays =
                 "}, true);"
                 "})();"
             ]
-            div { Class "hr-title"; title }
-            lines |> AList.map (fun (k, v) ->
-                div {
-                    Class "hr-line"
-                    span { Class "hr-key"; k }
-                    span { v }
-                })
+            div { Class "hr-title"; model.Hover |> AVal.map (function Some h -> h.Title | None -> "") }
+            lines |> AList.map (fun (k, v) -> div { Class "hr-line"; span { Class "hr-key"; k }; span { v } })
         }
 
     let previewBanner (model : AdaptiveModel) =
@@ -266,18 +232,12 @@ module GuiOverlays =
 
     let fileDialog (env : Env<Message>) (model : AdaptiveModel) =
         let dialog = model.FileDialog
-        let saving = dialog |> AVal.map (function SaveDialog _ -> true | _ -> false)
-        let loading = dialog |> AVal.map (function LoadDialog _ -> true | _ -> false)
+        let cancel () = Primitives.tbButton "" "" Primitives.always "Cancel" (fun () -> env.Emit [CloseFileDialog])
         let files =
             dialog
             |> AVal.map (function LoadDialog (Some f) -> IndexList.ofArray f | _ -> IndexList.empty)
             |> AList.ofAVal
-            |> AList.map (fun name ->
-                button {
-                    Class "tb-btn dlg-file"
-                    Dom.OnClick(fun _ -> env.Emit [LoadFile name])
-                    name
-                })
+            |> AList.map (fun name -> button { Class "tb-btn dlg-file"; Dom.OnClick(fun _ -> env.Emit [LoadFile name]); name })
         let listNote =
             dialog |> AVal.map (function
                 | LoadDialog None -> "loading"
@@ -288,7 +248,7 @@ module GuiOverlays =
             Class "dlg"
             Primitives.showWhen (dialog |> AVal.map (fun d -> d <> NoFileDialog))
             div {
-                Primitives.showWhen saving
+                Primitives.showWhen (dialog |> AVal.map (function SaveDialog _ -> true | _ -> false))
                 div { Class "rp-head"; "Save" }
                 Primitives.textField "Name" (dialog |> AVal.map (function SaveDialog n -> n | _ -> "")) model.LegendRev (fun text ->
                     env.Emit [SetSaveName text])
@@ -296,19 +256,16 @@ module GuiOverlays =
                 div {
                     Class "rp-buttons"
                     Primitives.tbButton "btn-save-ok" "" Primitives.always "Save" (fun () -> env.Emit [SaveFile])
-                    Primitives.tbButton "" "" Primitives.always "Cancel" (fun () -> env.Emit [CloseFileDialog])
+                    cancel ()
                 }
             }
             div {
-                Primitives.showWhen loading
+                Primitives.showWhen (dialog |> AVal.map (function LoadDialog _ -> true | _ -> false))
                 div { Class "rp-head"; "Load" }
                 div { Class "rp-hint"; Primitives.showWhen (listNote |> AVal.map (fun t -> t <> "")); listNote }
                 div { Attribute("id", "file-list"); Class "dlg-files"; files }
                 div { Class "rp-hint"; "Loading replaces the scene and the scenarios and clears the undo history." }
-                div {
-                    Class "rp-buttons"
-                    Primitives.tbButton "" "" Primitives.always "Cancel" (fun () -> env.Emit [CloseFileDialog])
-                }
+                div { Class "rp-buttons"; cancel () }
             }
         }
 
@@ -372,11 +329,7 @@ module GuiOverlays =
 
     let statusBar (model : AdaptiveModel) =
         let item (label : string) (id : string) (value : aval<string>) =
-            span {
-                Class "st-item"
-                span { Class "st-key"; label }
-                span { Class "st-val"; Attribute("id", id); value }
-            }
+            span { Class "st-item"; span { Class "st-key"; label }; span { Class "st-val"; Attribute("id", id); value } }
         let vm (f : StatusVM -> string) = model.StatusVM |> AVal.map f
         let recompute = model.RecomputeMs |> AVal.map (fun ms -> if ms > 0.0 then sprintf "%.0f ms" ms else "")
         let busy = model.Busy |> AVal.map (fun b -> if b then "computing" else "")
@@ -393,28 +346,21 @@ module GuiOverlays =
 
     // Read by the smoke test.
     let bench (model : AdaptiveModel) =
-        let frame = model.Bench |> AVal.map (fun b -> match b with Some (f, _) -> f | None -> "")
         div {
             Class "hidden"
             Attribute("id", "bench")
-            model.Bench |> AVal.map (fun b -> b |> Option.map (fun (_, c) -> Attribute("data-compute", c)))
-            frame
+            model.Bench |> AVal.map (Option.map (fun (_, c) -> Attribute("data-compute", c)))
+            model.Bench |> AVal.map (function Some (f, _) -> f | None -> "")
         }
 
     let orientationIndicator (model : AdaptiveModel) =
         let axisJson =
             model.Camera.view |> AVal.map (fun cv ->
                 let vt = CameraView.viewTrafo cv
-                let tr (v : V3d) = vt.Forward.TransformDir v
-                let x = tr V3d.IOO
-                let y = tr V3d.OIO
-                let z = tr V3d.OOI
-                let fmt (v : V3d) (name : string) (color : string) =
+                let axis (dir : V3d) (name : string) (color : string) =
+                    let v = vt.Forward.TransformDir dir
                     sprintf "{\"x\":%f,\"y\":%f,\"z\":%f,\"n\":\"%s\",\"c\":\"%s\"}" v.X v.Y v.Z name color
-                sprintf "[%s,%s,%s]"
-                    (fmt x "X" "#dc2626")
-                    (fmt y "Y" "#16a34a")
-                    (fmt z "Z" "#2563eb"))
+                sprintf "[%s,%s,%s]" (axis V3d.IOO "X" "#dc2626") (axis V3d.OIO "Y" "#16a34a") (axis V3d.OOI "Z" "#2563eb"))
         div {
             Class "orient-indicator"
             axisJson |> AVal.map (fun json -> Some (Attribute("data-axes", json)))

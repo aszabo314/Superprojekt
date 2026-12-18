@@ -96,6 +96,13 @@ module Panels =
 
     let private money (x : float) = sprintf "%.0f EUR" x
 
+    let private lightPower (s : SceneState) (x : Light) = Fmt.power s.View.Unit (Emission.power (Catalog.lightType x.Type) x.D)
+
+    // The first TOP_N rows and one row that sums up the others.
+    let private withOther (other : int -> 'T[] -> 'T) (rows : 'T[]) : 'T[] =
+        if rows.Length <= TOP_N then rows
+        else Array.append (Array.truncate TOP_N rows) [| other (rows.Length - TOP_N) (Array.skip TOP_N rows) |]
+
     let status (s : SceneState) (f : Fields) : StatusVM =
         { Power = Fmt.power s.View.Unit f.PTotal
           Fulfilment = Fmt.pct f.Fulfilment
@@ -126,11 +133,9 @@ module Panels =
                    yield "Cost density", sprintf "%s/m²" (Fmt.power s.View.Unit f.C.[i]) |] }
 
     let hoverLight (s : SceneState) (id : string) : HoverVM option =
-        s.Lights |> Array.tryFind (fun x -> x.Id = id) |> Option.map (fun x ->
+        Edit.tryLight s id |> Option.map (fun x ->
             { Title = sprintf "%s · %s" x.Id x.Type
-              Lines =
-                [| "Dimming", sprintf "%.0f %%%s" (x.D * 100.0) (if x.Locked then " (locked)" else "")
-                   "Power", Fmt.power s.View.Unit (Emission.power (Catalog.lightType x.Type) x.D) |] })
+              Lines = [| "Dimming", Fmt.pct x.D + (if x.Locked then " (locked)" else ""); "Power", lightPower s x |] })
 
     // `f` must be aligned with s.Lights; without it the derived rows stay empty.
     let lightProps (s : SceneState) (f : Fields option) (id : string) : LightPropsVM option =
@@ -147,11 +152,10 @@ module Panels =
             { Id = x.Id; Type = x.Type
               Mount = sprintf "%d (%.2f, %.2f)" x.Mount mx my
               Yaw = x.Yaw; D = x.D; Locked = x.Locked
-              Power = Fmt.power s.View.Unit (Emission.power (Catalog.lightType x.Type) x.D)
-              Utilisation = util; Removal = removal })
+              Power = lightPower s x; Utilisation = util; Removal = removal })
 
     let boxProps (s : SceneState) (id : string) : BoxPropsVM option =
-        s.Boxes |> Array.tryFind (fun b -> b.Id = id) |> Option.map (fun b ->
+        Edit.tryBox s id |> Option.map (fun b ->
             { Id = b.Id; Kind = b.Kind
               Position = sprintf "%.2f, %.2f" b.X0 b.Y0
               Size = sprintf "%.2f × %.2f × %.2f m" b.Size.X b.Size.Y b.Size.Z
@@ -182,49 +186,37 @@ module Panels =
         if rs.Texels.Length = 0 then { emptyExplain with FromProbe = fromProbe }
         else
             let adirR, aindR, blkR = Region.lightMeans l cols rs.Texels
-            let n = s.Lights.Length
             let potential j = adirR.[j] + aindR.[j] + blkR.[j]
-            let order = [| 0 .. n - 1 |] |> Array.sortBy (fun j -> -(potential j), j)
+            let order = [| 0 .. s.Lights.Length - 1 |] |> Array.sortBy (fun j -> -(potential j), j)
             let top = Array.truncate TOP_N order
-            let rest = Array.skip top.Length order
-            let lightRow (j : int) : ExplainLightRow =
-                let x = s.Lights.[j]
-                { LightId = x.Id; Label = x.Id; TypeKey = x.Type; Dim = sprintf "%.0f %%" (x.D * 100.0)
-                  Direct = x.D * adirR.[j]; Indirect = x.D * aindR.[j]; Blocked = x.D * blkR.[j]
-                  Headroom = (1.0 - x.D) * (adirR.[j] + aindR.[j])
-                  Distance = sprintf "%.1f m" (Layout.mountDist s.Mount x.Mount rs.Centroid.X rs.Centroid.Y) }
-            let rows = top |> Array.map lightRow
             let rows =
-                if rest.Length = 0 then rows
-                else
-                    let r = rest |> Array.map lightRow
-                    Array.append rows
-                        [| { LightId = ""; Label = sprintf "other (%d)" rest.Length; TypeKey = ""; Dim = ""
-                             Direct = r |> Array.sumBy (fun x -> x.Direct); Indirect = r |> Array.sumBy (fun x -> x.Indirect)
-                             Blocked = r |> Array.sumBy (fun x -> x.Blocked); Headroom = r |> Array.sumBy (fun x -> x.Headroom)
-                             Distance = "" } |]
+                order
+                |> Array.map (fun j ->
+                    let x = s.Lights.[j]
+                    { LightId = x.Id; Label = x.Id; TypeKey = x.Type; Dim = Fmt.pct x.D
+                      Direct = x.D * adirR.[j]; Indirect = x.D * aindR.[j]; Blocked = x.D * blkR.[j]
+                      Headroom = (1.0 - x.D) * (adirR.[j] + aindR.[j])
+                      Distance = sprintf "%.1f m" (Layout.mountDist s.Mount x.Mount rs.Centroid.X rs.Centroid.Y) })
+                |> withOther (fun n r ->
+                    { LightId = ""; Label = sprintf "other (%d)" n; TypeKey = ""; Dim = ""
+                      Direct = r |> Array.sumBy (fun x -> x.Direct); Indirect = r |> Array.sumBy (fun x -> x.Indirect)
+                      Blocked = r |> Array.sumBy (fun x -> x.Blocked); Headroom = r |> Array.sumBy (fun x -> x.Headroom)
+                      Distance = "" })
             let barMax = rows |> Array.fold (fun m r -> max m (r.Direct + r.Indirect + r.Blocked + r.Headroom)) 1e-9
             let occRows, tints =
                 match occluders with
                 | None -> None, [||]
                 | Some shares ->
                     let sorted = shares |> Array.filter (fun o -> o.Joint > 0.0) |> Array.sortBy (fun o -> -o.Shap, o.Id)
-                    let row (o : OccluderShare) : ExplainOccluderRow =
-                        let b = s.Boxes |> Array.tryFind (fun b -> b.Id = o.Id)
-                        { BoxId = o.Id; Label = o.Id
-                          Kind = (match b with Some b -> b.Kind | None -> "")
-                          Movable = (match b with Some b -> b.Movable | None -> false)
-                          Shap = o.Shap; Sole = o.Sole; Joint = o.Joint }
-                    let topRows = sorted |> Array.truncate TOP_N |> Array.map row
-                    let others = Array.skip topRows.Length sorted
                     let all =
-                        if others.Length = 0 then topRows
-                        else
-                            Array.append topRows
-                                [| { BoxId = ""; Label = sprintf "other (%d)" others.Length; Kind = ""; Movable = false
-                                     Shap = others |> Array.sumBy (fun o -> o.Shap)
-                                     Sole = others |> Array.sumBy (fun o -> o.Sole)
-                                     Joint = others |> Array.sumBy (fun o -> o.Joint) } |]
+                        sorted
+                        |> Array.map (fun o ->
+                            let kind, movable = match Edit.tryBox s o.Id with Some b -> b.Kind, b.Movable | None -> "", false
+                            { BoxId = o.Id; Label = o.Id; Kind = kind; Movable = movable; Shap = o.Shap; Sole = o.Sole; Joint = o.Joint })
+                        |> withOther (fun n r ->
+                            { BoxId = ""; Label = sprintf "other (%d)" n; Kind = ""; Movable = false
+                              Shap = r |> Array.sumBy (fun o -> o.Shap); Sole = r |> Array.sumBy (fun o -> o.Sole)
+                              Joint = r |> Array.sumBy (fun o -> o.Joint) })
                     let maxShap = sorted |> Array.fold (fun m o -> max m o.Shap) 0.0
                     let tints =
                         [| for o in sorted do
@@ -233,10 +225,7 @@ module Panels =
                                 | Some k -> yield k, 0.2 + 0.6 * o.Shap / maxShap
                                 | None -> () |]
                     Some all, tints
-            let occMax =
-                match occRows with
-                | Some r -> r |> Array.fold (fun m o -> max m o.Joint) 1e-9
-                | None -> 1.0
+            let occMax = occRows |> Option.map (Array.fold (fun m o -> max m o.Joint) 1e-9) |> Option.defaultValue 1.0
             let links =
                 if not fromProbe then [||]
                 else
@@ -266,7 +255,7 @@ module Panels =
                    yield "Deficit", Fmt.lx rs.Deficit
                    yield "Fulfilment", Fmt.pct rs.Fulfilment |]
               Tgt = rs.Tgt
-              CauseCode = (if rs.Cause <= 0 then "MET" else Catalog.causeNames.[rs.Cause - 1])
+              CauseCode = (if rs.Cause <= 0 then "MET" else causeName rs.Cause)
               CauseText = (if rs.Cause <= 0 then "Target met" else Catalog.causeLabels.[rs.Cause - 1])
               CauseColor = causeColor rs.Cause
               Sentence = sentence rs
@@ -282,8 +271,8 @@ module Panels =
     // `zoneCosts`: counterfactual cost in W by zone id, None until requested.
     let cost (s : SceneState) (l : Layout) (cols : Columns[]) (stats : ColStats) (f : Fields)
              (regionTexels : int[]) (zoneCosts : Map<string, float> option) : CostVM =
-        let unit = s.View.Unit
-        let pw = Fmt.power unit
+        let pw = Fmt.power s.View.Unit
+        let part = part s.View.Unit f.PTotal
         let zones =
             f.Zones |> Array.map (fun z ->
                 let zone = s.Zones.[z.Zone]
@@ -293,10 +282,7 @@ module Panels =
                   Uniformity = sprintf "%.2f" z.Uniformity
                   Fulfilled = Fmt.pct z.Fulfilled
                   Power = pw z.Power; Overshoot = pw z.Overshoot
-                  Counterfactual =
-                    (match zoneCosts |> Option.bind (Map.tryFind zone.Id) with
-                     | Some w -> pw w
-                     | None -> "") })
+                  Counterfactual = zoneCosts |> Option.bind (Map.tryFind zone.Id) |> Option.map pw |> Option.defaultValue "" })
         let lights =
             [| 0 .. s.Lights.Length - 1 |]
             |> Array.sortBy (fun j -> f.Util.[j], j)
@@ -304,7 +290,7 @@ module Panels =
                 let x = s.Lights.[j]
                 let p = f.P.[j]
                 let share (w : float) = if p > 0.0 then w / p else 0.0
-                { LightId = x.Id; TypeKey = x.Type; Dim = sprintf "%.0f %%" (x.D * 100.0); Power = pw p
+                { LightId = x.Id; TypeKey = x.Type; Dim = Fmt.pct x.D; Power = pw p
                   Need = pw f.LightNeed.[j]; Over = pw f.LightOver.[j]; Off = pw f.LightOff.[j]
                   NeedShare = share f.LightNeed.[j]; OverShare = share f.LightOver.[j]; OffShare = share f.LightOff.[j]
                   Util = Fmt.pct f.Util.[j]
@@ -312,18 +298,13 @@ module Panels =
         let region =
             if regionTexels.Length = 0 then None
             else
-                let mutable area = 0.0
-                let mutable c = 0.0
-                for i in regionTexels do
-                    area <- area + l.Area.[i]
-                    c <- c + l.Area.[i] * f.C.[i]
+                let area = regionTexels |> Array.sumBy (fun i -> l.Area.[i])
+                let c = regionTexels |> Array.sumBy (fun i -> l.Area.[i] * f.C.[i])
                 let perLight =
                     [| for j in 0 .. s.Lights.Length - 1 do
                         if stats.S.[j] > 0.0 then
                             let adir = cols.[j].Adir
-                            let mutable acc = 0.0
-                            for i in regionTexels do acc <- acc + l.Area.[i] * float adir.[i]
-                            let w = f.P.[j] * acc / stats.S.[j]
+                            let w = f.P.[j] * (regionTexels |> Array.sumBy (fun i -> l.Area.[i] * float adir.[i])) / stats.S.[j]
                             if w > 0.0 then yield j, w |]
                     |> Array.sortBy (fun (j, w) -> -w, j)
                     |> Array.truncate TOP_N
@@ -332,8 +313,8 @@ module Panels =
                        Density = sprintf "%s/m²" (pw (if area > 0.0 then c / area else 0.0))
                        Lights = perLight |> Array.map (fun (j, w) -> s.Lights.[j].Id, pw w, (if c > 0.0 then w / c else 0.0)) }
         { Total = pw f.PTotal
-          Split = [| part unit f.PTotal "Needed" f.PNeed; part unit f.PTotal "Overshoot" f.POver; part unit f.PTotal "Off target" f.POff |]
-          Surfaces = Layout.surfaceNames |> Array.mapi (fun k name -> part unit f.PTotal name f.BySurface.[k])
+          Split = [| part "Needed" f.PNeed; part "Overshoot" f.POver; part "Off target" f.POff |]
+          Surfaces = Layout.surfaceNames |> Array.mapi (fun k name -> part name f.BySurface.[k])
           Zones = zones; Lights = lights; Region = region }
 
     let optimizeLine (unit : PowerUnit) (r : OptResult) : string =

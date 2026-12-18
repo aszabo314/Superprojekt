@@ -19,14 +19,14 @@ module Shader =
     let flatColor (_v : Effects.Vertex) =
         fragment { return uniform.FlatColor }
 
-// Texel quads and light markers: a position and one packed colour per vertex (Display.packed).
-module Surface =
+// Light markers: a position and one packed colour per vertex (r + 256 g + 65536 b in bytes).
+module Marker =
     open FShade
 
     type Vertex = {
-        [<Position>]               pos    : V4f
-        [<Semantic("TexelColor")>] packed : float32
-        [<Color>]                  col    : V4f
+        [<Position>]                pos    : V4f
+        [<Semantic("PackedColor")>] packed : float32
+        [<Color>]                   col    : V4f
     }
 
     let vertex (v : Vertex) =
@@ -42,6 +42,208 @@ module Surface =
 
     let fragment (v : Vertex) =
         fragment { return v.col }
+
+// Room and box faces, one quad per face. The fragment shader reads the payload of
+// Display.texels from a data texture and evaluates legend, classes and region per
+// pixel: a band or zone border is a curve at screen resolution, whatever the size
+// of a texel. Values are interpolated between the four nearest texel centres;
+// memberships (zone or class, shown, region) are summed over 3 x 3 texels with
+// quadratic B-spline weights, the smoothest kernel whose centre weight stays above
+// one half, so every texel centre still shows what its own texel holds.
+module Texels =
+    open FShade
+
+    // Texel i sits at (i mod DataWidth, i / DataWidth) of the data texture.
+    [<Literal>]
+    let DataWidth = 1024
+
+    [<Literal>]
+    let MaxStops = 8
+
+    type UniformScope with
+        member x.SurfaceKind : int            = x?SurfaceKind
+        member x.LegendBands : int            = x?LegendBands
+        member x.LegendCount : int            = x?LegendCount
+        member x.LegendStops : Arr<N<8>, V4f> = x?LegendStops
+
+    // Fetched by integer coordinate only: no filtering, so faces need no gutter
+    // in the texture, and a float texture needs no linear-filter extension.
+    let private texelData =
+        sampler2d {
+            texture uniform?TexelData
+            filter Filter.MinMagPoint
+            addressU WrapMode.Clamp
+            addressV WrapMode.Clamp
+        }
+
+    type Vertex = {
+        [<Position>]               pos  : V4f
+        [<Semantic("TexelCoord")>] tc   : V2f
+        [<Semantic("FaceGrid")>]   grid : V3f
+        [<Semantic("FaceColor")>]  face : V4f
+    }
+
+    let vertex (v : Vertex) =
+        vertex { return { v with pos = uniform.ModelViewProjTrafo * V4f(v.pos.XYZ, 1.0f) } }
+
+    let fragment (v : Vertex) =
+        fragment {
+            let off = int (v.grid.X + 0.5f)
+            let nu = int (v.grid.Y + 0.5f)
+            let nv = int (v.grid.Z + 0.5f)
+            let kind = uniform.SurfaceKind
+            let bands = float32 uniform.LegendBands
+            let stops = uniform.LegendCount
+            let dx = V2f(ddx v.tc.X, ddx v.tc.Y)
+            let dy = V2f(ddy v.tc.X, ddy v.tc.Y)
+            let mutable acc = V3f.Zero
+            let mutable samples = 0.0f
+            let mutable fine = false
+            // Sample 0 is the pixel centre. Only where its four texels differ in class,
+            // flags or legend band can a border cross the pixel; there the centre is
+            // dropped for 4 samples on a rotated grid.
+            for s in 0 .. 4 do
+                if s = 0 || fine then
+                    let ox = if s = 1 then -0.375f elif s = 2 then 0.125f elif s = 3 then 0.375f elif s = 4 then -0.125f else 0.0f
+                    let oy = if s = 1 then -0.125f elif s = 2 then -0.375f elif s = 3 then 0.125f elif s = 4 then 0.375f else 0.0f
+                    let p = v.tc + dx * ox + dy * oy - V2f(0.5f, 0.5f)
+                    let bx = floor p.X
+                    let by = floor p.Y
+                    let fx = p.X - bx
+                    let fy = p.Y - by
+                    let x0 = clamp 0 (nu - 1) (int bx)
+                    let x1 = clamp 0 (nu - 1) (int bx + 1)
+                    let y0 = clamp 0 (nv - 1) (int by)
+                    let y1 = clamp 0 (nv - 1) (int by + 1)
+                    let i00 = off + y0 * nu + x0
+                    let i10 = off + y0 * nu + x1
+                    let i01 = off + y1 * nu + x0
+                    let i11 = off + y1 * nu + x1
+                    let t00 = texelData.Read(V2i(i00 % DataWidth, i00 / DataWidth), 0)
+                    let t10 = texelData.Read(V2i(i10 % DataWidth, i10 / DataWidth), 0)
+                    let t01 = texelData.Read(V2i(i01 % DataWidth, i01 / DataWidth), 0)
+                    let t11 = texelData.Read(V2i(i11 % DataWidth, i11 / DataWidth), 0)
+                    // Flags: 1 valid, + 2 shows the quantity of the mode, + 4 in the region.
+                    let r00 = if t00.W > 3.5f then 1.0f else 0.0f
+                    let r10 = if t10.W > 3.5f then 1.0f else 0.0f
+                    let r01 = if t01.W > 3.5f then 1.0f else 0.0f
+                    let r11 = if t11.W > 3.5f then 1.0f else 0.0f
+                    let h00 = if t00.W - 4.0f * r00 > 2.5f then 1.0f else 0.0f
+                    let h10 = if t10.W - 4.0f * r10 > 2.5f then 1.0f else 0.0f
+                    let h01 = if t01.W - 4.0f * r01 > 2.5f then 1.0f else 0.0f
+                    let h11 = if t11.W - 4.0f * r11 > 2.5f then 1.0f else 0.0f
+                    let agree =
+                        abs (t10.W - t00.W) < 0.5f && abs (t01.W - t00.W) < 0.5f && abs (t11.W - t00.W) < 0.5f
+                        && abs (t10.Z - t00.Z) < 0.5f && abs (t01.Z - t00.Z) < 0.5f && abs (t11.Z - t00.Z) < 0.5f
+                    let top = max 0.0f (bands - 1.0f)
+                    let b00 = clamp 0.0f top (floor (t00.Y * bands))
+                    let oneBand =
+                        kind <> 1
+                        || (clamp 0.0f top (floor (t10.Y * bands)) = b00
+                            && clamp 0.0f top (floor (t01.Y * bands)) = b00
+                            && clamp 0.0f top (floor (t11.Y * bands)) = b00)
+                    if s = 0 && not (agree && oneBand) then
+                        fine <- true
+                    else
+                        // An invalid texel has weight 0, so its neighbours fill it.
+                        let w00 = if t00.W > 0.5f then (1.0f - fx) * (1.0f - fy) else 0.0f
+                        let w10 = if t10.W > 0.5f then fx * (1.0f - fy) else 0.0f
+                        let w01 = if t01.W > 0.5f then (1.0f - fx) * fy else 0.0f
+                        let w11 = if t11.W > 0.5f then fx * fy else 0.0f
+                        let wsum = w00 + w10 + w01 + w11
+                        let mutable col = V3f(0.784f, 0.784f, 0.784f)
+                        if wsum > 1e-6f then
+                            let shade = v.face.XYZ * ((w00 * t00.X + w10 * t10.X + w01 * t01.X + w11 * t11.X) / wsum)
+                            let grey = 0.299f * shade.X + 0.587f * shade.Y + 0.114f * shade.Z
+                            let mutable cls = t00.Z
+                            let mutable shown = h00 > 0.5f
+                            let mutable region = r00 > 0.5f
+                            if not agree then
+                                let cx = floor (p.X + 0.5f)
+                                let cy = floor (p.Y + 0.5f)
+                                let ex = p.X - cx
+                                let ey = p.Y - cy
+                                let mutable w9 = 0.0f
+                                let mutable s9 = 0.0f
+                                let mutable r9 = 0.0f
+                                // Weight per class of the four nearest texels: the 3 x 3 centre is
+                                // one of them and outweighs the five texels on the far side.
+                                let mutable n00 = 0.0f
+                                let mutable n10 = 0.0f
+                                let mutable n01 = 0.0f
+                                let mutable n11 = 0.0f
+                                for j in 0 .. 8 do
+                                    let jx = j % 3 - 1
+                                    let jy = j / 3 - 1
+                                    let wx =
+                                        if jx < 0 then 0.5f * (0.5f - ex) * (0.5f - ex)
+                                        elif jx > 0 then 0.5f * (0.5f + ex) * (0.5f + ex)
+                                        else 0.75f - ex * ex
+                                    let wy =
+                                        if jy < 0 then 0.5f * (0.5f - ey) * (0.5f - ey)
+                                        elif jy > 0 then 0.5f * (0.5f + ey) * (0.5f + ey)
+                                        else 0.75f - ey * ey
+                                    let qx = clamp 0 (nu - 1) (int cx + jx)
+                                    let qy = clamp 0 (nv - 1) (int cy + jy)
+                                    let qi = off + qy * nu + qx
+                                    let q = texelData.Read(V2i(qi % DataWidth, qi / DataWidth), 0)
+                                    let qr = if q.W > 3.5f then 1.0f else 0.0f
+                                    let qh = if q.W - 4.0f * qr > 2.5f then 1.0f else 0.0f
+                                    let w = if q.W > 0.5f then wx * wy else 0.0f
+                                    let vote = if kind = 0 then w else w * qh
+                                    w9 <- w9 + w
+                                    s9 <- s9 + w * qh
+                                    r9 <- r9 + w * qr
+                                    if abs (q.Z - t00.Z) < 0.5f then n00 <- n00 + vote
+                                    if abs (q.Z - t10.Z) < 0.5f then n10 <- n10 + vote
+                                    if abs (q.Z - t01.Z) < 0.5f then n01 <- n01 + vote
+                                    if abs (q.Z - t11.Z) < 0.5f then n11 <- n11 + vote
+                                shown <- s9 * 2.0f >= w9
+                                region <- r9 * 2.0f > w9
+                                // A texel stands for its class only if it votes: valid (zones) or shown (classes).
+                                let mutable best = 0.0f
+                                cls <- -1.0f
+                                if (if kind = 0 then t00.W > 0.5f else h00 > 0.5f) && n00 > best then
+                                    best <- n00
+                                    cls <- t00.Z
+                                if (if kind = 0 then t10.W > 0.5f else h10 > 0.5f) && n10 > best then
+                                    best <- n10
+                                    cls <- t10.Z
+                                if (if kind = 0 then t01.W > 0.5f else h01 > 0.5f) && n01 > best then
+                                    best <- n01
+                                    cls <- t01.Z
+                                if (if kind = 0 then t11.W > 0.5f else h11 > 0.5f) && n11 > best then
+                                    best <- n11
+                                    cls <- t11.Z
+                            let cb = floor (cls / 65536.0f)
+                            let cg = floor ((cls - cb * 65536.0f) / 256.0f)
+                            let cr = cls - cb * 65536.0f - cg * 256.0f
+                            let classColor = V3f(cr, cg, cb) / 255.0f
+                            let hsum = w00 * h00 + w10 * h10 + w01 * h01 + w11 * h11
+
+                            if kind = 0 then
+                                col <- if cls >= 0.0f then shade * 0.65f + classColor * 0.35f else shade
+                            elif not shown || hsum < 1e-6f || (kind = 2 && cls < 0.0f) then
+                                col <- V3f(grey, grey, grey)
+                            elif kind = 2 then
+                                col <- classColor
+                            else
+                                let u = (w00 * h00 * t00.Y + w10 * h10 * t10.Y + w01 * h01 * t01.Y + w11 * h11 * t11.Y) / hsum
+                                let t =
+                                    if bands > 0.5f then (clamp 0.0f top (floor (u * bands)) + 0.5f) / bands
+                                    else clamp 0.0f 1.0f u
+                                let x = t * float32 (stops - 1)
+                                let i = clamp 0 (stops - 2) (int x)
+                                let a = uniform.LegendStops.[i]
+                                let b = uniform.LegendStops.[i + 1]
+                                col <- a.XYZ + (b.XYZ - a.XYZ) * (x - float32 i)
+
+                            if region then col <- col * 0.7f + V3f(0.3f, 0.3f, 0.3f)
+                            col <- col * (1.0f - v.face.W) + V3f(0.906f, 0.298f, 0.235f) * v.face.W
+                        acc <- acc + col
+                        samples <- samples + 1.0f
+            return V4f(acc / samples, 1.0f)
+        }
 
 module Lines =
     open Aardvark.Dom

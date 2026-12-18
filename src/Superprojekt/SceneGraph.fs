@@ -76,30 +76,59 @@ module SceneGraph =
                     Lines.render (AVal.constant segments) }
             :: labels)
 
-    let private packedAttributes (positions : aval<IBuffer>) (colors : aval<IBuffer>) =
-        HashMap.ofList [
-            string DefaultSemantic.Positions, BufferView(positions, typeof<V3f>)
-            "TexelColor",                     BufferView(colors, typeof<float32>)
-        ]
+    // The payload of Display.texels as a float texture, Texels.DataWidth texels per row.
+    // The backend uploads an image bottom row first, so the rows go in in reverse and
+    // texel i ends up at (i mod width, i / width) for the integer fetches of the shader.
+    let private texelTexture (data : float32[]) : ITexture =
+        let w = Texels.DataWidth
+        let n = data.Length / 4
+        let h = max 1 ((n + w - 1) / w)
+        let img = PixImage<float32>(Col.Format.RGBA, V2i(w, h))
+        let dst = img.Volume.Data
+        for row in 0 .. h - 1 do
+            let count = 4 * min w (n - row * w)
+            System.Array.Copy(data, 4 * row * w, dst, 4 * (h - 1 - row) * w, count)
+        PixTexture2d(PixImageMipMap [| img :> PixImage |], false) :> ITexture
 
-    // All texel quads in one node; buffers are replaced, the node never is.
-    // The only node that writes the pick buffer.
+    // One quad per face in one node; buffers and the data texture are replaced,
+    // the node never is. The only node that writes the pick buffer.
     let private surface (model : AdaptiveModel) =
-        let positions = model.SurfaceGeo |> AVal.map (fun g -> ArrayBuffer g.Positions :> IBuffer)
+        let buffer (a : float32[]) = ArrayBuffer a :> IBuffer
+        let positions = model.SurfaceGeo |> AVal.map (fun g -> buffer g.Positions)
+        let coords    = model.SurfaceGeo |> AVal.map (fun g -> buffer g.Coords)
+        let grids     = model.SurfaceGeo |> AVal.map (fun g -> buffer g.Grids)
         let indices   = model.SurfaceGeo |> AVal.map (fun g -> ArrayBuffer g.Indices :> IBuffer)
         let count     = model.SurfaceGeo |> AVal.map (fun g -> g.Count)
-        let colors    = model.SurfaceColors |> AVal.map (fun c -> ArrayBuffer c :> IBuffer)
+        let faces     = model.SurfaceFaces |> AVal.map buffer
+        let stops =
+            model.SurfaceStyle |> AVal.map (fun s ->
+                Array.init Texels.MaxStops (fun i ->
+                    if i < s.Stops.Length then
+                        let struct (r, g, b) = s.Stops.[i]
+                        V4f(float32 r, float32 g, float32 b, 1.0f)
+                    else V4f.Zero))
         sg {
             Sg.Active (count |> AVal.map (fun n -> n > 0))
             Sg.Pass RenderPass.passZero
-            Sg.Shader { Surface.vertex; Surface.fragment }
-            // Single-sided. Layout.quads winds counter-clockwise seen from the
+            Sg.Shader { Texels.vertex; Texels.fragment }
+            // Single-sided. Layout.faceQuads winds counter-clockwise seen from the
             // normal side, and this WebGL backend renders the main framebuffer
             // with mirrored winding: culling "Front" is what removes the faces
             // seen from behind.
             Sg.CullMode CullMode.Front
             Sg.FrontFace WindingOrder.CounterClockwise
-            Sg.VertexAttributes(packedAttributes positions colors)
+            Sg.Uniform("TexelData", model.SurfaceTexels |> AVal.map texelTexture)
+            Sg.Uniform("SurfaceKind", model.SurfaceStyle |> AVal.map (fun s -> s.Kind))
+            Sg.Uniform("LegendBands", model.SurfaceStyle |> AVal.map (fun s -> s.Bands))
+            Sg.Uniform("LegendCount", model.SurfaceStyle |> AVal.map (fun s -> max 2 (min Texels.MaxStops s.Stops.Length)))
+            Sg.Uniform("LegendStops", stops)
+            Sg.VertexAttributes(
+                HashMap.ofList [
+                    string DefaultSemantic.Positions, BufferView(positions, typeof<V3f>)
+                    "TexelCoord",                     BufferView(coords, typeof<V2f>)
+                    "FaceGrid",                       BufferView(grids, typeof<V3f>)
+                    "FaceColor",                      BufferView(faces, typeof<V4f>)
+                ])
             Sg.Index(BufferView(indices, typeof<int>))
             Sg.Render count
         }
@@ -113,9 +142,13 @@ module SceneGraph =
             Sg.Active (count |> AVal.map (fun n -> n > 0))
             Sg.NoEvents
             Sg.Pass RenderPass.passZero
-            Sg.Shader { Surface.vertex; Surface.fragment }
+            Sg.Shader { Marker.vertex; Marker.fragment }
             Sg.CullMode CullMode.None
-            Sg.VertexAttributes(packedAttributes positions colors)
+            Sg.VertexAttributes(
+                HashMap.ofList [
+                    string DefaultSemantic.Positions, BufferView(positions, typeof<V3f>)
+                    "PackedColor",                    BufferView(colors, typeof<float32>)
+                ])
             Sg.Index(BufferView(indices, typeof<int>))
             Sg.Render count
         }

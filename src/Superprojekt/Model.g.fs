@@ -1,5 +1,5 @@
-//e2740501-017b-9591-f100-0cdfc94b62fd
-//1bd03c23-0696-752e-a592-e86d1cba7f02
+//60ea2940-d77e-96e7-c26e-6498c7be0760
+//46b987d7-6852-ab90-b959-ad0c2bbe0b92
 #nowarn "49" // upper case patterns
 #nowarn "66" // upcast is unncecessary
 #nowarn "1337" // internal types
@@ -50,7 +50,9 @@ type AdaptiveModel(value : Model) =
     let _OptLine_ = FSharp.Data.Adaptive.cval(value.OptLine)
     let _Optimizing_ = FSharp.Data.Adaptive.cval(value.Optimizing)
     let _SurfaceGeo_ = FSharp.Data.Adaptive.cval(value.SurfaceGeo)
-    let _SurfaceColors_ = Adaptify.ChangeableValueCustomEquality(value.SurfaceColors, (fun (va : (Microsoft.FSharp.Core.float32)[]) (vb : (Microsoft.FSharp.Core.float32)[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<(Microsoft.FSharp.Core.float32)[]>.ShallowEquals(va, vb)))
+    let _SurfaceTexels_ = Adaptify.ChangeableValueCustomEquality(value.SurfaceTexels, (fun (va : (Microsoft.FSharp.Core.float32)[]) (vb : (Microsoft.FSharp.Core.float32)[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<(Microsoft.FSharp.Core.float32)[]>.ShallowEquals(va, vb)))
+    let _SurfaceFaces_ = Adaptify.ChangeableValueCustomEquality(value.SurfaceFaces, (fun (va : (Microsoft.FSharp.Core.float32)[]) (vb : (Microsoft.FSharp.Core.float32)[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<(Microsoft.FSharp.Core.float32)[]>.ShallowEquals(va, vb)))
+    let _SurfaceStyle_ = FSharp.Data.Adaptive.cval(value.SurfaceStyle)
     let _MarkerGeo_ = FSharp.Data.Adaptive.cval(value.MarkerGeo)
     let _EdgeLines_ = Adaptify.ChangeableValueCustomEquality(value.EdgeLines, (fun (va : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) (vb : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>.ShallowEquals(va, vb)))
     let _MarkerLines_ = Adaptify.ChangeableValueCustomEquality(value.MarkerLines, (fun (va : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) (vb : ((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]) -> FSharp.Data.Adaptive.ShallowEqualityComparer<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>.ShallowEquals(va, vb)))
@@ -108,7 +110,9 @@ type AdaptiveModel(value : Model) =
             _OptLine_.Value <- value.OptLine
             _Optimizing_.Value <- value.Optimizing
             _SurfaceGeo_.Value <- value.SurfaceGeo
-            _SurfaceColors_.Value <- value.SurfaceColors
+            _SurfaceTexels_.Value <- value.SurfaceTexels
+            _SurfaceFaces_.Value <- value.SurfaceFaces
+            _SurfaceStyle_.Value <- value.SurfaceStyle
             _MarkerGeo_.Value <- value.MarkerGeo
             _EdgeLines_.Value <- value.EdgeLines
             _MarkerLines_.Value <- value.MarkerLines
@@ -179,7 +183,9 @@ type AdaptiveModel(value : Model) =
     member __.OptLine = _OptLine_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.string>
     member __.Optimizing = _Optimizing_ :> FSharp.Data.Adaptive.aval<Microsoft.FSharp.Core.bool>
     member __.SurfaceGeo = _SurfaceGeo_ :> FSharp.Data.Adaptive.aval<SurfaceGeo>
-    member __.SurfaceColors = _SurfaceColors_ :> FSharp.Data.Adaptive.aval<(Microsoft.FSharp.Core.float32)[]>
+    member __.SurfaceTexels = _SurfaceTexels_ :> FSharp.Data.Adaptive.aval<(Microsoft.FSharp.Core.float32)[]>
+    member __.SurfaceFaces = _SurfaceFaces_ :> FSharp.Data.Adaptive.aval<(Microsoft.FSharp.Core.float32)[]>
+    member __.SurfaceStyle = _SurfaceStyle_ :> FSharp.Data.Adaptive.aval<Lightsim.SurfaceStyle>
     member __.MarkerGeo = _MarkerGeo_ :> FSharp.Data.Adaptive.aval<MarkerGeo>
     member __.EdgeLines = _EdgeLines_ :> FSharp.Data.Adaptive.aval<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>
     member __.MarkerLines = _MarkerLines_ :> FSharp.Data.Adaptive.aval<((Aardvark.Base.V3d * Aardvark.Base.V3d * Aardvark.Base.V4d * Microsoft.FSharp.Core.float))[]>

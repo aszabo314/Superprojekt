@@ -14,12 +14,11 @@ module Derive =
 
     let v3d (v : V3) = V3d(v.X, v.Y, v.Z)
 
-    // The packing of Display.packed.
     let private packRgb (r : int) (g : int) (b : int) = float32 (r + (g <<< 8) + (b <<< 16))
 
     let surface (l : Layout) : SurfaceGeo =
-        let positions, _, indices = Layout.quads l
-        { Positions = positions; Indices = indices; Count = indices.Length }
+        let positions, coords, grids, indices = Layout.faceQuads l
+        { Positions = positions; Coords = coords; Grids = grids; Indices = indices; Count = indices.Length }
 
     // Outward by 2 mm so that the lines win the depth test against their own box.
     let private edgeOffset = 0.002
@@ -335,14 +334,14 @@ module Derive =
                             shownLight
                             |> Option.bind (fun id -> s.Lights |> Array.tryFindIndex (fun x -> x.Id = id))
                             |> Option.map (fun j -> cols.[j], s.Lights.[j].D)
-                        let packed =
-                            Display.packed
+                        let texels =
+                            Display.texels
                                 { Scene = s; Layout = l; Fields = fields
                                   Light = light
                                   JointMap = (if joint.Length > 0 then Some joint else None)
                                   Reference = (if s.View.Mode = 10 then m.ReferenceE |> Option.map (Display.referenceOnLayout l) else None)
-                                  Region = regionTexels; Tints = tints }
-                        { m with SurfaceColors = packed }
+                                  Region = regionTexels }
+                        { m with SurfaceTexels = texels; SurfaceFaces = Display.faceColors s l tints; SurfaceStyle = Display.style s }
                     else m
                 let m =
                     if markersNew then

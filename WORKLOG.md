@@ -1,7 +1,8 @@
 # WORKLOG
 
 ## State
-- Updated: 2026-12-17 (audit after the run, see the section "Audit")
+- Updated: 2026-12-18 (user change F1 after the run, see the section "User changes after the build" at the end of this file; before that the audit of 2026-12-17, section "Audit")
+- User changes beyond the original spec: F1 (surfaces are coloured per pixel)
 - Run status: FINISHED
 - Prompt: P9
 - Task: none; all prompts P0 to P9 are done
@@ -274,7 +275,7 @@
 | U1 | P2.11 | 2, shelf height | 2.2 m | 2.1 m | T12 (c) failed at 2.2 m: sole(SB1) = 42.25 lx, simulated gain 36.59 lx, limit 37.02 lx. Cause is the scene, not the code: the direct gain equals sole exactly (+42.24 lx), but the north face of SB1 reflects 14.8 lx onto the desk and the face of SA1 behind it only 6.5 lx, so the indirect part drops by 5.7 lx when SB1 goes. Knob 1 (PANEL flux 5500 to 8000) was scanned first: T12 (c) fails at every value, and 5500 breaks the Baseline and P3. | T12 PASS (sole 73.28, simulated 67.73, limit 64.95). All other rows of T13 unchanged (P1 still OCC with shelves on top). `Catalog.boxKinds`, kind `shelf`. |
 
 ## Fallbacks
-None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 ms with smooth colours. Final state after P9: no fallback and no reduction is in effect. Deviations D1 and D2 and tuning change U1 above are the complete lists.
+None. The bench fallback of P3 (flat colours in all modes) was not needed: 60.7 ms with smooth colours. Final state after P9: no fallback and no reduction is in effect. Deviations D1 to D3 and tuning change U1 above are the complete lists of the autonomous run and its audit; what the user asked for afterwards is in the section "User changes after the build".
 
 ## Findings for BINDINGS section 9
 | # | Assumption | Finding | Consequence |
@@ -994,3 +995,57 @@ All 110 assumptions, both deviations (D1 compile order of `Edit.fs`, D2 above) a
 
 - `lightdemo-agent-docs.zip` in the repository root was not touched and is not committed.
 - Temporary files of the run (probe scripts, browser profiles, a content root with one test save and one test log) are in the session scratch folder outside the repository. One cleanup command for `src/Superserver/data/saves` and `data/logs` was refused by the harness and not repeated; those folders are empty of probe files (they do not exist at the moment).
+
+## User changes after the build (requested by the user, beyond the original spec)
+
+Everything in this section was asked for by the user after the autonomous run and its audit. These are the user's fixes and fine tuning; they are not part of SPEC, BINDINGS or META-PROMPT, and where they contradict those documents this section says so. Numbering: F1, F2, ...
+
+### F1 Surfaces are coloured per pixel (2026-12-18)
+
+**Request.** "The texture we use for the light map and painting interaction is too low resolution and we see very large pixelation artifacts." Asked for: the options (larger texture, tiled atlas with overlap, vector based), and the standout solution implemented directly.
+
+**What was wrong.** There was no texture. Every simulation texel (25 cm on the room, 12.5 cm on boxes) was drawn as its own quad with vertex colours (BINDINGS section 6). With a banded or categorical legend the quads were flat, so every band, class and zone border was a staircase of texel edges; in the smooth modes the colours were averaged at the corners, which blurred zone borders over two texels.
+
+**Options that were weighed.**
+
+| Option | Verdict |
+| --- | --- |
+| Finer simulation grid | Not the fix. Each halving of the texel edge costs 4 times the data and still leaves squares. Measured on the office preset, `POST /api/sim/columns`, all lights, first request: 25 / 12.5 cm 0.39 s and 6.5 MB; 12.5 / 6.25 cm 0.66 s and 26 MB; 6.25 / 3.1 cm 1.25 s and 104 MB. The client holds these columns and recomputes over them after every edit. The limit is the simulation data, not WebGL: a 4096 × 4096 texture holds 16.7 million texels, `MAX_TEXELS` is 500 000. |
+| Texture atlas with bilinear filtering | Not the fix. Filtering colours across a band or class border gives colours that stand for no value, and nearest filtering gives the same squares. Seams need gutters. Equal to what the smooth modes already did. |
+| Vector geometry on the CPU (contour polygons, paint strokes as shapes) | Resolution independent, but the geometry would be rebuilt on every dimming step, and paint stored as shapes would differ from the per-texel targets the analysis uses. |
+| Data texture, legend evaluated per pixel in the fragment shader | Chosen. The same contours a vector plot would give, at the cost of a texture of 4 floats per texel. No change to the simulation or to any number. |
+
+**What changed.**
+- `Layout.faceQuads` replaces `Layout.quads`: one quad per face with texel coordinates and the grid of the face (office: 171 quads instead of 21 610).
+- `Display.texels` replaces `Display.packed`: 4 floats per texel (shading factor, legend coordinate `Display.legendU`, class colour, flags valid / shown / region). `Display.faceColors` (base colour and occluder tint per face) and `Display.style` (kind, bands, colour map) are new. `Display.smooth` and `Display.legendT` are gone.
+- `SceneGraph.texelTexture` uploads the payload as one RGBA32F texture, 1024 texels per row, read with integer fetches only (no filtering, so no gutters and no seams between faces).
+- Shader `Texels` in `LineShader.fs`: values are interpolated between the four nearest texel centres; memberships (zone or class, shown, region) are summed over 3 × 3 texels with quadratic B-spline weights and decided at one half; the legend is applied per pixel; 4 samples per pixel where the four nearest texels differ, 1 elsewhere. The marker effect is now `Marker` (attribute `PackedColor`).
+- Model: `SurfaceColors` is replaced by `SurfaceTexels`, `SurfaceFaces`, `SurfaceStyle`; `SurfaceGeo` holds `Coords` and `Grids`.
+- `ShaderCache.fs` regenerated (5 entries; the surface and the marker entry are new).
+- `SelfTest.fs`: the two calls of `Display.packed` (T17, T19) now call `Display.texels`, and the field `Tints` is no longer part of the input (tints are per face now, so T19 no longer passes the tint list through the colour code). No threshold, tolerance or expected value was changed.
+
+**Where this contradicts the documents.**
+- SPEC 7.1 "Nearest filtering with banded and categorical legends": a band or class border is now a curve between the texel centres in every mode. At a texel centre the picture still shows the band or class of that texel.
+- SPEC 7.1 "an invalid texel takes the mean color of its valid 4-neighbors": an invalid texel has weight 0 in the interpolation, so the valid texels around a pixel fill it; a pixel without any valid texel among its four nearest shows #c8c8c8 as before.
+- BINDINGS section 6 ("No textures. Texel quads with vertex colors", "Smooth and flat") and the row for 7.1 in its amendment table no longer describe the code. `docs/BINDINGS.md` was not edited.
+
+**Decisions inside F1 that a human may want to review.**
+- The legend coordinate is interpolated, not the value. For a banded legend with uneven breakpoints the border between two texels therefore lies where the band coordinate crosses, not where the linearly interpolated lux value would cross. Both agree at the texel centres.
+- The quadratic B-spline was taken for memberships because it is the smoothest kernel whose centre weight (0.5625) stays above one half: every texel centre shows its own zone, class and region. By the kernel a single isolated texel comes out as a dot of about 0.6 texel in diameter (computed, not looked at).
+- Between two different zones or classes the largest summed weight wins; the candidates are the classes of the four nearest texels.
+
+**Unchanged.** The simulation grid, all columns, fields, statistics and panels; the hover readout (per texel); paint, which still assigns whole texels; the scene and file format; picking.
+
+**Checks (2026-12-18, final state of F1).**
+- `dotnet build src/Superserver`: 0 errors, no FS warning outside `.g.fs`.
+- Self-test: `SUMMARY passed=19 failed=1 notrun=0` (T13, O1). Every T line is identical to the run of the audit except the timings of T17 (`fields+colors after dimming=2.3 ms`, budget 50); T19 still reports `colours=445952 bytes`.
+- Smoke, all 29 cases: 28 PASS, `office-optimize` FAIL (1359 W is not lower than 1264 W, O1). No console error, no page error.
+- Headless probes (Chrome, OpenGL backend), looked at as screenshots: office V1 (default camera and close-up from above), office V0, office V6 from above, office with probe P1 (region and occluder tints), office `paint1` in V0 and V2, hall V1, and a close-up of a stroke painted with the mouse (S-shaped stroke and one dab with the Meeting zone, brush 0.5 m). Bands, zones, classes, region and tints sit where they did before; no texel staircase is left. The first probe ran with `?nocache=true`, so the shader was compiled in the browser.
+- Shader cache after a normal load: 5 shipped, 5 in the browser, compiled at run time 0, unused 0.
+
+**Not verified.** V3, V5, V7, V8, V9 and V10 pictures with the new shader (they use the same three code paths as V1, V2 and V6, which were looked at); a continuous legend with a logarithmic scale; frame time on a weak or integrated GPU; a device pixel ratio above 1; browsers other than headless Chrome; a scene near `MAX_TEXELS`.
+
+**Left open for the user.** A painted zone is still a set of 25 cm texels. Its outline is now a smooth curve, but it follows that grid, so it can differ from the brush ring by up to half a texel and a stroke edge wobbles at that scale. Two ways to go further, neither done:
+1. A finer grid as a setting of the scene (the scene file already carries `texel.room` and `texel.furniture`; there is no control for them). Clean, because light and paint get finer together; the cost is the table above, about 4 times the data per step, and the paint of the scene has to be resampled when the setting changes.
+2. A paint mask finer than the simulation grid, sampled at the texel centres for the analysis. Cheap in data, but the picture would then show painted area that no target texel stands for.
+

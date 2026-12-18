@@ -12,11 +12,11 @@ open Lightsim
 // reference types by equality as well: one pointer comparison instead of a walk
 // over every array.
 
-// 4 vertices per texel in the corner order of Layout.quads. Count = number of indices to draw.
+// One quad per face (Layout.faceQuads). Count = number of indices to draw.
 [<ReferenceEquality>]
-type SurfaceGeo = { Positions : float32[]; Indices : int[]; Count : int }
+type SurfaceGeo = { Positions : float32[]; Coords : float32[]; Grids : float32[]; Indices : int[]; Count : int }
 
-// Colors: one packed float per vertex (Display.packed).
+// Colors: one packed float per vertex, r + 256 g + 65536 b in bytes.
 [<ReferenceEquality>]
 type MarkerGeo = { Positions : float32[]; Colors : float32[]; Indices : int[]; Count : int }
 
@@ -227,7 +227,9 @@ type Model =
         Optimizing : bool
 
         SurfaceGeo    : SurfaceGeo
-        SurfaceColors : float32[]
+        SurfaceTexels : float32[]
+        SurfaceFaces  : float32[]
+        SurfaceStyle  : SurfaceStyle
         MarkerGeo     : MarkerGeo
         EdgeLines     : (V3d * V3d * V4d * float)[]
         MarkerLines   : (V3d * V3d * V4d * float)[]
@@ -328,8 +330,10 @@ module Model =
             Optimizing = false
 
             // Never zero-length: the backend rejects empty buffers.
-            SurfaceGeo    = { Positions = Array.zeroCreate 3; Indices = [| 0 |]; Count = 0 }
-            SurfaceColors = [| 0.0f |]
+            SurfaceGeo    = { Positions = Array.zeroCreate 3; Coords = Array.zeroCreate 2; Grids = Array.zeroCreate 3; Indices = [| 0 |]; Count = 0 }
+            SurfaceTexels = Array.zeroCreate 4
+            SurfaceFaces  = Array.zeroCreate 4
+            SurfaceStyle  = { Kind = 0; Bands = 0; Stops = [||] }
             MarkerGeo     = { Positions = Array.zeroCreate 3; Colors = [| 0.0f |]; Indices = [| 0 |]; Count = 0 }
             EdgeLines     = [||]
             MarkerLines   = [||]

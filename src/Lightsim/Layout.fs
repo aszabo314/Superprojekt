@@ -249,34 +249,36 @@ module Layout =
                         if l.Valid.[f.Offset + j] then z.[f.Offset + j] <- zi
         z
 
-    // Quad geometry of all texels: 4 corners per texel in the order (u0 v0),
-    // (u1 v0), (u1 v1), (u0 v1), the face normal per vertex, and triangle
-    // indices wound counter-clockwise as seen from the side the normal points to.
-    let quads (l : Layout) : float32[] * float32[] * int[] =
-        let pos = Array.zeroCreate<float32> (l.N * 12)
-        let nrm = Array.zeroCreate<float32> (l.N * 12)
-        let idx = Array.zeroCreate<int> (l.N * 6)
-        for f in l.Faces do
+    // One quad per face: positions (3 per vertex), texel coordinates (2 per vertex,
+    // 0 .. Nu and 0 .. Nv), the grid of the face (3 per vertex: Offset, Nu, Nv) and
+    // triangle indices. Corners in the order (u0 v0), (u1 v0), (u1 v1), (u0 v1),
+    // wound counter-clockwise as seen from the side the normal points to.
+    let faceQuads (l : Layout) : float32[] * float32[] * float32[] * int[] =
+        let nf = l.Faces.Length
+        let pos = Array.zeroCreate<float32> (nf * 12)
+        let coord = Array.zeroCreate<float32> (nf * 8)
+        let grid = Array.zeroCreate<float32> (nf * 12)
+        let idx = Array.zeroCreate<int> (nf * 6)
+        for fi in 0 .. nf - 1 do
+            let f = l.Faces.[fi]
             let cx = f.U.Y * f.V.Z - f.U.Z * f.V.Y
             let cy = f.U.Z * f.V.X - f.U.X * f.V.Z
             let cz = f.U.X * f.V.Y - f.U.Y * f.V.X
             let ccw = cx * f.N.X + cy * f.N.Y + cz * f.N.Z > 0.0
-            for iv in 0 .. f.Nv - 1 do
-                for iu in 0 .. f.Nu - 1 do
-                    let i = f.Offset + iv * f.Nu + iu
-                    for c in 0 .. 3 do
-                        let du = if c = 1 || c = 2 then 1.0 else 0.0
-                        let dv = if c >= 2 then 1.0 else 0.0
-                        let p = f.O + f.U * ((float iu + du) * f.Du) + f.V * ((float iv + dv) * f.Dv)
-                        let b = i * 12 + c * 3
-                        pos.[b] <- float32 p.X; pos.[b + 1] <- float32 p.Y; pos.[b + 2] <- float32 p.Z
-                        nrm.[b] <- float32 f.N.X; nrm.[b + 1] <- float32 f.N.Y; nrm.[b + 2] <- float32 f.N.Z
-                    let v0 = i * 4
-                    let t = i * 6
-                    if ccw then
-                        idx.[t] <- v0; idx.[t + 1] <- v0 + 1; idx.[t + 2] <- v0 + 2
-                        idx.[t + 3] <- v0; idx.[t + 4] <- v0 + 2; idx.[t + 5] <- v0 + 3
-                    else
-                        idx.[t] <- v0; idx.[t + 1] <- v0 + 2; idx.[t + 2] <- v0 + 1
-                        idx.[t + 3] <- v0; idx.[t + 4] <- v0 + 3; idx.[t + 5] <- v0 + 2
-        pos, nrm, idx
+            for c in 0 .. 3 do
+                let du = if c = 1 || c = 2 then 1.0 else 0.0
+                let dv = if c >= 2 then 1.0 else 0.0
+                let p = f.O + f.U * (du * f.Wu) + f.V * (dv * f.Wv)
+                let v = fi * 4 + c
+                pos.[3 * v] <- float32 p.X; pos.[3 * v + 1] <- float32 p.Y; pos.[3 * v + 2] <- float32 p.Z
+                coord.[2 * v] <- float32 (du * float f.Nu); coord.[2 * v + 1] <- float32 (dv * float f.Nv)
+                grid.[3 * v] <- float32 f.Offset; grid.[3 * v + 1] <- float32 f.Nu; grid.[3 * v + 2] <- float32 f.Nv
+            let v0 = fi * 4
+            let t = fi * 6
+            if ccw then
+                idx.[t] <- v0; idx.[t + 1] <- v0 + 1; idx.[t + 2] <- v0 + 2
+                idx.[t + 3] <- v0; idx.[t + 4] <- v0 + 2; idx.[t + 5] <- v0 + 3
+            else
+                idx.[t] <- v0; idx.[t + 1] <- v0 + 2; idx.[t + 2] <- v0 + 1
+                idx.[t + 3] <- v0; idx.[t + 4] <- v0 + 3; idx.[t + 5] <- v0 + 2
+        pos, coord, grid, idx

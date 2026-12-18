@@ -18,8 +18,13 @@ type DisplayInput =
       Light : (Columns * float) option    // V7: columns and d of the selected light
       JointMap : float32[] option         // V8: joint map of the selected box
       Reference : float[] option          // V10: reference E per texel, NaN without a matching face
-      Region : int[]                      // texels of the highlighted region
-      Tints : (int * float)[] }           // box index, opacity of the occluder tint
+      Region : int[] }                    // texels of the highlighted region
+
+// How the surface shader turns the payload of Display.texels into a colour.
+type SurfaceStyle =
+    { Kind : int                                  // 0 shaded, 1 legend, 2 classes
+      Bands : int                                 // bands of a banded legend, else 0
+      Stops : struct (float * float * float)[] }  // colour map of the legend
 
 module Display =
 
@@ -77,31 +82,27 @@ module Display =
         elif not (validLegend lg) then Error "Invalid legend."
         else Edit.setLegend mode (if Some lg = defaultLegend mode then None else Some lg) s
 
-    let smooth (s : SceneState) =
-        match s.View.Mode with
-        | 0 -> true
-        | m ->
-            match legendOf s m with
-            | Some lg -> lg.Kind = Continuous
-            | None -> false
-
-    let legendT (lg : Legend) (x : float) : float =
-        let clamp01 (t : float) = if t < 0.0 then 0.0 elif t > 1.0 then 1.0 else t
-        match lg.Kind with
-        | Continuous ->
-            if lg.Log then
-                let mn = max 1.0 lg.Min
-                if lg.Max <= mn then 0.0 else clamp01 (log (max 1.0 x / mn) / log (lg.Max / mn))
-            elif lg.Max <= lg.Min then 0.0
-            else clamp01 ((x - lg.Min) / (lg.Max - lg.Min))
-        | Banded ->
-            let b = lg.Breakpoints
-            let n = b.Length - 1
-            if n < 1 then 0.5
-            else
-                let mutable m = 0
-                while m < n - 1 && x >= b.[m + 1] do m <- m + 1
-                (float m + 0.5) / float n
+    // Legend coordinate of a value: 0 .. 1 over a continuous legend, band m of n over
+    // [m / n, (m + 1) / n). Linear beyond both ends (cut at -1 and 2), so that the
+    // interpolation between two texels crosses a boundary of the legend where the value does.
+    let legendU (lg : Legend) (x : float) : float =
+        let u =
+            match lg.Kind with
+            | Continuous ->
+                if lg.Log then
+                    let mn = max 1.0 lg.Min
+                    if lg.Max <= mn then 0.0 else log (max 1.0 x / mn) / log (lg.Max / mn)
+                elif lg.Max <= lg.Min then 0.0
+                else (x - lg.Min) / (lg.Max - lg.Min)
+            | Banded ->
+                let b = lg.Breakpoints
+                let n = b.Length - 1
+                if n < 1 then 0.5
+                else
+                    let mutable m = 0
+                    while m < n - 1 && x >= b.[m + 1] do m <- m + 1
+                    (float m + (x - b.[m]) / (b.[m + 1] - b.[m])) / float n
+        if System.Double.IsNaN u then 0.0 elif u < -1.0 then -1.0 elif u > 2.0 then 2.0 else u
 
     let private stopsOf (name : string) = Catalog.colormapStops name |> Array.map Catalog.hexRgb
 
@@ -179,180 +180,93 @@ module Display =
             | _ -> ()
         e
 
-    let private invalidFill = Catalog.hexRgb "#c8c8c8"
-    let private tintRed = Catalog.hexRgb "#e74c3c"
+    let style (s : SceneState) : SurfaceStyle =
+        match s.View.Mode with
+        | 0 -> { Kind = 0; Bands = 0; Stops = [||] }
+        | 6 | 9 -> { Kind = 2; Bands = 0; Stops = [||] }
+        | mode ->
+            match legendOf s mode with
+            | Some lg ->
+                { Kind = 1
+                  Bands = (if lg.Kind = Banded then max 1 (lg.Breakpoints.Length - 1) else 0)
+                  Stops = stopsOf lg.Colormap }
+            | None -> { Kind = 1; Bands = 0; Stops = [||] }
 
-    let private byteOf (v : float32) = if v <= 0.0f then 0 elif v >= 1.0f then 255 else int (v * 255.0f + 0.5f)
-
-    // r + 256 g + 65536 b, exact in a float32.
-    let private pack (r : float32) (g : float32) (b : float32) : float32 =
+    // r + 256 g + 65536 b in bytes, exact in a float32.
+    let private packHex (hex : string) : float32 =
+        let struct (r, g, b) = Catalog.hexRgb hex
+        let byteOf (v : float) = int (v * 255.0 + 0.5)
         float32 (byteOf r + (byteOf g <<< 8) + (byteOf b <<< 16))
 
-    // One packed colour per vertex, 4 vertices per texel in the corner order of
-    // Layout.quads: a quarter of the bytes of a float colour attribute, and no
-    // dependence on how a backend lays out byte colours.
-    let packed (inp : DisplayInput) : float32[] =
+    // 4 values per texel, read by the surface shader: shading factor, legend
+    // coordinate, class colour (packHex, -1 = none) and flags (1 valid, + 2 shows
+    // the quantity of the mode, + 4 in the region). The shader interpolates these
+    // between texel centres and applies legend and classes per pixel, so a boundary
+    // is a curve between the centres and not the outline of the texels.
+    let texels (inp : DisplayInput) : float32[] =
         let s = inp.Scene
         let l = inp.Layout
         let f = inp.Fields
         let n = l.N
         let mode = s.View.Mode
-        let rgb = Array.zeroCreate<float32> (3 * n)
+        let out = Array.zeroCreate<float32> (4 * n)
         let eref = 400.0 * 2.0 ** (-s.View.Exposure)
         let legend = legendOf s mode
-        // 256 colours along t; a banded legend only ever hits its band centres
-        let lut =
-            match legend with
-            | Some lg ->
-                let stops = stopsOf lg.Colormap
-                Array.init 256 (fun k -> mapAt stops (float k / 255.0))
-            | None -> [||]
-        let causeRgb = Array.append [| Catalog.hexRgb Catalog.causeNoDeficitColor |] (Array.map Catalog.hexRgb Catalog.causeColors)
-        let statusRgb = Array.map Catalog.hexRgb Catalog.statusColors
-        let zoneRgb = s.Zones |> Array.map (fun z -> Catalog.hexRgb z.Color)
+        let causeCol = Array.append [| packHex Catalog.causeNoDeficitColor |] (Array.map packHex Catalog.causeColors)
+        let statusCol = Array.map packHex Catalog.statusColors
+        let zoneCol = s.Zones |> Array.map (fun z -> packHex z.Color)
         let blendZones = mode = 0 && s.View.ShowZones
-        for face in l.Faces do
-            let struct (br, bg, bb) = Catalog.hexRgb (Layout.faceColor s face)
-            for i in face.Offset .. face.Offset + face.Nu * face.Nv - 1 do
-                if l.Valid.[i] then
-                    let k = 0.08 + 0.92 * (1.0 - exp (-f.E.[i] / eref))
-                    let mutable r = br * k
-                    let mutable g = bg * k
-                    let mutable b = bb * k
-                    let target = f.Zone.[i] >= 0
-                    if mode = 0 then
-                        if blendZones && target then
-                            let struct (zr, zg, zb) = zoneRgb.[f.Zone.[i]]
-                            r <- 0.65 * r + 0.35 * zr
-                            g <- 0.65 * g + 0.35 * zg
-                            b <- 0.65 * b + 0.35 * zb
-                    else
-                        let mutable shown = true
-                        let mutable x = 0.0
-                        let mutable direct = struct (0.0, 0.0, 0.0)
-                        let mutable categorical = false
-                        match mode with
-                        | 1 -> x <- f.E.[i]
-                        | 2 -> (if target then x <- 100.0 * f.E.[i] / f.Tgt.[i] else shown <- false)
-                        | 3 -> (if target then x <- max 0.0 (f.Tgt.[i] - f.E.[i]) else shown <- false)
-                        | 4 -> x <- f.C.[i]
-                        | 5 -> x <- if target then f.Over.[i] else f.Off.[i]
-                        | 6 ->
-                            if target then
-                                categorical <- true
-                                direct <- causeRgb.[f.Cause.[i]]
-                            else shown <- false
-                        | 7 ->
-                            match inp.Light with
-                            | Some (col, d) -> x <- d * (float col.Adir.[i] + float col.Aind.[i])
-                            | None -> shown <- false
-                        | 8 ->
-                            match inp.JointMap with
-                            | Some m when m.Length = n -> x <- float m.[i]
-                            | _ -> x <- f.Gocc.[i]
-                        | 9 ->
-                            if target then
-                                categorical <- true
-                                direct <- statusRgb.[f.Status.[i]]
-                            else shown <- false
-                        | _ ->
-                            match inp.Reference with
-                            | Some e when e.Length = n && not (System.Double.IsNaN e.[i]) -> x <- f.E.[i] - e.[i]
-                            | _ -> shown <- false
-                        if not shown then
-                            let grey = 0.299 * r + 0.587 * g + 0.114 * b
-                            r <- grey; g <- grey; b <- grey
-                        elif categorical then
-                            let struct (cr, cg, cb) = direct
-                            r <- cr; g <- cg; b <- cb
-                        else
-                            let struct (cr, cg, cb) = lut.[int (legendT legend.Value x * 255.0 + 0.5)]
-                            r <- cr; g <- cg; b <- cb
-                    rgb.[3 * i] <- float32 r
-                    rgb.[3 * i + 1] <- float32 g
-                    rgb.[3 * i + 2] <- float32 b
-        for i in inp.Region do
+        for i in 0 .. n - 1 do
             if l.Valid.[i] then
-                for c in 0 .. 2 do rgb.[3 * i + c] <- 0.7f * rgb.[3 * i + c] + 0.3f
-        for (k, opacity) in inp.Tints do
-            let struct (tr, tg, tb) = tintRed
-            let o = float32 opacity
-            for face in l.Faces do
-                if face.Box = k then
-                    for i in face.Offset .. face.Offset + face.Nu * face.Nv - 1 do
-                        if l.Valid.[i] then
-                            rgb.[3 * i] <- (1.0f - o) * rgb.[3 * i] + o * float32 tr
-                            rgb.[3 * i + 1] <- (1.0f - o) * rgb.[3 * i + 1] + o * float32 tg
-                            rgb.[3 * i + 2] <- (1.0f - o) * rgb.[3 * i + 2] + o * float32 tb
-        let out = Array.zeroCreate<float32> (4 * n)
-        let smoothMode = smooth s
-        let struct (fr, fg, fb) = invalidFill
-        for face in l.Faces do
-            let nu, nv = face.Nu, face.Nv
-            // An invalid texel takes the mean colour of its valid 4-neighbours.
-            for iv in 0 .. nv - 1 do
-                for iu in 0 .. nu - 1 do
-                    let i = face.Offset + iv * nu + iu
-                    if not l.Valid.[i] then
-                        let mutable cnt = 0
-                        let mutable r = 0.0f
-                        let mutable g = 0.0f
-                        let mutable b = 0.0f
-                        let inline take (ju : int) (jv : int) =
-                            if ju >= 0 && ju < nu && jv >= 0 && jv < nv then
-                                let j = face.Offset + jv * nu + ju
-                                if l.Valid.[j] then
-                                    cnt <- cnt + 1
-                                    r <- r + rgb.[3 * j]; g <- g + rgb.[3 * j + 1]; b <- b + rgb.[3 * j + 2]
-                        take (iu - 1) iv; take (iu + 1) iv; take iu (iv - 1); take iu (iv + 1)
-                        if cnt > 0 then
-                            rgb.[3 * i] <- r / float32 cnt; rgb.[3 * i + 1] <- g / float32 cnt; rgb.[3 * i + 2] <- b / float32 cnt
-                        else
-                            rgb.[3 * i] <- float32 fr; rgb.[3 * i + 1] <- float32 fg; rgb.[3 * i + 2] <- float32 fb
-            if smoothMode then
-                // Corner colour = mean of the valid texels of this face that touch it,
-                // packed once per corner and not once per texel that shares it.
-                let cw = nu + 1
-                let sum = Array.zeroCreate<float32> (3 * cw * (nv + 1))
-                let cnt = Array.zeroCreate<int> (cw * (nv + 1))
-                for iv in 0 .. nv - 1 do
-                    for iu in 0 .. nu - 1 do
-                        let i = face.Offset + iv * nu + iu
-                        if l.Valid.[i] then
-                            let r = rgb.[3 * i]
-                            let g = rgb.[3 * i + 1]
-                            let b = rgb.[3 * i + 2]
-                            for c in 0 .. 3 do
-                                let k = (iv + (c >>> 1)) * cw + iu + (c &&& 1)
-                                cnt.[k] <- cnt.[k] + 1
-                                sum.[3 * k] <- sum.[3 * k] + r
-                                sum.[3 * k + 1] <- sum.[3 * k + 1] + g
-                                sum.[3 * k + 2] <- sum.[3 * k + 2] + b
-                // -1 marks a corner without a valid texel: its vertices keep the colour of their own texel.
-                let corner = Array.zeroCreate<float32> cnt.Length
-                for k in 0 .. cnt.Length - 1 do
-                    if cnt.[k] > 0 then
-                        let inv = 1.0f / float32 cnt.[k]
-                        corner.[k] <- pack (sum.[3 * k] * inv) (sum.[3 * k + 1] * inv) (sum.[3 * k + 2] * inv)
-                    else corner.[k] <- -1.0f
-                for iv in 0 .. nv - 1 do
-                    for iu in 0 .. nu - 1 do
-                        let i = face.Offset + iv * nu + iu
-                        let k = iv * cw + iu
-                        let c0 = corner.[k]
-                        let c1 = corner.[k + 1]
-                        let c2 = corner.[k + cw + 1]
-                        let c3 = corner.[k + cw]
-                        if c0 >= 0.0f && c1 >= 0.0f && c2 >= 0.0f && c3 >= 0.0f then
-                            out.[4 * i] <- c0; out.[4 * i + 1] <- c1; out.[4 * i + 2] <- c2; out.[4 * i + 3] <- c3
-                        else
-                            let own = pack rgb.[3 * i] rgb.[3 * i + 1] rgb.[3 * i + 2]
-                            out.[4 * i] <- (if c0 >= 0.0f then c0 else own)
-                            out.[4 * i + 1] <- (if c1 >= 0.0f then c1 else own)
-                            out.[4 * i + 2] <- (if c2 >= 0.0f then c2 else own)
-                            out.[4 * i + 3] <- (if c3 >= 0.0f then c3 else own)
-            else
-                for i in face.Offset .. face.Offset + nu * nv - 1 do
-                    let own = pack rgb.[3 * i] rgb.[3 * i + 1] rgb.[3 * i + 2]
-                    out.[4 * i] <- own; out.[4 * i + 1] <- own; out.[4 * i + 2] <- own; out.[4 * i + 3] <- own
+                let target = f.Zone.[i] >= 0
+                let mutable shown = true
+                let mutable x = 0.0
+                let mutable cls = -1.0f
+                match mode with
+                | 0 ->
+                    shown <- false
+                    if blendZones && target then cls <- zoneCol.[f.Zone.[i]]
+                | 1 -> x <- f.E.[i]
+                | 2 -> (if target then x <- 100.0 * f.E.[i] / f.Tgt.[i] else shown <- false)
+                | 3 -> (if target then x <- max 0.0 (f.Tgt.[i] - f.E.[i]) else shown <- false)
+                | 4 -> x <- f.C.[i]
+                | 5 -> x <- if target then f.Over.[i] else f.Off.[i]
+                | 6 -> (if target then cls <- causeCol.[f.Cause.[i]] else shown <- false)
+                | 7 ->
+                    match inp.Light with
+                    | Some (col, d) -> x <- d * (float col.Adir.[i] + float col.Aind.[i])
+                    | None -> shown <- false
+                | 8 ->
+                    match inp.JointMap with
+                    | Some m when m.Length = n -> x <- float m.[i]
+                    | _ -> x <- f.Gocc.[i]
+                | 9 -> (if target then cls <- statusCol.[f.Status.[i]] else shown <- false)
+                | _ ->
+                    match inp.Reference with
+                    | Some e when e.Length = n && not (System.Double.IsNaN e.[i]) -> x <- f.E.[i] - e.[i]
+                    | _ -> shown <- false
+                out.[4 * i] <- float32 (0.08 + 0.92 * (1.0 - exp (-f.E.[i] / eref)))
+                match legend with
+                | Some lg when shown -> out.[4 * i + 1] <- float32 (legendU lg x)
+                | _ -> ()
+                out.[4 * i + 2] <- cls
+                out.[4 * i + 3] <- if shown then 3.0f else 1.0f
+        for i in inp.Region do
+            if l.Valid.[i] && out.[4 * i + 3] < 4.0f then out.[4 * i + 3] <- out.[4 * i + 3] + 4.0f
+        out
+
+    // 4 values per vertex of Layout.faceQuads: the base colour of the face and the
+    // opacity of the occluder tint of its box (tints: box index, opacity).
+    let faceColors (s : SceneState) (l : Layout) (tints : (int * float)[]) : float32[] =
+        let out = Array.zeroCreate<float32> (16 * l.Faces.Length)
+        for fi in 0 .. l.Faces.Length - 1 do
+            let face = l.Faces.[fi]
+            let struct (r, g, b) = Catalog.hexRgb (Layout.faceColor s face)
+            let tint =
+                match tints |> Array.tryFindBack (fun (k, _) -> k = face.Box) with
+                | Some (_, opacity) -> opacity
+                | None -> 0.0
+            for c in 0 .. 3 do
+                let o = 16 * fi + 4 * c
+                out.[o] <- float32 r; out.[o + 1] <- float32 g; out.[o + 2] <- float32 b; out.[o + 3] <- float32 tint
         out

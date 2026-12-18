@@ -73,7 +73,7 @@ A comment exists only because the code is genuinely **non-obvious** (a trick, in
 | `Scene`, `History`, `Pending`, `CanUndo`, `CanRedo` | The scene state (source of truth), its undo history, the scene before a live edit. |
 | `Sim`, `ColLights`, `GeoKey`, `SimGeoKey`, `Busy`, `Derived`, `RecomputeMs` | Columns held, the lights they were computed for, geometry keys of scene and columns, the busy flag, the cache of `Derive.refresh`. |
 | `ViewSettings`, `Legend`, `Reflectance`, `Zones`, `StatusVM`, `Hover`, `Props` | Small mirrors of the scene for the GUI. |
-| `SurfaceGeo`, `SurfaceColors`, `MarkerGeo`, `EdgeLines`, `MarkerLines`, `MountLines`, `OverlayLines`, `OverlayCores` | What the scene graph draws. |
+| `SurfaceGeo`, `SurfaceTexels`, `SurfaceFaces`, `SurfaceStyle`, `MarkerGeo`, `EdgeLines`, `MarkerLines`, `MountLines`, `OverlayLines`, `OverlayCores` | What the scene graph draws. |
 | `Camera`, `Tool`, `ActiveLightType`, `ActiveBoxKind`, `ActiveZone`, `ZoneForm`, `ZoneFormRev`, `Selection`, `Ghost`, `HoverTarget`, `LinkHover` | Camera, tools, palettes, selection, ghosts and hover. |
 | `RightTab`, `Region`, `RegionDrag`, `ExplainVM`, `ExplainOcc`, `JointMap` | The open tab, the probe region and the Explain tab. |
 | `Preview`, `PreviewVM` | The preview scene with its columns and its block. |
@@ -88,7 +88,11 @@ One forward pass into the main framebuffer. `passZero`: surfaces. `passOne`: coo
 
 The room is drawn single-sided so that the near walls and the ceiling vanish. **The winding is mirrored in the main framebuffer of this backend**: with counter-clockwise quads and `Sg.FrontFace CounterClockwise`, the faces seen from behind are removed by `Sg.CullMode CullMode.Front`.
 
-Texel colours are one float32 per vertex (`Display.packed`: r + 256 g + 65536 b), unpacked in the `Surface` vertex shader. A recolour replaces that one buffer; positions and indices change only with the geometry.
+**Surfaces are coloured per pixel, not per texel.** The mesh is one quad per face (`Layout.faceQuads`); `Display.texels` gives 4 floats per texel (shading factor, legend coordinate, class colour, flags), uploaded as one RGBA32F data texture (`SceneGraph.texelTexture`, texel i at (i mod 1024, i / 1024)) and read with integer fetches only, so faces need no gutter and no filtering extension. The `Texels` fragment shader interpolates values between the four nearest texel centres and sums memberships (zone or class, shown, region) over 3 × 3 texels with quadratic B-spline weights, then applies the legend (`Display.style` → uniforms) per pixel; 4 samples per pixel only where the four texels differ. A recolour replaces the data texture; positions and indices change only with the geometry; a tint replaces the small per-face colour buffer (`Display.faceColors`).
+
+- A new display quantity is a case in `Display.texels` (and in `Display.style` if it is not a legend); the shader stays as it is.
+- Keep the data texture free of filtering (`Filter.MinMagPoint`): a float texture with a linear filter is incomplete without an extension and reads as black.
+- A boundary must be decided from memberships, never by interpolating colours: a blend of two legend or class colours is a colour of no value.
 
 ### `Sg.DepthMask` is forbidden
 
@@ -167,7 +171,7 @@ Patterns to maintain:
 Types.fs             constants, V3, records of the scene state
 Catalog.fs           box kinds, light types, emission and power tables, colours, colour maps
 Emission.fs          intensity normalization and lookup, power interpolation, unit conversion; Fmt
-Layout.fs            faces, texels, validity, patches, mounting points, quad geometry
+Layout.fs            faces, texels, validity, patches, mounting points, face quads
 Rays.fs              slab test, ray records, Adir, Blk, direct light of a virtual light   (server only)
 Bounce.fs            D, F, G, upsampling                                                  (server only)
 Sim.fs               GeoData, LightData, Columns, builds, cache keys, wire codec
@@ -177,7 +181,7 @@ Attribution.fs       shap, sole, joint, joint map                               
 Optimizer.fs         dimming optimizer, zone costs                                        (server only)
 Edit.fs              state functions (Result<SceneState, string>) and History
 Suggest.fs           list 1 and preview (server only); list 2 and apply
-Display.fs           legends, value → colour, vertex colours (RGBA bytes, 4 per texel)
+Display.fs           legends, texel payload and style for the surface shader, face colours
 Pick.fs              camera ray, pick, plane hits, snapping
 Json.fs              state and scenario file; region, occluder shares, suggestions and optimizer answer on the wire (Utf8JsonWriter / JsonDocument)
 Presets.fs           office, hall, unit scene U
@@ -197,13 +201,13 @@ Query.fs               server query wrappers (Async)
 CameraModel.fs / .g.fs OrbitState [<ModelType>]
 OrbitController.fs     orbit camera + messages (project file, NOT the Aardvark library one)
 Model.fs / .g.fs       Model
-LineShader.fs          RenderPass, flat colour, Surface (packed vertex colours), pixel-constant 3D lines, LineGlyphs
+LineShader.fs          RenderPass, flat colour, Marker (packed vertex colours), Texels (surfaces: per-pixel legend from the texel data texture), pixel-constant 3D lines, LineGlyphs
 Primitives.fs          widgets: tbButton, sliders, textInput, dropdown, menu; showWhen, observedRender
 Derive.fs              shown scene + columns → geometry, colours, markers, status, hover, region, Explain, preview gains, Cost, Suggestions, Scenarios, overlays, properties (called by the reducer)
 Messages.fs            Message DU
 UpdateHelpers.fs       module-level debounce state, toast, marker elements, Columns (request rules), Requests, Explain, Latest (joint map, preview columns, reference), optimizer request, Log, Files, Script, Bench
 Update.fs              the reducer
-SceneGraph.fs          scene composition: surfaces, light markers, edge lines, coordinate cross + labels + orbit cue
+SceneGraph.fs          scene composition: surfaces with their data texture, light markers, edge lines, coordinate cross + labels + orbit cue
 GuiTopBar.fs           top bar: preset menu, tool buttons, undo/redo, display mode menu, unit switch, zones and mounting point toggles, save, load, help
 GuiPanels.fs           left panel (palettes, zone list, brush, probe radius, reflectance, exposure), right panel (tabs, preview block, Properties, Explain, Cost, Suggestions, Scenarios)
 GuiOverlays.fs         toast, scale bar, legend + legend editor, hover readout, preview banner, file dialog, help overlay, status bar, bench, orientation indicator

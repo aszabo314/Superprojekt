@@ -532,12 +532,12 @@ module SelfTest =
         let s2 = get (Edit.setDimming "L-4-2" 0.6 s)
         let display (fields : Fields) : DisplayInput =
             { Scene = { s2 with View = { s2.View with Mode = 2 } }; Layout = l; Fields = fields
-              Light = None; JointMap = None; Reference = None; Region = [||]; Tints = [||] }
+              Light = None; JointMap = None; Reference = None; Region = [||] }
         let tAll = median3 (fun () -> Sim.buildAll s |> ignore)
         let tLight = median3 (fun () -> Sim.columns sim.Geo rho (Sim.buildLight sim.Geo s "PANEL" 12 0) |> ignore)
         let tAttr = median3 (fun () -> case sim f "P1" |> ignore)
         let tOpt = median3 (fun () -> Optimizer.run s l sim.Cols |> ignore)
-        let tFields = median3 (fun () -> Display.packed (display (Fields.compute s2 l sim.Cols stats)) |> ignore)
+        let tFields = median3 (fun () -> Display.texels (display (Fields.compute s2 l sim.Cols stats)) |> ignore)
         let rows =
             [ "all columns", tAll, 3000.0
               "one light", tLight, 150.0
@@ -571,8 +571,8 @@ module SelfTest =
             let hsim2 = Sim.buildAll h2
             let sc2 = snapshot "S2" hsim2 h2
             let colors =
-                Display.packed { Scene = h2; Layout = hsim2.Geo.Layout; Fields = Fields.computeFull hsim2 h2
-                                 Light = None; JointMap = None; Reference = None; Region = h1.RS.Texels; Tints = p1.VM.Tints }
+                Display.texels { Scene = h2; Layout = hsim2.Geo.Layout; Fields = Fields.computeFull hsim2 h2
+                                 Light = None; JointMap = None; Reference = None; Region = h1.RS.Texels }
             let text = Json.fileToJson { Current = h2; Scenarios = [| sc1; sc2 |]; Reference = None }
             let file = get (Json.fileOfJson text)
             let scenVm = Panels.scenarios h2.View.Unit file.Scenarios file.Reference sc2.Summary
